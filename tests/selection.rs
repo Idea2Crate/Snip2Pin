@@ -2,29 +2,8 @@ use eframe::egui::{Color32, ColorImage};
 use snip2pin::{
     capture,
     geometry::{self, PixelRect},
-    session::CaptureGate,
 };
-
-#[test]
-fn all_drag_directions_select_identical_retina_pixels() {
-    let expected = PixelRect {
-        x: 20,
-        y: 40,
-        width: 80,
-        height: 120,
-    };
-    for (start, end) in [
-        ([10.0, 20.0], [50.0, 80.0]),
-        ([50.0, 80.0], [10.0, 20.0]),
-        ([50.0, 20.0], [10.0, 80.0]),
-        ([10.0, 80.0], [50.0, 20.0]),
-    ] {
-        assert_eq!(
-            geometry::selection(start, end, [100.0, 100.0], [200, 200]),
-            Some(expected)
-        );
-    }
-}
+use std::sync::Arc;
 
 #[test]
 fn odd_retina_edges_expand_to_the_same_native_grid_in_every_drag_direction() {
@@ -95,7 +74,13 @@ fn native_grid_does_not_turn_an_empty_drag_into_a_capture() {
 #[test]
 fn crossing_screen_edges_clamps_without_overflow() {
     assert_eq!(
-        geometry::selection([-40.0, -20.0], [500.0, 500.0], [100.0, 100.0], [200, 300]),
+        geometry::selection_with_step(
+            [-40.0, -20.0],
+            [500.0, 500.0],
+            [100.0, 100.0],
+            [200, 300],
+            [1, 1],
+        ),
         Some(PixelRect {
             x: 0,
             y: 0,
@@ -112,7 +97,7 @@ fn invalid_and_empty_selections_are_rejected() {
         ([f64::NAN, 0.0], [10.0, 30.0], [100.0, 100.0]),
         ([0.0, 0.0], [10.0, 30.0], [0.0, 100.0]),
     ] {
-        assert!(geometry::selection(start, end, viewport, [100, 100]).is_none());
+        assert!(geometry::selection_with_step(start, end, viewport, [100, 100], [1, 1]).is_none());
     }
 }
 
@@ -171,12 +156,18 @@ fn nonempty_single_pixel_selections_are_allowed() {
         ),
     ] {
         assert_eq!(
-            geometry::selection(start, end, [100.0, 100.0], [100, 100]),
+            geometry::selection_with_step(start, end, [100.0, 100.0], [100, 100], [1, 1]),
             expected
         );
     }
     assert_eq!(
-        geometry::selection([10.0, 10.0], [11.0, 11.0], [100.0, 100.0], [200, 200]),
+        geometry::selection_with_step(
+            [10.0, 10.0],
+            [11.0, 11.0],
+            [100.0, 100.0],
+            [200, 200],
+            [1, 1],
+        ),
         Some(PixelRect {
             x: 20,
             y: 20,
@@ -188,12 +179,12 @@ fn nonempty_single_pixel_selections_are_allowed() {
 
 #[test]
 fn cropped_pixels_are_the_exact_selected_region() {
-    let image = ColorImage::new(
+    let image = Arc::new(ColorImage::new(
         [10, 10],
         (0..10)
             .flat_map(|y| (0..10).map(move |x| Color32::from_rgb(x, y, 0)))
             .collect(),
-    );
+    ));
     let cropped = capture::crop(
         &image,
         PixelRect {
@@ -211,7 +202,7 @@ fn cropped_pixels_are_the_exact_selected_region() {
 
 #[test]
 fn malformed_crop_cannot_panic_or_read_outside_image() {
-    let image = ColorImage::filled([10, 10], Color32::TRANSPARENT);
+    let image = Arc::new(ColorImage::filled([10, 10], Color32::TRANSPARENT));
     assert!(
         capture::crop(
             &image,
@@ -236,18 +227,6 @@ fn malformed_crop_cannot_panic_or_read_outside_image() {
         )
         .is_none()
     );
-}
-
-#[test]
-fn duplicate_capture_and_stale_worker_results_are_rejected() {
-    let mut gate = CaptureGate::default();
-    let old = gate.begin().expect("first capture");
-    assert!(gate.begin().is_none());
-    assert!(gate.complete(old));
-    let current = gate.begin().expect("new capture");
-    assert!(!gate.complete(old));
-    assert!(gate.complete(current));
-    assert!(!gate.complete(current));
 }
 
 #[test]

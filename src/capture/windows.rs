@@ -1,52 +1,104 @@
-//! One front-to-back metadata snapshot; pointer movement never queries the OS.
-use super::Display;
-use crate::geometry::{self, PixelRect};
+//! Map frozen window bounds to selectable regions of the captured image.
+use crate::geometry::{self, PixelRect, Placement};
+use egui::{Pos2, Rect};
 
 #[derive(Clone, Copy, Debug)]
 pub struct WindowBounds {
-    /// Same desktop coordinate domain as Display: macOS points, pixels elsewhere.
+    /// Same coordinates as the surface being captured.
     pub origin: [f64; 2],
     pub size: [f64; 2],
 }
 
-impl WindowBounds {
-    pub(super) fn region(
-        &self,
-        display: &Display,
-        pixels: [u32; 2],
-        step: [u32; 2],
-    ) -> Option<PixelRect> {
-        if !self.origin.into_iter().chain(self.size).all(f64::is_finite)
-            || self.size.into_iter().any(|side| side <= 0.0)
-        {
-            return None;
+impl From<Rect> for WindowBounds {
+    fn from(rect: Rect) -> Self {
+        let origin = [f64::from(rect.min.x), f64::from(rect.min.y)];
+        Self {
+            origin,
+            size: [
+                f64::from(rect.max.x) - origin[0],
+                f64::from(rect.max.y) - origin[1],
+            ],
         }
-        let start = std::array::from_fn(|axis| self.origin[axis] - f64::from(display.origin[axis]));
-        let end = std::array::from_fn(|axis| start[axis] + self.size[axis]);
-        geometry::selection_with_step(start, end, display.size.map(f64::from), pixels, step)
     }
 }
 
-#[cfg(all(not(target_arch = "wasm32"), target_os = "macos"))]
-#[path = "windows/macos.rs"]
-mod macos;
+/// Coordinates and pixel grid of a single captured surface.
+pub struct CaptureSurface {
+    bounds: WindowBounds,
+    units_per_point: f32,
+    native_pixel_step: Option<[u32; 2]>,
+}
 
-#[cfg(all(not(target_arch = "wasm32"), target_os = "macos"))]
-pub(super) use macos::visible;
+impl CaptureSurface {
+    /// Native windows expand to the source-pixel grid the host can represent.
+    pub fn native(bounds: WindowBounds, units_per_point: f32, pixel_step: [u32; 2]) -> Self {
+        Self {
+            bounds,
+            units_per_point,
+            native_pixel_step: Some(pixel_step),
+        }
+    }
 
-#[cfg(all(not(target_arch = "wasm32"), target_os = "linux"))]
-#[path = "windows/linux.rs"]
-mod linux;
+    /// Composited window edges snap to the nearest pixel of the captured canvas.
+    pub fn composited(bounds: Rect) -> Self {
+        Self {
+            bounds: bounds.into(),
+            units_per_point: 1.0,
+            native_pixel_step: None,
+        }
+    }
 
-#[cfg(all(not(target_arch = "wasm32"), target_os = "linux"))]
-pub(super) use linux::visible;
+    pub(crate) fn placement(&self) -> Placement {
+        let to_points = |value: f64| value as f32 / self.units_per_point;
+        Placement {
+            position: self.bounds.origin.map(to_points),
+            size: self.bounds.size.map(to_points),
+        }
+    }
 
-#[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
-#[path = "windows/win32.rs"]
-mod win32;
+    /// Convert a drag using the current drawn bounds and the captured pixel grid.
+    pub(crate) fn drag_region(
+        &self,
+        bounds: Rect,
+        start: Pos2,
+        end: Pos2,
+        pixels: [u32; 2],
+    ) -> Option<PixelRect> {
+        let local = |point: Pos2| [point.x - bounds.min.x, point.y - bounds.min.y].map(f64::from);
+        geometry::selection_with_step(
+            local(start),
+            local(end),
+            [bounds.width(), bounds.height()].map(f64::from),
+            pixels,
+            self.native_pixel_step.unwrap_or([1, 1]),
+        )
+    }
 
-#[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
-pub(super) use win32::visible;
+    /// Map window targets in front-to-back order, clipping to the captured surface.
+    pub(crate) fn window_regions(
+        &self,
+        windows: impl IntoIterator<Item = WindowBounds>,
+        pixels: [u32; 2],
+    ) -> Vec<PixelRect> {
+        let surface = self.bounds;
+        windows
+            .into_iter()
+            .filter_map(|window| {
+                if window.size.into_iter().any(|side| side <= 0.0) {
+                    return None;
+                }
+                let start = std::array::from_fn(|axis| window.origin[axis] - surface.origin[axis]);
+                let end = std::array::from_fn(|axis| start[axis] + window.size[axis]);
+                match self.native_pixel_step {
+                    Some(step) => {
+                        geometry::selection_with_step(start, end, surface.size, pixels, step)
+                    }
+                    None => geometry::selection_to_nearest_pixel(start, end, surface.size, pixels),
+                }
+            })
+            .collect()
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -54,24 +106,26 @@ mod tests {
 
     #[test]
     fn window_regions_clip_in_native_coordinates_and_use_the_same_source_grid_as_dragging() {
-        let display = Display {
-            id: 1,
-            origin: [-1000.0, 200.0],
-            size: [1000.0, 800.0],
-            scale: 2.0,
-        };
+        let display = CaptureSurface::native(
+            WindowBounds {
+                origin: [-1000.0, 200.0],
+                size: [1000.0, 800.0],
+            },
+            1.0,
+            [2, 2],
+        );
         let window = WindowBounds {
             origin: [-1050.5, 250.5],
             size: [250.0, 100.0],
         };
         assert_eq!(
-            window.region(&display, [2000, 1600], [2, 2]),
-            Some(PixelRect {
+            display.window_regions([window], [2000, 1600]),
+            [PixelRect {
                 x: 0,
                 y: 100,
                 width: 400,
                 height: 202,
-            })
+            }]
         );
         for window in [
             WindowBounds {
@@ -87,7 +141,35 @@ mod tests {
                 size: [100.0, 100.0],
             },
         ] {
-            assert_eq!(window.region(&display, [2000, 1600], [2, 2]), None);
+            assert!(display.window_regions([window], [2000, 1600]).is_empty());
         }
+    }
+
+    #[test]
+    fn composited_windows_preserve_order_and_snap_to_rendered_pixel_edges() {
+        let windows = [
+            Rect::from_min_size(egui::pos2(710.0, 570.0), egui::vec2(300.0, 100.0)),
+            Rect::from_min_size(egui::pos2(30.125, 50.375), egui::vec2(200.0, 150.0)),
+            Rect::from_min_size(egui::pos2(-100.0, -100.0), egui::Vec2::splat(10.0)),
+        ];
+        let surface = Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(800.0, 600.0));
+        assert_eq!(
+            CaptureSurface::composited(surface)
+                .window_regions(windows.map(WindowBounds::from), [1600, 1200]),
+            [
+                PixelRect {
+                    x: 1400,
+                    y: 1100,
+                    width: 200,
+                    height: 100,
+                },
+                PixelRect {
+                    x: 40,
+                    y: 61,
+                    width: 400,
+                    height: 300,
+                },
+            ]
+        );
     }
 }

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Stable MAJOR.MINOR.PATCH, already merged into main
+        description: Release version without v, already merged into main
         required: true
         type: string
       revision:

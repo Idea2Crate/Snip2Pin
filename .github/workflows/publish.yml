@@ -9,7 +9,7 @@ on:
         type: choice
         options: [prepare, publish]
       version:
-        description: Stable MAJOR.MINOR.PATCH already merged into main
+        description: Release version without v, already merged into main
         required: true
         type: string
       revision:
@@ -260,7 +260,4 @@ jobs:
           REVISION: ${{ inputs.revision }}
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
           DISTRIBUTION: ${{ inputs.distribution }}
-        run: |
-          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir dist/current
-          diff -r dist/verified dist/current
-          cargo xtask publish "$VERSION" "$REVISION" "$CANDIDATE_RUN" dist/current "$DISTRIBUTION" --confirm
+        run: cargo xtask publish "$VERSION" "$REVISION" "$CANDIDATE_RUN" dist/verified "$DISTRIBUTION" --confirm

@@ -1,11 +1,77 @@
 //! Small native format adapters; all files derive from the verified candidate.
 use crate::package::{self, Distribution, Format, Manifest};
-use crate::{Result, execute, output};
-use std::{fs, path::Path, process::Command};
+use crate::{Result, execute, ocr, output};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+const DEBIAN_DOCS: &str = "usr/share/doc/snip2pin";
 
 fn linux_icon_directory() -> String {
     let size = package::LINUX_ICON_SIZE;
     format!("usr/share/icons/hicolor/{size}x{size}/apps")
+}
+
+fn debian_files() -> impl Iterator<Item = (PathBuf, PathBuf)> {
+    let docs = Path::new(DEBIAN_DOCS);
+    [
+        ("snip2pin", "usr/bin/snip2pin".into()),
+        (
+            "io.github.Snip2Pin.Snip2Pin.desktop",
+            "usr/share/applications/io.github.Snip2Pin.Snip2Pin.desktop".into(),
+        ),
+        (
+            "io.github.Snip2Pin.Snip2Pin.png",
+            Path::new(&linux_icon_directory()).join("io.github.Snip2Pin.Snip2Pin.png"),
+        ),
+        ("LICENSE", docs.join("LICENSE")),
+        ("README.txt", docs.join("README.txt")),
+        (
+            "THIRD_PARTY_NOTICES.txt",
+            docs.join("THIRD_PARTY_NOTICES.txt"),
+        ),
+    ]
+    .into_iter()
+    .map(|(source, destination)| (PathBuf::from(source), destination))
+    .chain(ocr::NAMES.map(|name| {
+        (
+            Path::new(ocr::DIRECTORY).join(name),
+            Path::new("usr").join(ocr::SYSTEM_DIRECTORY).join(name),
+        )
+    }))
+}
+
+fn debian_copyright(payload: &Path, revision: &str) -> Result<String> {
+    let repository = crate::release::REPOSITORY;
+    let license = fs::read_to_string(payload.join("LICENSE"))?;
+    let notices = fs::read_to_string(payload.join("THIRD_PARTY_NOTICES.txt"))?;
+    Ok(format!(
+        "Upstream source: https://github.com/{repository}/tree/{revision}\nUpstream contact: https://github.com/{repository}/issues\n\n{license}\n\n{notices}",
+    ))
+}
+
+fn stage_debian_payload(payload: &Path, root: &Path, revision: &str) -> Result {
+    package::verify_license_notices(payload)?;
+    for (source, destination) in debian_files() {
+        let installed = root.join(destination);
+        fs::create_dir_all(
+            installed
+                .parent()
+                .expect("Debian file has a parent directory"),
+        )?;
+        fs::copy(payload.join(source), installed)?;
+    }
+    fs::write(
+        root.join(DEBIAN_DOCS).join("copyright"),
+        debian_copyright(payload, revision)?,
+    )?;
+    Ok(())
+}
+
+fn debian_version(version: &str) -> String {
+    version.replacen('-', "~", 1)
 }
 
 pub fn debian(
@@ -15,32 +81,8 @@ pub fn debian(
     distribution: Distribution,
 ) -> Result {
     let root = payload.join("deb-root");
-    let icon_directory = linux_icon_directory();
-    for directory in [
-        "DEBIAN",
-        "usr/bin",
-        "usr/share/applications",
-        &icon_directory,
-        "usr/share/doc/snip2pin",
-    ] {
-        fs::create_dir_all(root.join(directory))?;
-    }
-    fs::copy(payload.join("snip2pin"), root.join("usr/bin/snip2pin"))?;
-    fs::copy(
-        payload.join("io.github.Snip2Pin.Snip2Pin.desktop"),
-        root.join("usr/share/applications/io.github.Snip2Pin.Snip2Pin.desktop"),
-    )?;
-    fs::copy(
-        payload.join("io.github.Snip2Pin.Snip2Pin.png"),
-        root.join(&icon_directory)
-            .join("io.github.Snip2Pin.Snip2Pin.png"),
-    )?;
-    for file in ["LICENSE", "README.txt", "THIRD_PARTY_NOTICES.txt"] {
-        fs::copy(
-            payload.join(file),
-            root.join("usr/share/doc/snip2pin").join(file),
-        )?;
-    }
+    stage_debian_payload(payload, &root, &data.revision)?;
+    fs::create_dir_all(root.join("DEBIAN"))?;
     // dpkg-shlibdeps consults this source-package description when mapping ELF
     // dependencies to the native Ubuntu 24.04 package database.
     fs::create_dir_all(payload.join("debian"))?;
@@ -66,7 +108,7 @@ pub fn debian(
         root.join("DEBIAN/control"),
         format!(
             "Package: snip2pin\nVersion: {}\nArchitecture: amd64\nMaintainer: Snip2Pin contributors <noreply@github.com>\nSection: graphics\nPriority: optional\nDepends: {depends}\nRecommends: fonts-wqy-microhei | fonts-noto-cjk\nDescription: Capture a region and keep it floating on screen\n Built on Ubuntu 24.04; other Debian derivatives require native acceptance.\n",
-            data.version
+            debian_version(&data.version)
         ),
     )?;
     let file = destination.join(package::artifact_filename(
@@ -86,11 +128,17 @@ pub fn debian(
     )
 }
 
-pub fn verify_debian(directory: &Path, unpacked: &Path, data: &Manifest) -> Result {
+pub fn verify_debian(
+    directory: &Path,
+    unpacked: &Path,
+    extracted: &Path,
+    data: &Manifest,
+) -> Result {
     let deb = directory.join(&data.artifact(Format::Deb)?.file);
+    let version = debian_version(&data.version);
     for (field, expected) in [
         ("Package", "snip2pin"),
-        ("Version", data.version.as_str()),
+        ("Version", version.as_str()),
         ("Architecture", "amd64"),
     ] {
         if output(Command::new("dpkg-deb").arg("--field").arg(&deb).arg(field))? != expected {
@@ -107,28 +155,34 @@ pub fn verify_debian(directory: &Path, unpacked: &Path, data: &Manifest) -> Resu
     {
         return Err("Debian package has no runtime dependencies".into());
     }
-    let extracted = unpacked.join("deb-verified");
     execute(
         Command::new("dpkg-deb")
             .arg("--extract")
             .arg(deb)
-            .arg(&extracted),
+            .arg(extracted),
     )?;
-    let installed_icon = format!("{}/io.github.Snip2Pin.Snip2Pin.png", linux_icon_directory());
-    for (portable, installed) in [
-        ("snip2pin", "usr/bin/snip2pin"),
-        (
-            "io.github.Snip2Pin.Snip2Pin.desktop",
-            "usr/share/applications/io.github.Snip2Pin.Snip2Pin.desktop",
-        ),
-        ("io.github.Snip2Pin.Snip2Pin.png", installed_icon.as_str()),
-        ("LICENSE", "usr/share/doc/snip2pin/LICENSE"),
-        ("README.txt", "usr/share/doc/snip2pin/README.txt"),
-        (
-            "THIRD_PARTY_NOTICES.txt",
-            "usr/share/doc/snip2pin/THIRD_PARTY_NOTICES.txt",
-        ),
-    ] {
+    verify_debian_payload(unpacked, extracted, &data.revision)
+}
+
+fn verify_debian_payload(unpacked: &Path, extracted: &Path, revision: &str) -> Result {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let binary = fs::symlink_metadata(extracted.join("usr/bin/snip2pin"))?;
+        if !binary.is_file() || binary.permissions().mode() & 0o111 != 0o111 {
+            return Err("Debian usr/bin/snip2pin must be executable by all users".into());
+        }
+    }
+    let docs = extracted.join(DEBIAN_DOCS);
+    package::verify_license_notices(&docs)?;
+    let copyright = docs.join("copyright");
+    if !fs::symlink_metadata(&copyright)?.is_file()
+        || fs::read_to_string(copyright)? != debian_copyright(unpacked, revision)?
+    {
+        return Err("Debian copyright differs from the verified portable licenses".into());
+    }
+    for (portable, installed) in debian_files() {
         if package::digest(&unpacked.join(portable))?
             != package::digest(&extracted.join(installed))?
         {
@@ -155,6 +209,9 @@ pub fn aur(destination: &Path, version: &str, url: &str, checksum: &str) -> Resu
 
 fn aur_build(version: &str, url: &str, checksum: &str) -> String {
     let icon_directory = linux_icon_directory();
+    let model_files = ocr::NAMES.join(" ");
+    let model_directory = ocr::DIRECTORY;
+    let installed_models = ocr::SYSTEM_DIRECTORY;
     format!(
         r#"# Maintainer: Snip2Pin contributors
 pkgname=snip2pin-bin
@@ -178,6 +235,9 @@ package() {{
   install -Dm644 "$srcdir/io.github.Snip2Pin.Snip2Pin.png" "$pkgdir/{icon_directory}/io.github.Snip2Pin.Snip2Pin.png"
   install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 "$srcdir/THIRD_PARTY_NOTICES.txt" "$pkgdir/usr/share/doc/$pkgname/THIRD_PARTY_NOTICES.txt"
+  for file in {model_files}; do
+    install -Dm644 "$srcdir/{model_directory}/$file" "$pkgdir/usr/{installed_models}/$file"
+  done
 }}
 "#
     )
@@ -186,6 +246,22 @@ package() {{
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debian_copyright_carries_the_verbatim_notices_and_source_revision() {
+        let directory = tempfile::tempdir().expect("license fixture");
+        let license = include_str!("../../LICENSE");
+        let notices = "Third-party notices fixture.\nText preserved verbatim.\n";
+        fs::write(directory.path().join("LICENSE"), license).expect("project license");
+        fs::write(directory.path().join("THIRD_PARTY_NOTICES.txt"), notices).expect("notices");
+        let revision = "a".repeat(40);
+        let document = debian_copyright(directory.path(), &revision).expect("copyright document");
+        assert!(document.contains(&format!(
+            "https://github.com/Idea2Crate/Snip2Pin/tree/{revision}"
+        )));
+        assert!(document.contains("https://github.com/Idea2Crate/Snip2Pin/issues"));
+        assert!(document.ends_with(&format!("{license}\n\n{notices}")));
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
@@ -197,6 +273,11 @@ mod tests {
         fs::create_dir(&payload).expect("payload directory");
         fs::create_dir(&destination).expect("final directory");
         fs::copy("/bin/true", payload.join("snip2pin")).expect("inert native ELF fixture");
+        let models = payload.join(ocr::DIRECTORY);
+        fs::create_dir(&models).expect("OCR directory fixture");
+        for name in ocr::NAMES {
+            fs::write(models.join(name), name).expect("OCR fixture file");
+        }
         for name in [
             "LICENSE",
             "README.txt",
@@ -227,10 +308,34 @@ mod tests {
         };
         debian(&payload, &destination, &data, Distribution::Unverified)
             .expect("build fixture Debian package");
-        verify_debian(&destination, &payload, &data).expect("verify fixture metadata and content");
-        fs::remove_dir_all(payload.join("deb-verified")).expect("clear extraction");
+        let extracted = directory.path().join("extracted");
+        verify_debian(&destination, &payload, &extracted, &data)
+            .expect("verify fixture metadata and content");
+        fs::remove_dir_all(&extracted).expect("clear extraction");
         fs::write(payload.join("LICENSE"), b"changed").expect("mutate comparison payload");
-        assert!(verify_debian(&destination, &payload, &data).is_err());
+        assert!(verify_debian(&destination, &payload, &extracted, &data).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn debian_payload_requires_execute_permission_for_installed_users() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().expect("extracted package fixture");
+        let portable = directory.path().join("portable");
+        let extracted = directory.path().join("debian");
+        fs::create_dir_all(portable.join(ocr::DIRECTORY)).unwrap();
+        for (name, _) in debian_files() {
+            fs::write(portable.join(&name), name.to_string_lossy().as_bytes()).unwrap();
+        }
+        let revision = "a".repeat(40);
+        stage_debian_payload(&portable, &extracted, &revision).unwrap();
+        let binary = extracted.join("usr/bin/snip2pin");
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        verify_debian_payload(&portable, &extracted, &revision).unwrap();
+
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o744)).unwrap();
+        assert!(verify_debian_payload(&portable, &extracted, &revision).is_err());
     }
 
     #[test]

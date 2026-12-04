@@ -1,9 +1,9 @@
 #[cfg(target_os = "macos")]
-#[path = "../src/platform/macos_dock.rs"]
+#[path = "../src/platform/macos/dock.rs"]
 #[allow(dead_code)]
 mod macos_dock;
 #[cfg(target_os = "macos")]
-#[path = "../src/tray.rs"]
+#[path = "../src/platform/desktop/tray.rs"]
 #[allow(dead_code, unused_imports)] // The harness-free target does not run tray's unit tests.
 mod tray;
 

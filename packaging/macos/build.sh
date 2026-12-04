@@ -16,24 +16,17 @@ if "$MIGRATE" && ! "$INSTALL"; then
     printf 'Identity migration requires --install.\n' >&2
     exit 2
 fi
-PROFILE=release
-CARGO_BUILD_TARGET="$(rustc -vV | awk '/^host:/ {print $2}')"
-export CARGO_BUILD_TARGET
-TARGET_DIR="$(cargo metadata --locked --no-deps --format-version 1 | plutil -extract target_directory raw -o - -)"
+HOST_TARGET="$(rustc -vV | awk '/^host:/ {print $2}')"
 OUTPUT_DIR="$PROJECT_DIR/.build/macos"
-# Keep local feature artifacts separate from production builds.
-TARGET_DIR="$TARGET_DIR/local-dev"
-BINARY="$TARGET_DIR/$CARGO_BUILD_TARGET/$PROFILE/snip2pin"
-cargo build --locked --release --package snip2pin --features local-dev --target-dir "$TARGET_DIR"
+cargo build --locked --release --package snip2pin --features local-dev --target "$HOST_TARGET"
+BINARY="$(cargo xtask binary-path "$HOST_TARGET" release)"
 APP_BUNDLE="Snip2Pin Dev.app"
 APP_DIR="$OUTPUT_DIR/$APP_BUNDLE"
-rm -rf "$APP_DIR"
 ICON_VARIANT=line
 if "$INSTALL"; then
     ICON_VARIANT="$("$BINARY" --selected-icon)"
 fi
 cargo xtask bundle-macos-dev "$BINARY" "$APP_DIR" "$ICON_VARIANT"
-bash packaging/macos/signing.sh --sign "$APP_DIR"
 if "$INSTALL"; then
     DESTINATION="/Applications/$APP_BUNDLE"
     MIGRATING=false

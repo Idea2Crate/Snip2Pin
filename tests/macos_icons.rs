@@ -1,5 +1,5 @@
 #[cfg(target_os = "macos")]
-#[path = "../src/platform.rs"]
+#[path = "../src/platform/mod.rs"]
 #[allow(dead_code)]
 mod platform;
 

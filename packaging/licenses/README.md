@@ -1,14 +1,40 @@
 # License collection sources
 
 `about.toml` supplies checksum-bound cargo-about clarifications for license texts
-omitted from published crates, or not recognized by automatic detection. Remote
-files are fetched from the crate's published `.cargo_vcs_info.json` commit.
+in cached crate sources and for the license at the root of the pinned egui Git
+checkout. Packaging resolves the locked Cargo sources, then runs cargo-about
+offline. License collection uses cached sources and checked-in license texts.
 
-`reviewed.json` is the narrow exception list for upstream versions without a full
+`reviewed.json` records reviewed fallbacks when a published package omits its
 license text. Every entry binds the crate version, published source commit and
-the published Cargo.toml checksum. Collection preserves the upstream license and
-authors metadata and labels the standard SPDX text as a reference, rather than
-presenting it as an upstream copyright notice. An unreviewed fallback fails.
+the published Cargo.toml checksum. When a separate upstream text exists, the
+entry checksums the checked-in copy. Collection preserves license and authors
+metadata and labels standard SPDX text separately. An unreviewed fallback fails.
+
+When updating one of these dependencies, check the new package first. For a
+package that still omits its license file, verify the text at the new
+`.cargo_vcs_info.json` commit before updating the reviewed entry. Remove entries
+and copies that are no longer referenced.
+
+| Stored license text | Upstream source |
+| --- | --- |
++| `accesskit-LICENSE-APACHE.txt` | [AccessKit/accesskit](https://raw.githubusercontent.com/AccessKit/accesskit/ce8164ba92995cfa86005b6259115e08c8244253/LICENSE-APACHE) |
+| `accesskit-LICENSE-MIT.txt` | [AccessKit/accesskit](https://raw.githubusercontent.com/AccessKit/accesskit/ce8164ba92995cfa86005b6259115e08c8244253/LICENSE-MIT) |
+| `Apache-2.0.txt` | [google/flatbuffers](https://raw.githubusercontent.com/google/flatbuffers/a2cd1ea3b6d3fee220106b5fed3f7ce8da9eb757/LICENSE), [brendanzab/gl-rs](https://raw.githubusercontent.com/brendanzab/gl-rs/ea503e8d5fb6d73c6030e6191ce738cd3bf3433e/LICENSE) |
+| `clipboard-win-LICENSE.txt` | [DoumanAsh/clipboard-win](https://raw.githubusercontent.com/DoumanAsh/clipboard-win/ed27008ae5d1f10cfbb266de039f0fb35fd05a56/LICENSE) |
+| `cookie-factory-LICENSE-MIT.txt` | [rust-bakery/cookie-factory](https://raw.githubusercontent.com/rust-bakery/cookie-factory/d36b805dbd7dd65f2df947235c5bcc573afe2c76/LICENSES/MIT.txt) |
+| `gbm-sys-LICENSE.txt` | [Drakulix/gbm.rs](https://raw.githubusercontent.com/Drakulix/gbm.rs/2b4047f8e5ab4d050d4ed88f5ee2515069478fac/LICENSE) |
+| `libwayshot-xcap-LICENSE.txt` | [nashaofu/wayshot](https://raw.githubusercontent.com/nashaofu/wayshot/4351de93758fa02e3c01b712aabbb8fdb8d7ef19/LICENSE) |
+| `objc2-LICENSE.txt` | [madsmtm/objc2](https://raw.githubusercontent.com/madsmtm/objc2/4fc083f1c6d6784577e38b0ee8dbd344481e2fd2/LICENSE.txt) |
+| `PaddleOCR-3.7.0-LICENSE.txt` | [PaddlePaddle/PaddleOCR](https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/v3.7.0/LICENSE) |
+| `profiling-LICENSE-MIT.txt` | [aclysma/profiling](https://raw.githubusercontent.com/aclysma/profiling/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT) |
+| `rten-LICENSE-MIT.txt` | [robertknight/rten](https://raw.githubusercontent.com/robertknight/rten/bc1b852cb0ef70a6e8616e884c026f3ce3577c4f/LICENSE-MIT.txt) |
+| `rusto-LICENSE.txt` | [byrizki/rusto-rs](https://raw.githubusercontent.com/byrizki/rusto-rs/f1c901d6748c5fb90d2afb06ae78328db89ac0fb/LICENSE) |
+
+The Profiling text has one added final newline. Upstream SHA-256 is
+`c8167fdeeed46d3f244d3f85c5bf998ce889343691c32be2c61a8bc4b5c08333`. The stored checksum
+is recorded in `reviewed.json`. The PaddleOCR text accompanies the model in
+the Windows and Linux packages and the web demo.
 
 The two objc2 files are verbatim upstream sources: `LICENSE.txt` from older
 published objc2 commits and `LICENSE.md` from newer ones. The latter is an

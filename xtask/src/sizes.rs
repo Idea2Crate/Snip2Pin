@@ -5,22 +5,33 @@ use std::io::Write;
 use std::path::Path;
 
 const MIB: u64 = 1024 * 1024;
+// Verified PP-OCRv6 resources shipped with Windows and Linux packages.
+const BUNDLED_MODEL_BYTES: u64 = 3_208_688;
 // Native release baselines are recorded in docs/workflow.md. Limits include
 // room for notices and platform metadata without hiding dependency growth.
 const RELEASE_LIMITS: &[(&str, u64, u64)] = &[
     ("aarch64-apple-darwin", 10 * MIB, 12 * MIB),
     ("x86_64-apple-darwin", 12 * MIB, 14 * MIB),
-    ("x86_64-pc-windows-msvc", 12 * MIB, 14 * MIB),
-    ("x86_64-unknown-linux-gnu", 20 * MIB, 22 * MIB),
+    (
+        "x86_64-pc-windows-msvc",
+        12 * MIB,
+        14 * MIB + BUNDLED_MODEL_BYTES,
+    ),
+    (
+        "x86_64-unknown-linux-gnu",
+        20 * MIB,
+        22 * MIB + BUNDLED_MODEL_BYTES,
+    ),
 ];
 
 pub fn check_release(target: &str) -> Result {
-    let binary = crate::package::build_binary(target, "release")?;
-    let payload = tempfile::tempdir()?;
-    crate::package::prepare_payload(&binary, target, payload.path())?;
+    let guide = crate::package::guide_url(&crate::revision()?);
+    let binary = crate::package::build_binary(target, "release", &guide)?;
     let binary_bytes = regular_file_bytes(&binary)?;
-    let payload_bytes = payload_bytes(payload.path())?;
     report(target, "release executable", binary_bytes)?;
+    let payload = tempfile::tempdir()?;
+    crate::package::prepare_payload(&binary, target, payload.path(), &guide)?;
+    let payload_bytes = payload_bytes(payload.path())?;
     report(target, "release payload (regular files)", payload_bytes)?;
     check_budget(target, "release", binary_bytes, payload_bytes)
 }
@@ -50,6 +61,19 @@ pub fn candidate(
 
 pub fn final_artifact(target: &str, file: &str, path: &Path) -> Result {
     report(target, file, regular_file_bytes(path)?)
+}
+
+pub fn verified_payload(target: &str, format: &str, binary: &Path, root: &Path) -> Result {
+    report(
+        target,
+        &format!("{format} verified executable"),
+        regular_file_bytes(binary)?,
+    )?;
+    report(
+        target,
+        &format!("{format} verified unpacked payload (regular files)"),
+        payload_bytes(root)?,
+    )
 }
 
 fn regular_file_bytes(path: &Path) -> Result<u64> {

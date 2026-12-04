@@ -1,3 +1,29 @@
+use egui::Rect;
+
+/// Choose by visible overlap, then by distance from the image center.
+pub(crate) fn best_work_area(
+    image: Rect,
+    areas: impl Iterator<Item = (usize, Rect)>,
+) -> Option<usize> {
+    if !image.is_finite() || !image.is_positive() {
+        return None;
+    }
+    let center = image.center();
+    areas
+        .filter(|(_, area)| area.is_finite() && area.is_positive())
+        .max_by(|(_, left), (_, right)| {
+            left.intersect(image)
+                .area()
+                .total_cmp(&right.intersect(image).area())
+                .then_with(|| {
+                    right
+                        .distance_sq_to_pos(center)
+                        .total_cmp(&left.distance_sq_to_pos(center))
+                })
+        })
+        .map(|(index, _)| index)
+}
+
 /// A rectangle in physical image pixels; callers must check source bounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PixelRect {
@@ -5,17 +31,6 @@ pub struct PixelRect {
     pub y: u32,
     pub width: u32,
     pub height: u32,
-}
-
-/// Convert any drag direction from viewport points to image pixels. Ratios are
-/// derived from the actual viewport, avoiding double application of Retina DPI.
-pub fn selection(
-    start: [f64; 2],
-    end: [f64; 2],
-    viewport: [f64; 2],
-    pixels: [u32; 2],
-) -> Option<PixelRect> {
-    selection_with_step(start, end, viewport, pixels, [1, 1])
 }
 
 /// Expand selection edges to the source-pixel grid representable by the native
@@ -28,14 +43,41 @@ pub fn selection_with_step(
     pixels: [u32; 2],
     pixel_step: [u32; 2],
 ) -> Option<PixelRect> {
+    if pixel_step.contains(&0) {
+        return None;
+    }
+    map_selection(start, end, viewport, pixels, |axis, first, last| {
+        let step = f64::from(pixel_step[axis]);
+        ((first / step).floor() * step, (last / step).ceil() * step)
+    })
+}
+
+/// Snap visible window edges to the nearest pixel of a composited screenshot.
+pub(crate) fn selection_to_nearest_pixel(
+    start: [f64; 2],
+    end: [f64; 2],
+    viewport: [f64; 2],
+    pixels: [u32; 2],
+) -> Option<PixelRect> {
+    map_selection(start, end, viewport, pixels, |_, first, last| {
+        (first.round(), last.round())
+    })
+}
+
+fn map_selection(
+    start: [f64; 2],
+    end: [f64; 2],
+    viewport: [f64; 2],
+    pixels: [u32; 2],
+    snap: impl Fn(usize, f64, f64) -> (f64, f64),
+) -> Option<PixelRect> {
     if !start
         .into_iter()
         .chain(end)
         .chain(viewport)
         .all(f64::is_finite)
         || viewport.into_iter().any(|v| v <= 0.0)
-        || pixels.into_iter().any(|v| v == 0)
-        || pixel_step.into_iter().any(|v| v == 0)
+        || pixels.contains(&0)
     {
         return None;
     }
@@ -47,10 +89,12 @@ pub fn selection_with_step(
         if first >= last {
             return None;
         }
+        // The viewport ratio already includes HiDPI scaling.
         let ratio = f64::from(pixels[axis]) / viewport[axis];
-        let step = f64::from(pixel_step[axis]);
-        low[axis] = ((first * ratio / step).floor() * step).min(f64::from(pixels[axis])) as u32;
-        high[axis] = ((last * ratio / step).ceil() * step).min(f64::from(pixels[axis])) as u32;
+        let (first, last) = snap(axis, first * ratio, last * ratio);
+        let extent = f64::from(pixels[axis]);
+        low[axis] = first.min(extent) as u32;
+        high[axis] = last.min(extent) as u32;
     }
     let width = high[0].saturating_sub(low[0]);
     let height = high[1].saturating_sub(low[1]);

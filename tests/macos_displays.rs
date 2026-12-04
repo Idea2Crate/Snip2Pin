@@ -1,5 +1,5 @@
 #[cfg(target_os = "macos")]
-#[path = "../src/platform/macos_displays.rs"]
+#[path = "../src/platform/macos/displays.rs"]
 #[allow(dead_code)]
 mod macos_displays;
 

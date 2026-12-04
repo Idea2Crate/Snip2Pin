@@ -1,6 +1,6 @@
 [package]
 name = "snip2pin"
-version = "0.9.1"
+version = "1.0.0-alpha.1"
 edition = "2024"
 rust-version = "1.95"
 description = "A tiny cross-platform screenshot pinning app"
@@ -9,9 +9,13 @@ license = "MIT"
 publish = false
 
 [workspace]
-members = ["xtask", "preview"]
+members = ["xtask"]
 default-members = ["."]
 resolver = "3"
+
+[workspace.dependencies]
+# Virtual Desktop v1.0.0-alpha.1.
+idea2crate-virtual-desktop = { git = "https://github.com/Idea2Crate/Idea2Crate", rev = "6c62dcf3beaadd25be2e4581f6bc525fbd054954", version = "=1.0.0-alpha.1", features = ["launcher"] }
 
 [features]
 # Separate identity for local macOS installs; never enabled by release packaging.
@@ -27,28 +31,41 @@ egui-winit = { git = "https://github.com/emilk/egui", rev = "5cab9d0818da12a3fca
 [dependencies]
 eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
 # Keep the bundled emoji fallback that was included by default before egui 0.37.
-egui = { version = "0.37.0", default-features = false, features = ["monochrome_emoji_fonts"] }
+egui = { version = "0.37.0", default-features = false, features = ["bytemuck", "monochrome_emoji_fonts"] }
 global-hotkey = "0.9.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde = { version = "1.0", features = ["derive"] }
 toml = "1.1"
 sys-locale = { version = "0.3.2", features = ["js"] }
+unicode-segmentation = "1.13"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+arboard = "3.6.1"
 raw-window-handle = "0.6"
 xcap = { version = "0.9.8", default-features = false }
 directories = "6.0"
 tempfile = "3.27"
 tray-icon = { version = "0.26.1", default-features = false, features = ["ksni"] }
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+idea2crate-virtual-desktop.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+idea2crate-virtual-desktop.workspace = true
+
+[target.'cfg(any(target_arch = "wasm32", target_os = "windows", target_os = "linux"))'.dependencies]
+rusto-core = { version = "0.4.1", default-features = false }
+rusto-nn = { version = "0.4.1", default-features = false, features = ["std"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = { version = "0.30.13", default-features = false }
 objc2-core-graphics = "0.3.2"
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFNumber", "CFString", "CFCGTypes"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFData", "CFDictionary", "CFNumber", "CFString", "CFCGTypes"] }
 objc2 = "0.6"
 block2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSWindow", "NSResponder", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "NSScreen", "NSAppearance", "NSWorkspace", "NSRunningApplication", "NSCursor", "NSEvent", "NSNib", "NSMenu", "NSMenuItem", "NSAlert", "NSButton", "block2"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSGeometry", "NSUserDefaults", "NSData", "NSBundle", "NSURL", "NSAppleEventManager", "NSAppleEventDescriptor", "NSNotification", "NSOperation", "block2", "objc2-core-services"] }
+objc2-vision = { version = "0.3.2", default-features = false, features = ["VNObservation", "VNRecognizeTextRequest", "VNRequest", "VNRequestHandler", "objc2-core-foundation", "objc2-core-graphics"] }
 plist = "1.8"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
@@ -80,6 +97,8 @@ inherits = "release"
 opt-level = "s"
 lto = true
 panic = "abort"
+# Let wasm-bindgen read the target features before removing debug names.
+strip = "debuginfo"
 
 [[test]]
 name = "macos_overlay"
