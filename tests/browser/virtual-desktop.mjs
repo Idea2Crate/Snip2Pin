@@ -455,7 +455,7 @@ try {
   await page.mouse.click(x + 900, y + 330);
   await settle(frame);
   await page.keyboard.press('ControlOrMeta+Shift+Digit2');
-  await frame.waitForFunction(() => getComputedStyle(document.querySelector('canvas')).cursor === 'crosshair');
+  await waitForControl(frame, zh.CancelCapture, {enabled: true});
   await page.keyboard.down('Escape');
   await waitForControl(frame, zh.Capture, {enabled: true});
   const afterCancel = await inspect(frame);

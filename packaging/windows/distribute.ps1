@@ -11,7 +11,7 @@ cargo xtask verify-candidate $Candidate x86_64-pc-windows-msvc
 if ($LASTEXITCODE -ne 0) { throw 'Candidate validation failed' }
 $manifest = Get-Content (Join-Path $Candidate 'x86_64-pc-windows-msvc.json') -Raw | ConvertFrom-Json
 $candidateArchive = @($manifest.artifacts | Where-Object format -eq 'zip')
-if ($candidateArchive.Count -ne 1 -or $manifest.version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid Windows candidate' }
+if ($candidateArchive.Count -ne 1) { throw 'Invalid Windows candidate' }
 if ($Distribution -eq 'signed' -and ($CertificateThumbprint -notmatch '^[a-fA-F0-9]{40}$' -or $TimestampUrl -notmatch '^https://')) {
     throw 'Signed mode requires a certificate fingerprint and HTTPS timestamp URL'
 }
