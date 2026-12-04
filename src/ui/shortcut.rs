@@ -33,6 +33,7 @@ pub struct Recorder {
     generation: u64,
     feedback: Option<Result<Message, Message>>,
     consumed_frame: Option<u64>,
+    modifiers: egui::Modifiers,
 }
 
 /// Ownership captured when a global shortcut callback arrives.
@@ -53,6 +54,7 @@ impl Recorder {
         self.generation = self.generation.wrapping_add(1);
         self.active = true;
         self.feedback = None;
+        self.modifiers = egui::Modifiers::NONE;
     }
 
     pub fn cancel(&mut self) {
@@ -132,16 +134,20 @@ impl Recorder {
         }
         let os = ctx.os();
         let recording = ctx.input(|input| {
-            if input.events.iter().any(|event| {
-                matches!(
-                    event,
-                    Event::Key {
-                        pressed: true,
-                        repeat: false,
-                        ..
-                    }
-                ) || matches!(event, Event::ModifiersChanged(modifiers) if !modifiers.is_none())
-            }) {
+            let pressed_modifier = self.modifiers | input.modifiers != self.modifiers;
+            self.modifiers = input.modifiers;
+            if pressed_modifier
+                || input.events.iter().any(|event| {
+                    matches!(
+                        event,
+                        Event::Key {
+                            pressed: true,
+                            repeat: false,
+                            ..
+                        }
+                    )
+                })
+            {
                 self.feedback = None;
             }
             record(os, &input.events)
@@ -459,7 +465,7 @@ mod tests {
         ctx.set_os(HOST_OS);
         let mut output = ctx.run_ui(
             egui::RawInput {
-                events: vec![reserved],
+                events: vec![reserved.clone()],
                 ..Default::default()
             },
             |ui| {
@@ -471,6 +477,29 @@ mod tests {
             },
         );
         output.textures_delta.clear();
+        let ctx = egui::Context::default();
+        ctx.set_os(HOST_OS);
+        let mut recorder = Recorder::default();
+        recorder.start();
+        for input in [
+            egui::RawInput {
+                events: vec![Event::ModifiersChanged(modifiers), reserved],
+                ..Default::default()
+            },
+            egui::RawInput {
+                events: vec![Event::ModifiersChanged(Modifiers::SHIFT)],
+                ..Default::default()
+            },
+        ] {
+            let mut output = ctx.run_ui(input, |ui| {
+                assert_eq!(recorder.update(ui.ctx()), None);
+                assert_eq!(
+                    recorder.feedback(),
+                    Some(Err(&crate::i18n::Text::ReservedUnlockShortcut.into()))
+                );
+            });
+            output.textures_delta.clear();
+        }
     }
 
     #[test]

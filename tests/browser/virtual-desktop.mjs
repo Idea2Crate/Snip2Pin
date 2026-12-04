@@ -390,6 +390,7 @@ try {
     assert.notEqual(await keyboardFrame.locator('canvas').evaluate(canvas => getComputedStyle(canvas).cursor), 'crosshair');
     await click(keyboardDemo, en.Lock);
     await click(keyboardDemo, en.ChangeShortcut, 'Link');
+    await waitForControl(keyboardFrame, en.RecordShortcut);
     await keyboardPage.keyboard.press(`${key}+Alt+Shift+L`);
     await waitForControl(keyboardFrame, en.ReservedUnlockShortcut);
     await waitForControl(keyboardFrame, en.Unlock);
