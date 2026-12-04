@@ -853,7 +853,8 @@ fn closing_a_pin_releases_its_edit_while_the_panel_callbacks_remain() {
     for (id, callback) in panels {
         input.viewport_id = id;
         input.viewports.entry(id).or_default();
-        let late = ctx.run_ui(input.clone(), |ui| callback(ui));
+        let mut late = ctx.run_ui(input.clone(), |ui| callback(ui));
+        late.textures_delta.clear();
         assert!(late.shapes.is_empty());
     }
 }

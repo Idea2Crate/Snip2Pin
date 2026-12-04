@@ -2329,9 +2329,11 @@ fn pending_pin_can_be_closed_before_native_geometry_is_ready() {
         ..Default::default()
     };
     input.viewports.entry(viewport).or_default();
-    let late = ctx.run_ui(input, |ui| paint(ui));
+    let mut late = ctx.run_ui(input, |ui| paint(ui));
+    let texture_released = late.textures_delta.free.contains(&texture);
+    late.textures_delta.clear();
     assert!(
-        late.textures_delta.free.contains(&texture),
+        texture_released,
         "retaining a callback must not retain the closed pin's texture"
     );
 }
@@ -2503,9 +2505,10 @@ fn tray_capture_can_start_from_logic_after_an_idle_escape() {
         }],
         ..Default::default()
     };
-    let _ = ctx.run_ui(input, |ui| {
+    let mut output = ctx.run_ui(input, |ui| {
         eframe::App::logic(&mut app, ui.ctx(), &mut eframe::Frame::_new_kittest());
     });
+    output.textures_delta.clear();
     app.sender
         .send(Event::Tray(crate::tray::Action::Capture))
         .unwrap();

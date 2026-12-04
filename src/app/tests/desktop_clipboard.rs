@@ -558,6 +558,9 @@ fn locked_or_failed_cuts_preserve_the_original_and_do_not_access_the_clipboard()
 #[test]
 fn only_the_latest_paste_requests_activation_when_pins_draw_out_of_order() {
     let ctx = egui::Context::default();
+    ctx.run_ui(Default::default(), |_| {})
+        .textures_delta
+        .clear();
     let mut app = app();
     let image = Arc::new(ColorImage::filled([4, 6], egui::Color32::BLUE));
     for _ in 0..3 {
