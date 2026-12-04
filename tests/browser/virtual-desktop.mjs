@@ -455,12 +455,12 @@ try {
   await page.mouse.click(x + 900, y + 330);
   await settle(frame);
   await page.keyboard.press('ControlOrMeta+Shift+Digit2');
-  await waitForControl(frame, zh.Capturing);
+  await frame.waitForFunction(() => getComputedStyle(document.querySelector('canvas')).cursor === 'crosshair');
   await page.keyboard.down('Escape');
   await waitForControl(frame, zh.Capture, {enabled: true});
   const afterCancel = await inspect(frame);
   const retained = afterCancel.windows.find(window => window.title === 'pin-1');
-  assert.deepEqual(retained?.bounds, original, 'cancelling a pending capture preserves the focused pin');
+  assert.deepEqual(retained?.bounds, original, 'cancelling region selection preserves the focused pin');
   assert.equal(afterCancel.focused_window, retained.id);
   assert.deepEqual(afterCancel.clipboard_image_size, [450, 230]);
   await settle(frame);
