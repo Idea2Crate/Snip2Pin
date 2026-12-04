@@ -1,7 +1,7 @@
 use egui::{ColorImage, pos2};
 use snip2pin::pin::ImageText;
 
-pub(super) fn fixture() -> ColorImage {
+pub(crate) fn fixture() -> ColorImage {
     let image = image::load_from_memory(include_bytes!("../../../tests/fixtures/ocr-sample.png"))
         .unwrap()
         .to_rgba8();
@@ -9,7 +9,7 @@ pub(super) fn fixture() -> ColorImage {
     ColorImage::from_rgba_unmultiplied(size, image.as_raw())
 }
 
-pub(super) fn assert_selectable_text(text: &ImageText) {
+pub(crate) fn assert_selectable_text(text: &ImageText) {
     assert_eq!(
         text.all_text().split_whitespace().collect::<String>(),
         "April26项目计划2026"

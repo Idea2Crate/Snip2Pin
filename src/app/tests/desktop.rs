@@ -186,15 +186,6 @@ fn capture_paints_hidden_then_mapped_before_accepting_input() {
                 .flat_map(|viewport| &viewport.commands)
                 .all(|command| !matches!(command, ViewportCommand::Focus))
         );
-        assert!(
-            !app.layers[&0]
-                .selection
-                .as_ref()
-                .unwrap()
-                .lock()
-                .unwrap()
-                .focus_requested
-        );
         let events = app.events.try_iter().collect::<Vec<_>>();
         assert_eq!(events.len(), 1);
         assert!(

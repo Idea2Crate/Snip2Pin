@@ -457,7 +457,7 @@ mod tests {
         );
         let ctx = egui::Context::default();
         ctx.set_os(HOST_OS);
-        let _ = ctx.run_ui(
+        let mut output = ctx.run_ui(
             egui::RawInput {
                 events: vec![reserved],
                 ..Default::default()
@@ -470,6 +470,7 @@ mod tests {
                 assert!(take_unlock_request(ui.ctx()));
             },
         );
+        output.textures_delta.clear();
     }
 
     #[test]
