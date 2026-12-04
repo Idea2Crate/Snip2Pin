@@ -46,7 +46,7 @@ PR 标题及分支内每个 commit 的标题使用 Conventional Commits：
 `type(scope)!: description`，scope 和 `!` 可省略。type 只允许 `feat`、`fix`、
 `docs`、`refactor`、`perf`、`test`、`build`、`ci`、`chore`、`revert`；scope
 使用小写字母、数字和连字符。描述可用中文或英文，整行不超过 100 字符且不能空白。
-例如 `fix(pin): 修复顶部按钮位置`、`ci: automate signing`。正文按需解释原因；
+例如 `fix(pin): 修复边缘翻转`、`ci: automate signing`。正文按需解释原因；
 不兼容变更使用 `!` 并在正文注明 `BREAKING CHANGE:`。PR 正文只列问题与修复，必要时
 关联 Issue。独立 `messages.yml` 在开放 PR 更新和标题修改时检查，失败阻止合并；
 已关闭或合入的 PR 不再检查，避免删分支后修改说明触发无效的源码范围检查。
@@ -54,47 +54,34 @@ PR 标题及分支内每个 commit 的标题使用 Conventional Commits：
 
 ## 统一验证
 
-首次开发安装提交钩子（先确保 Rust 工具链、Git LFS 在 `PATH` 中）：
-
-```sh
-uv tool install pre-commit==4.7.0
-cargo install cargo-deny --version 0.20.2 --locked
-pre-commit install
-pre-commit run --all-files
-```
-
-`.pre-commit-config.yaml` 固定外部钩子版本。每次提交检查 YAML/TOML、Rust 格式、
-Clippy、合并冲突标记、大文件，以及 cargo-deny 的安全公告、许可证、来源策略。
-通用检查复用官方 pre-commit-hooks；尾随空白和文件末尾换行由官方钩子自动修正，
-修改文件后阻止当次提交，需检查并重新暂存。大文件阈值为 500 KiB，使用 Git LFS
-管理的文件由大小检查跳过；`--enforce-all` 使本地与 CI 全量检查均有效。
-Rust 的 local hook 只调用 `cargo xtask lint`，复用 CI 的格式、Clippy、diff 和打包元数据检查，
-不在钩子配置里重复维护检查逻辑。其他检查失败也会阻止提交。
-钩子运行时缺少 Rust/cargo-deny 或网络检查失败时
-如实报错，不静默跳过。依赖审核与 CI 使用 cargo-deny 0.20.2。
-
-已有工具管理 `core.hooksPath` 时保留它，通过该工具支持的方式调用项目配置，
-不能为安装新钩子覆盖现有安全或 LFS 钩子。安装后实际提交一次，确认检查被触发。
+首次开发按[贡献指南](../CONTRIBUTING.md#checks-and-contributions)安装并运行提交钩子。
+`.pre-commit-config.yaml` 固定外部钩子版本，Rust 钩子调用 `cargo xtask lint` 复用 CI 检查。
+首次实际提交时确认钩子触发。缺少工具或依赖检查失败会阻止提交。
 本地钩子属于提前反馈，不能替代 CI 和原生交互验收，也不启用发布操作。
 
 ```sh
 cargo xtask lint
 cargo xtask check
 cargo xtask check-msrv
-cargo deny check
+cargo deny --workspace --locked check
 ```
 
 `lint` 运行格式、Clippy、diff 与 macOS 脚本/模板静态检查；`check` 复用 `lint`，
 再运行工作区测试、开发构建和 LFS 检查。工具自身的回归测试也属于工作区测试。
+`cargo xtask` 统一使用 release 配置编译开发工具。工具先定位 Snip2Pin 工作区，再运行构建和读取仓库资源。
+原生包和网页演示都从 Cargo 元数据读取产物目录。
+用 `cargo xtask binary-path TARGET PROFILE` 查询 Cargo 产物路径。原生配置使用 `debug` 或 `release`，WASM 使用 `wasm32-unknown-unknown web`。
 CI 同时检查 pre-commit 配置并全量运行官方通用钩子，避免本地钩子漏装或跳过时遗漏。
-`check-msrv` 从 Cargo.toml 读取
-最低 Rust 版本并检查所有目标；开发工具链只在 rust-toolchain.toml 固定。
+`check-msrv` 从 `Cargo.toml` 读取最低 Rust 版本，使用已安装的工具链检查当前平台的全部 Cargo 目标。
+`cargo xtask check-msrv --web` 使用同一最低版本检查 WASM 构建。CI 显式传入
+`--install`，在运行器上补齐所需工具链和目标。开发工具链在 `rust-toolchain.toml` 固定。
+WASM 最低版本检查与 Linux 原生检查共用已安装的最低版本工具链，并随该必需检查一同运行。
 
 隔离环境需要原生交互验证包时，可手动运行 `Cross-platform CI`，选择待验收分支并开启
 `validation_artifacts`。仅保留带源提交清单的未签名测试包一天；普通 PR 和 push 不上传。
-`validation_profile` 默认是 `debug`；需要区分运行性能与功能问题时，可选 `release`。
+`validation_profile` 默认是 `release`，排查故障时可显式选 `debug`。
 四个平台复用同一套打包和完整性检查，产物名称包含编译配置和源提交；
-普通 PR 和 push 始终验证 debug 包，不运行正式候选或发布工作流。
+普通 PR 和 push 验证 release 优化的测试包，正式候选和发布工作流仍单独触发。
 这类构建没有发版权限，不使用签名凭据，不创建标签或 Release，也不能作为正式候选包发布。
 
 CI 对 PR、`main` 推送和手动验证运行，取消同一分支的过期检查。所有 Actions 固定
@@ -103,15 +90,60 @@ CI 对 PR、`main` 推送和手动验证运行，取消同一分支的过期检�
 CI 在四种原生 runner 上验证开发包及 unverified 最终包结构、完整性和 `--version`，
 macOS 测试可使用不带证书的 ad-hoc 完整性签名，不访问本机或生产身份，不显示 GUI。
 
-WebAssembly 检查独立编译共享 UI，避免只在网页入口使用的代码漏检。GUI 沙箱复用
-Rust 视图，使用生成图片，不提供真实截图、系统剪贴板、自启或全局快捷键注册。
-网页宿主也在 `cargo test --workspace` 中运行：直接驱动同一 Rust 界面，验证焦点、菜单、
-快捷键录制、晚到截图结果、锁定与主题变化。跨端修改同时检查共享规则和宿主事件流，
-不能仅以共用绘制函数或 WASM 编译通过作为行为一致的证据。
+WASM 检查编译共享 UI 和网页入口。`cargo test --workspace` 直接驱动网页宿主的 Rust 界面，
+验证焦点、菜单、快捷键录制、晚到截图结果、锁定与主题变化。跨端改动还需验证各宿主的实际事件流。
+通用观察与内存测试环境由 [Idea2Crate Virtual Desktop](https://github.com/Idea2Crate/Idea2Crate)
+提供。本地联调从同级 `Idea2Crate` 工作区加载 crate。公开构建使用经过审核的 Git 提交，
+更新 `Cargo.toml` 和 `Cargo.lock` 后，从 Snip2Pin 仓库单独验证 WASM 构建。
+两个平台均构建 `snip2pin` 二进制目标，并使用 `src/app/mod.rs` 中的 `create_app`。
+原生启动器在创建应用时提供重启通道。Virtual Desktop 的宏为同一个工厂导出 WASM 入口。
+浏览器宿主与原生共用主页会话、界面组件和数据模型。网页端通过 egui 的窗口命令和剪贴板事件管理窗口、
+复制与粘贴。Virtual Desktop 提供窗口装饰、实例内剪贴板、整屏截图和测试会话重置。
+
+| 目录 | 职责 |
+| --- | --- |
+| [`src/app/`](../src/app/) | 选择宿主，持有共用的应用会话。原生与浏览器在消费贴图命令时共用输入归属检查。 |
+| [`src/home/`](../src/home/)、[`src/capture/`](../src/capture/)、[`src/pin/`](../src/pin/)、[`src/editor/`](../src/editor/)、[`src/ocr/`](../src/ocr/) | 按功能放置共享状态、规则和界面。通用样式、图标和输入辅助代码放在 `src/ui/`。 |
+| [`src/platform/desktop/`](../src/platform/desktop/) | 原生宿主和共用适配。`capture_session.rs` 管理采集会话及显示配置变化，`layers.rs` 管理原生截图和提示层。 |
+| [`src/platform/macos/`](../src/platform/macos/)、[`src/platform/windows/`](../src/platform/windows/)、[`src/platform/linux/`](../src/platform/linux/) | 各操作系统的窗口、采集和其他系统接口。新增系统能力时在这里放置专属实现。 |
+| [`src/platform/browser/`](../src/platform/browser/) | Web 宿主接线。窗口和编辑工具条沿用 egui viewport，窗口装饰和层级由 Virtual Desktop 管理。 |
+
+[`src/editor/host.rs`](../src/editor/host.rs) 统一进入、切换、提交和取消编辑，处理当前会话的工具条命令。
+宿主负责焦点、窗口约束和裁剪后的几何更新。原生贴图定位和缩放从 `src/platform/desktop/` 进入，
+具体的 AppKit、Win32 和 X11 实现放在对应的系统目录。
+
+**当前适配项。** [`capture.rs`](../src/platform/browser/capture.rs) 从 Virtual Desktop 请求合成画面及窗口边界，
+可按授权包含其他应用和壁纸。egui 的截图命令只读取应用画布。通用采集接口能返回同样的数据后，
+在原生和浏览器中验证框选及窗口截图，再移除这处接线。
+
+模型打包和后台执行见 [OCR 模型](#ocr-模型)。
+独立工作台和通用桌面测试由共享库维护。Snip2Pin 的测试见[本地浏览器回归](#本地浏览器回归)。
+原生和网页共用 `CaptureSurface` 换算选区，预览、裁剪和初始贴图定位沿用同一个像素范围。
+拖选和原生窗口目标按宿主的像素网格向外取整，虚拟窗口目标按合成画面的像素边界就近取整。
+截图和粘贴生成贴图时共用工作区的等比缩小与边界约束。原生版在贴图首帧确认后复制截图，网页写入实例内剪贴板。
+workspace 子项目共用根 AGENTS、pre-commit 和 CI；拆分后的仓库自行维护规范，
+可由人按需调用共享 skill 更新，不能依赖兄弟目录或本机全局配置才能工作。
+原位编辑的源像素、裁剪和标记历史位于 `src/editor.rs`，标记局部变换位于
+`src/editor/transform.rs`，文字排版位于 `src/editor/text.rs`。编辑开始时固定贴图方向，
+新标记直接保存创建时的画布变换。
+裁剪和撤销只传递源像素范围变化，由宿主读取实际内容区并调整窗口。
+原生和 Web 都由 `PinContent` 持有位图、方向、锁定和编辑会话。界面上下文只保留当前编辑贴图的弱引用，供绘制和输入路由使用。
+`src/pin/clipboard.rs` 统一管理整图剪贴板的图片指纹、位置和编辑快照。
+`src/editor/placement.rs` 的 `EditorPlacement` 按图片位置选择工作区，统一为 UI 点数。
+工具条、样式面板和拖动复用这次选中的工作区。
+编辑工具与贴图粘贴共用 `geometry::best_work_area`。原生端以 macOS 系统点或 Windows／Linux
+桌面像素保存工作区，显示菜单和工具条时按实际窗口的缩放换算。
+工具条在图片所在工作区优先使用标准单行布局，空间不足时尝试保留全部工具的紧凑布局。
+两种布局都放不下时隐藏工具条并提示快捷键。
+`src/editor/selection.rs` 管理拖动事务，`Document` 过滤无变化的历史提交。
+[浏览器回归](#本地浏览器回归)覆盖裁剪、标记、文字和剪贴板，并通过 WebGL 检查 4K 贴图的纹理复用与释放。
+原生跨屏、DPI 和连续拖动仍需在实际窗口中[验收](#安装与交互验收)。
 本地 `packaging/macos/build.sh --install` 使用优化构建，固定安装到
 `/Applications/Snip2Pin Dev.app`，应用标识为 `io.github.Snip2Pin.Snip2Pin.dev`。
-开发版启用 `local-dev` Cargo feature，构建资源放在 `target/local-dev`，设置独立放在
-`~/Library/Application Support/Snip2Pin/dev`，自启入口使用开发标识且默认关闭。
+开发版启用 `local-dev` Cargo feature，使用 Cargo 默认的 `target/` 目录构建，
+应用包生成到 `.build/macos/`。新包组装、签名和验证通过后才替换上一份构建产物，
+打包或签名失败时可继续使用上一次生成的包。设置独立放在 `~/Library/Application Support/Snip2Pin/dev`，
+自启入口使用开发标识且默认关闭。
 正式版仍为 `/Applications/Snip2Pin.app`，使用原有标识、设置和分发签名。
 两者分别申请截屏授权；测试时退出另一份，避免占用相同全局快捷键。
 后续修改继续运行同一安装命令，复用固定路径和本机证书，再打开开发版验证；
@@ -132,53 +164,138 @@ bash packaging/macos/build.sh --install
 
 打包时从 XIB 源码编译菜单，不提交二进制 NIB，不需要额外的资源下载流程。
 
-### 本地 GUI 沙箱
+### GitHub Pages 交互演示
 
-安装锁文件匹配的 wasm-bindgen-cli，传入本机 CJK 字体后构建，仅在回环地址访问：
+网页按浏览器首选语言启动，中文缺字由 eframe 使用浏览器提供的系统字体回退。
+宿主未报告系统主题时，Snip2Pin 界面和自动图标使用浅色。
+从 Snip2Pin 根目录执行 `git lfs pull` 获取构建资源。
+首次构建需要 WASM 目标、与 `Cargo.lock` 一致的 `wasm-bindgen-cli` 和 `cargo-about 0.9.2`。
+如果缺少前两项，在仓库根目录运行以下命令。 [许可收集工具的安装方式](../CONTRIBUTING.md#packaging-tools)
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.129 --locked
-cargo xtask preview '/System/Library/Fonts/STHeiti Light.ttc'
-python3 -m http.server 8765 --bind 127.0.0.1 --directory preview
+cargo install wasm-bindgen-cli --version "$(cargo xtask wasm-bindgen-version)" --locked
 ```
 
-Windows/Linux 使用本机 `.ttf`、`.ttc` 或 `.otf` 字体路径。生成文件与字体位于
-Git 忽略的 `preview/pkg/`，不提交或对外发布。自动化使用独立 headless 浏览器上下文，
-不连接用户的现有浏览器；网页与隐藏窗口检查不能替代原生合成器交互验收。
+在画布内可用 Tab 选中「网页链接」，按 Enter 前往下载和许可。焦点位于下载链接时，按 Shift+Tab 返回画布。
+发布页的标题、下载和许可跟随浏览器语言；Snip2Pin 的语言设置立即应用于应用界面。
+演示快捷键跟随浏览器所在平台，例如 macOS 使用 Command+Shift+2。
+读取截图时可再次点击截图按钮取消，贴图列表暂时不可操作。框选时可点击「取消截图」。
+画布尺寸或像素密度变化、读取失败或超时都会结束本次截图，保留已有贴图和剪贴板，并丢弃迟到的画面。
 
-沙箱使用原创壁纸和虚构窗口模拟桌面，主页、框选与贴图复用实际 Rust 视图。
-截图仅冻结网页画布，不读取真实桌面；复制、自启与快捷键设置只在沙箱内模拟。
-壁纸由浏览器解码，不进入原生应用资源或依赖。
-顶部菜单可切换数据、代码和待办场景，示例窗口使用标准 egui 控件，可拖动或切换页签。
-调整画布尺寸会取消正在进行的框选，避免使用旧窗口坐标。
+原生版与网页演示使用同一个 Cargo 二进制目标 `snip2pin`，入口在 `src/main.rs`。
+两个宿主共用贴图会话、OCR 调度及 egui 界面。原生宿主调用系统窗口和截屏接口，网页宿主接入 Virtual Desktop 的虚拟窗口和合成截图。
 
-### GitHub Pages 交互演示
+`cargo xtask preview-site` 加载 `i2app cargo-config` 生成的 Cargo 配置，用 `web` 优化配置编译
+`snip2pin.wasm`，再由 `i2app export-site` 导出网页、模型和许可证。`VIRTUAL_DESKTOP_CLI` 可指定 CLI 路径。
+GitHub Pages 部署 `.build/site/`，部署入口默认打开 Snip2Pin。应用页面、WASM 和许可证在 `.build/site/site/`。
+新站点生成并通过源码路径检查后才替换旧产物。构建中断后的下次构建会先恢复可用的旧站点。
+公开演示与原生 release 均会重映射编译器记录的工作区及 Cargo 依赖路径，避免在产物中保留本机路径。
 
-公开网页使用独立构建入口，不上传本地沙箱目录或系统字体。需要 Python 3.12、
-上文的 WASM 工具链及 `cargo-about 0.9.2`：
+### OCR 模型
+
+网页与 Windows、Linux 共用 `assets/ocr/` 中由 Git LFS 管理的模型，以及同一套推理代码。
+打包时按 `assets/ocr-model.toml` 核对文件大小和 SHA-256，并附上 PaddleOCR 许可证。
+Windows 和 Linux 打包时附带 `ocr/` 模型目录。便携包和 Windows 安装版将它放在可执行文件旁，
+Linux 系统包安装到 `/usr/share/snip2pin/ocr/`。首次识别才读取文件并初始化模型。macOS 使用系统 Vision。
+网页导出把同一套模型放在 `files/ocr/`。Virtual Desktop 挂载到应用的文件系统，后台线程首次识别时通过 `std::fs` 读取模型。
+原生和网页共用 `std::thread` 调度和结果处理。启动识别后，界面在等待结果期间安排重绘，线程本身只发送结果。
+关闭贴图后，识别任务不会延长位图生命周期，旧结果也不会写入替代的位图。网页、Windows 和 Linux 会跳过检测器无法处理的极小贴图。
+即使发起识别的贴图已经关闭，队列仍会把已收到的共享模型错误交给受影响的贴图。
+用户可从「其他操作」手动重试，截图与整图复制照常可用。
+失败恢复由 [浏览器回归](#本地浏览器回归) 和 [原生 OCR 冒烟测试](#安装与交互验收) 覆盖。
+
+### 用 Virtual Desktop CLI 启动演示
+
+从 Idea2Crate 根目录构建 CLI。按 Virtual Desktop 快速入门的标准库构建步骤，准备匹配当前 Rust 的线程版标准库。
 
 ```sh
-python3 -m pip install --require-hashes -r preview/requirements.txt
-cargo xtask preview-site
-python3 -m http.server 8766 --bind 127.0.0.1 --directory .build/site
+cargo build --release --locked -p idea2crate-virtual-desktop --features cli --bin i2app
 ```
 
-构建使用 `web` 优化配置，从固定上游提交下载 Noto Sans SC 并校验 SHA-256。
-只保留常用简体字、界面文案及示例所需字形，固定为 400 字重并重命名为
-`Snip2Pin Preview Sans`，保留原字体版权与 OFL 许可。原生应用不打包这份字体。
-输出 `.build/site/` 包含网页、WASM、壁纸、字体、项目许可证及实际 Web 依赖声明，
-不包含本地字体、设置或源码；第三方声明由现有许可收集器按 WASM 依赖图生成。
+从 Snip2Pin 根目录执行。`preview-package` 构建优化后的 WASM，
+在同一 Cargo 产物目录生成 `snip2pin.i2app`，包内含 OCR 模型、图标和许可证。
 
-`pages.yml` 在 PR 中构建验证，在 `main` 更新或手动运行时部署。仓库 Pages 来源设置为
+```sh
+desktop_cli=${VIRTUAL_DESKTOP_CLI:-../Idea2Crate/target/release/i2app}
+VIRTUAL_DESKTOP_CLI="$desktop_cli" cargo xtask preview-package
+"$desktop_cli" run target/wasm32-unknown-unknown/web/snip2pin.i2app -p 0
+```
+
+打开打印的地址，从桌面或 Dock 启动 Snip2Pin。包声明了桌面截图权限，OCR 使用包里的模型，
+启动时无需传挂载参数。选用空闲端口可以同时运行多份构建。
+这个包也可以拖入已经打开的虚拟桌面。运行后，Snip2Pin 的图标设置通过 egui 窗口命令更新桌面和 Dock 图标。
+有独立的 Notes 包时，可把它和 Snip2Pin 一起传给 `run`，再从桌面或 Dock 打开作为截图目标。
+
+### 本地浏览器回归
+
+从仓库根目录使用 Node.js 24。先准备锁定的测试依赖和 Playwright 对应的无头 Chromium：
+
+```sh
+npm ci --ignore-scripts --prefix tests/browser
+npm exec --offline --prefix tests/browser -- playwright install chromium --only-shell
+```
+
+已有兼容的 Chromium 或 Chrome 时，可设置 `CHROMIUM_EXECUTABLE` 为可执行文件的绝对路径，省去浏览器下载。
+完整回归还会验证发布页的下载和许可链接。将 `preview-site` 生成的应用页面打包后启动，再将 `VIRTUAL_DESKTOP_URL` 设为 CLI 打印的地址。
+
+```sh
+"$desktop_cli" pack --site .build/site/site -c assets/ocr:ocr -o .build/snip2pin-site.i2app
+"$desktop_cli" run .build/snip2pin-site.i2app -p 8767
+```
+
+测试使用 `.build/site/client.mjs` 读取界面状态、发送输入和等待重置完成。
+测试预构建包时，可用 `VIRTUAL_DESKTOP_CLIENT` 指定同版本的本地客户端文件。
+
+```sh
+VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ npm test --prefix tests/browser
+```
+
+验证跨应用截图时，按上一节打包可安装版 Snip2Pin。Virtual Desktop 会加载 CLI 同目录下
+`apps/` 中的 Notes，也可把 Notes 包作为参数传给 `run`。
+
+```sh
+"$desktop_cli" run -p 8767
+```
+
+在另一个终端运行多应用回归。脚本会安装 Snip2Pin、截取 Notes 并复制识别文字。
+
+```sh
+VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ SNIP2PIN_BUNDLE=target/wasm32-unknown-unknown/web/snip2pin.i2app \
+  node tests/browser/workspace.mjs
+```
+
+浏览器测试用 `tests/browser/i18n.mjs` 的 `translations(locale)` 按 `Text` 键读取项目翻译。
+截图像素验证使用 Chromium 进程级缩放，并核对画布缓冲区尺寸。只用 CDP 更改页面报告的 DPR 时，画布缓冲区可能不会同比例变化。
+
+`pages.yml` 在 PR 中使用锁定的 Virtual Desktop CLI 和配套标准库构建，并在 Pages 仓库子路径验证产物和许可链接。
+另用构建生成的 `.i2app` 验证随包模型的文字识别。`.i2app` 往返导出由 Virtual Desktop 仓库的测试覆盖。
+部署直接使用通过测试的站点产物。
+在 `main` 更新或手动运行时部署。仓库 Pages 来源设置为
 GitHub Actions，`github-pages` 环境仅允许 `main`；只有部署任务持有 Pages 写权限与
 OIDC 权限。它只发布交互演示，与桌面安装包、签名和 GitHub Releases 流程独立。
-首次部署成功并验证实际页面后，再将演示链接加入 README。
 
 Dependabot 每周提交 Cargo 和 Actions 更新 PR，不自动合并；Cargo.lock 必须提交。
 `deny.toml` 检查 RustSec、依赖许可证及来源，重复版本作为提示；不得为通过检查
 整体关闭策略。确需忽略公告时注明公告 ID、影响分析、上游修复和复查日期。
 依赖许可证允许列表不改变项目 MIT 许可证，也不免除发行时保留第三方声明的要求。
+
+### 多 Agent 并行测试
+
+同一份 WASM 构建只需启动一个服务。自写脚本时，为每个 Agent 创建独立的 Playwright
+`BrowserContext` 和页面。截图、贴图、剪贴板和重置都作用于各自的 Snip2Pin 实例。
+`window.idea2crateVirtualDesktop.snapshot()` 提供控件语义和坐标。长列表只报告视口内的行，
+先滚动到目标行，再读取坐标并发送鼠标或键盘事件。通过 `VirtualDesktopPage.reset()` 可以等待重置完成。
+启动 Virtual Desktop CLI 后，运行 Snip2Pin 的并发隔离测试。
+
+```sh
+VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ npm run test:desktops --prefix tests/browser
+```
+
+该命令并行运行两个独立会话，覆盖 1×、2× 像素密度的贴图边框、框选期间改变视口尺寸，
+以及贴图、剪贴板和重置的隔离。要并行验证不同构建，
+为每份 `.i2app` 各启动一个服务。端口传 `0` 由系统分配空闲端口，再按 CLI 输出的端口设置
+`VIRTUAL_DESKTOP_URL`。真实截图权限、系统剪贴板、快捷键和窗口行为仍需在对应原生系统验收。
 
 ## 支持的发行包
 
@@ -187,13 +304,17 @@ Dependabot 每周提交 Cargo 和 Actions 更新 PR，不自动合并；Cargo.lo
 | aarch64-apple-darwin | DMG，含 `.app` 与 Applications 链接 | 只读挂载、完整性、架构、标识、版本；signed 同时校验应用及 DMG 的签名与公证票据 |
 | x86_64-apple-darwin | DMG | 同上 |
 | x86_64-pc-windows-msvc | 便携 ZIP、NSIS `-Setup.exe` | 结构、版本、安装/卸载；signed 校验应用、嵌入卸载程序及安装程序的 Authenticode 与时间戳 |
-| x86_64-unknown-linux-gnu | tar.gz、`.deb` | 动态库依赖、版本、Debian 元数据及两种格式的有效载荷一致性 |
+| x86_64-unknown-linux-gnu | tar.gz、`.deb` | 动态库依赖、版本、Debian 元数据、命令执行权限及两种格式的有效载荷一致性 |
 
 macOS 最低部署目标为 13.0；最低系统仍须真实机器验收。Linux 构建基线为 Ubuntu
 24.04（glibc 2.39），不承诺可在更旧系统直接运行；Wayland 的置顶、快捷键和定位
 能力取决于合成器。`.deb` 在同一 Ubuntu 24.04 runner 上由 `dpkg-shlibdeps` 推导 ELF
-依赖，并声明运行时加载的桌面库；不承诺所有 Debian 版本兼容。Windows 安装到当前
-用户目录，不要求管理员权限，不自动启动应用或启用自启；便携版移动路径后需重新设置自启。
+依赖，并声明运行时加载的桌面库。不同 Debian 版本的兼容性需分别验收。
+
+`.deb` 的 `/usr/share/doc/snip2pin/copyright` 包含对应源码提交、项目许可证及第三方声明原文。
+校验会与同版便携包对照。各平台最终包的许可证和第三方声明均须为非空普通文件。[Debian 版权文件规范](https://www.debian.org/doc/debian-policy/ch-docs.html#copyright-information)
+
+Windows 安装到当前用户目录，无需管理员权限。安装后由用户自行启动和开启自启，便携版移动路径后需重新设置自启。
 安装版保留开始菜单入口，组件页可取消桌面快捷方式；卸载清理两处快捷方式、安装文件和
 应用登记，以及指向本安装路径的自启入口，保留设置、无关文件和其他便携副本的自启入口。
 便携 ZIP 解压后直接运行，不另提供单文件 EXE。
@@ -208,7 +329,8 @@ Windows MSVC 目标静态链接 C 运行库；CI 读取优化 EXE 的真实 PE �
 NSIS 3.13 从官方归档按固定 SHA-256 安装，编译器版本也会检查。日常 CI 检验临时
 安装、卸载及无关文件保留，不显示安装界面；Windows 安装验收仅在 GitHub 托管 runner
 执行，本机打包不自动安装。Linux 另在固定 digest 的干净 Ubuntu 24.04 容器中解析
-依赖、安装、重复安装并卸载 `.deb`，只运行 `--version`，不启动桌面。
+依赖，验证 `.deb` 的全新安装、重装、从已发布的 0.9.0 升级和卸载。旧包从固定
+Release 下载并校验 SHA-256，每次安装后检查可执行文件的版本，只运行 `--version`。
 暂不增加 MSI、AppImage 或自动更新。
 
 `unverified` 是明确选择的分发方式，文件名保留 `-unverified`，清单记录相同模式。
@@ -222,25 +344,34 @@ macOS 首次打开被阻止时由用户按[Apple 官方指引](https://support.a
 版本唯一来源为 Cargo.toml，macOS 模板版本在打包时生成，构建号为完整 Git 历史中
 该提交的计数。首期发版入口只接受稳定版 `MAJOR.MINOR.PATCH`，不带 `v`；Git tag
 为 `vMAJOR.MINOR.PATCH`。不在普通提交中自动升级版本，也不发布 crate。
+安装包内的「帮助」和随包 README 指向打包清单记录的源码提交，方便查阅对应版本的用法。
+最终包验证会同时核对这两处链接。
 
 ### 体积检查
 
-PR CI 在四个原生目标上运行 `cargo xtask check-release-size TARGET`，只构建
-发行优化配置的可执行文件和临时安装内容并记录字节数，不创建候选包、上传文件或执行发版。
-完整 payload 递归统计普通文件、不跟随符号链接；打包时另行记录候选归档及
-每一种最终安装包的字节数，结果写入日志和 GitHub job summary。
-压缩下载大小与安装后的 payload 大小分别验收。
+CI 在四个原生目标上用 `cargo xtask package TARGET release` 一次完成测试打包和发行体积检查。
+手动保留 debug 包时，另运行 `cargo xtask check-release-size TARGET` 验证发行体积预算。
+完整 payload 递归统计普通文件，跳过符号链接。打包时分别记录可执行文件、解包内容、
+候选归档及各最终安装包的字节数，结果写入日志和 GitHub job summary。
+最终包验证另记录 DMG、便携 ZIP、tar.gz 和 .deb 解包后的可执行文件与 payload 大小，
+分别核对压缩下载和解包内容。
 
 预算以 `xtask/src/sizes.rs` 为准，根据四个原生 runner 的发行构建实测设置，
 不以调试包推算。系统提供的动态库和字体不属于 payload，包管理器的额外下载与
 占用仍需在安装验收中核对。
 
-| 目标 | 可执行文件上限 | payload 上限 |
-| --- | --- | --- |
-| macOS ARM | 10 MiB | 12 MiB |
-| macOS Intel | 12 MiB | 14 MiB |
-| Windows x64 | 12 MiB | 14 MiB |
-| Linux x64 | 20 MiB | 22 MiB |
+以 [0.9.1 发行包](https://github.com/Idea2Crate/Snip2Pin/releases/tag/v0.9.1) 为对照，
+体积基线来自实际解包文件，单位是字节。macOS 取 DMG 内的应用，Windows 取便携 ZIP，
+Linux 取 tar.gz。
+
+| 目标 | 0.9.1 可执行文件 | 0.9.1 解包内容 | 可执行文件上限 | payload 上限 |
+| --- | ---: | ---: | ---: | ---: |
+| macOS ARM | 8,325,264 | 9,130,119 | 10 MiB | 12 MiB |
+| macOS Intel | 9,281,184 | 10,086,039 | 12 MiB | 14 MiB |
+| Windows x64 | 9,758,720 | 10,121,919 | 12 MiB | 14 MiB + 模型 |
+| Linux x64 | 17,278,936 | 17,679,487 | 20 MiB | 22 MiB + 模型 |
+
+Windows 和 Linux 的 payload 上限各增加 3,208,688 字节，用于随包 OCR 模型文件。压缩包实际增量在候选包构建时单独测量。
 
 新增依赖、内嵌资源或预算调整须说明体积变化和理由，不使用
 UPX 等压缩壳掩盖体积，也不牺牲启动速度、可访问性或必要的平台支持。
@@ -302,12 +433,18 @@ Windows 此入口仅支持合法可导出的代码签名证书。硬件/HSM 或�
 cargo xtask package TARGET release
 ```
 
+版本使用 SemVer，填写时省略 `v` 和构建元数据。带 `-alpha.1` 等后缀的版本会标记为
+GitHub 预发布，正式版继续保留 latest。归档文件名、应用界面和发布标签保留完整版本。
+macOS 和 Windows 的数字版本字段使用主版本号、次版本号和修订号，Debian 包用
+`~` 引入预发布后缀，使正式版可正常升级覆盖。
+
 CI 来源校验分页读取工作流的普通运行历史，逐条精确匹配完整 SHA、主分支、工作流、触发方式和成功状态，
 避免依赖可能漏检的 SHA 搜索索引。扫描以首次响应的记录总数为边界；API 错误、无效响应或缺少成功记录时停止发版。
 
 候选包在 Actions artifacts 保留 14 天，不创建 tag 或 Release。文件名标明
 `-unsigned`，旁边的目标 JSON 记录版本、提交、目标和 SHA-256。过期后重新手动构建，
 不要改用不同提交的包。日常 CI 用 `debug` 检验同一条打包路径，并且不上传这些包。
+候选包的归档、体积检查和 SHA-256 校验都通过后，才替换同一目标的上一次输出。
 
 开始生成候选包后，尽量保持主分支不变，直到发布完成。若期间必须合入工作流修复，
 等新主分支 CI 通过，再以该提交重新生成候选包；不要扩大令牌权限来为旧提交创建 Release。
@@ -324,6 +461,8 @@ GitHub 对相较默认分支存在工作流差异的目标提交有[额外权限
 维护者在 `release` 环境批准四个平台任务后，`unverified` 模式不读取任何 Secrets，
 macOS 对候选应用加 ad-hoc 完整性签名并创建 DMG，Windows/Linux 从原候选有效载荷生成全部格式，
 生成明确标识为 unverified 的最终包、SHA-256 及来源清单。
+`unverified` 及 Linux 打包先在临时目录生成并校验整套文件，再将安装包和清单依次写入目标目录。
+打包失败后可用相同参数重试。目标目录若已有同名文件，请换用新的输出目录。
 
 只有 `signed` 模式中，macOS 将 P12 导入临时钥匙串，用
 临时 API Key 文件配置公证凭据，完成 Developer ID 签名、时间戳、公证和票据附加；
@@ -334,6 +473,7 @@ Windows 临时导入 PFX，按指定指纹用 SDK SignTool 签名应用、NSIS �
 
 四个平台按所选模式完成原生校验后，上传仅含安装包和 JSON 的 `final-*` artifacts
 （保留 14 天），随后自动创建 Draft Release。任一平台失败均不创建草稿，也不发布。
+草稿从已校验的清单生成按平台排列的下载链接，使用指南指向该版本标签的 README。
 包清单保留原候选哈希，正式发布时再次和原候选 run 比对。现有草稿/标签不会被覆盖。
 签名任务可读取秘密，因此批准前应检查所选源码和工作流，不能批准不可信改动。
 此入口只创建草稿，不能代替后续实际安装验收和手动发布确认。JSON 使用 schema 3，
@@ -379,8 +519,9 @@ cargo xtask prepare-linux CANDIDATE_DIR dist/final signed
 签名完成后不得改动应用内容；修改需回到构建步骤。最终清单与安装包一起保留，
 包含原候选包的 SHA-256；正式发布时还会对照候选构建 run 的原始 artifact 核对来源。
 第三方声明使用固定版本 cargo-about 按应用的四平台普通依赖生成，排除开发／构建工具。
-`about.toml` 校验上游许可来源；少数仅声明许可的上游版本使用经核对的版本、源码提交和
-manifest 哈希，保留原始声明并明确标注标准 SPDX 参考文本。未知回退会阻止打包。
+Cargo 先补齐锁定的依赖源码，许可证收集随后离线运行。
+`about.toml` 校验依赖源码中的文本。注册表包缺少许可证时，按审核记录校验版本、源码提交、
+manifest 和已收录文本的哈希，再保留原始声明并标注标准 SPDX 参考文本。未知回退会阻止打包。
 内置字体的四份声明及 Windows 安装器 NSIS 运行时声明单独保留；来源和更新方法见
 [许可收集说明](../packaging/licenses/README.md)。自动收集不能代替发版前的许可核对。
 
@@ -407,14 +548,27 @@ cargo xtask aur-package VERIFIED_FINAL_DIR NEW_AUR_DIR
 
 ## 安装与交互验收
 
+在各原生平台可单独运行 OCR 冒烟测试：
+
+```sh
+# macOS
+cargo test --release --locked -p snip2pin --bin snip2pin vision_recognizes_selectable_text -- --ignored
+# Windows / Linux
+cargo test --release --locked -p snip2pin --bin snip2pin portable_ocr_recognizes_selectable_text
+```
+
+测试使用同一张中英混排合成截图，检查整图识别顺序，以及按图中位置单独选取英文单词和中文词组的结果。macOS 需能访问系统
+Vision。Windows 和 Linux 从源码工作区读取打包使用的同一组模型文件。测试不操作桌面、系统剪贴板或用户缓存。
+
 在各平台从实际包安装或解压运行，记录系统版本、架构、包哈希和结果：
 
 - 首次安装、覆盖上一发行版、退出后重开；配置、主题、快捷键和自启选择保留。
 - 首次截图、拒绝后再次授权、撤销权限后的恢复；普通更新不反复丢失授权。
-- 多显示器和不同 DPI 下框选、初始放置、原图复制、系统拖动与边缘缩放、修饰键原生行为；图内按钮悬停显示、遮挡时移动、点击不触发拖动，以及顶部贴菜单栏。
+- 多显示器和不同 DPI 下框选、初始放置、原始分辨率复制、系统主体拖动与原生边缘缩放；Shift 约束遵循平台惯例，水平／垂直翻转由菜单执行。核对键盘和右键菜单的复制、粘贴、剪切；写入失败与锁定时不得剪切关闭。
 - 新建贴图后的首次拖动、应用失焦后的首次点击拖动和后续拖动都应保持鼠标抓取点，不能把图片左上角跳到鼠标处；快速按下松开不启动过期拖动。顶部框选须验证首次显示时的位置，不能以手动移到菜单栏后的结果代替初始放置验收。
-- 使用带文字或网格的生成图片验证普通、窄、极小和极端长宽比选区：小图不得放大，文字密度和初始尺寸须与框选一致；超出可用区时仅等比缩小。分别检查横排、窄图逐个隐藏按钮和极小图右键菜单的复制、关闭、Esc 与失焦。仅验证按钮放得下不能代表截图显示正确。
+- 使用带文字或网格的生成图片验证普通、窄、极小和极端长宽比选区：小图不得放大，文字密度和初始尺寸须与框选一致；超出可用区时仅等比缩小。贴图内没有操作按钮；右键菜单和主页列表的关闭、锁定及 Esc 保持可用，复制采用翻转后的原始分辨率。
 - GUI 依赖升级后确认原生剪贴板功能仍启用；实际验证自动复制和手动复制得到的图片保持原始像素。输出命令的单元测试不能证明平台剪贴板后端可用，自动检查不得读取或覆盖真实剪贴板。
+- 使用合成中英文截图，验证普通贴图按 Option／Alt 拖选、锁定贴图直接拖选、翻转缩放后仍能命中文字及复制整段。Windows 和 Linux 在断网的干净环境中验证首次识别。
 - Retina 奇数像素边界、反向框选、不同界面缩放：拖动预览、松手裁剪和初始原生内容区应使用相同边界。记录原生后端的坐标精度及尚未验证的平台差异，不能用隐藏窗口结果宣称合成器视觉验收通过。
 - macOS 菜单栏/Dock 不被普通贴图遮挡，图标更新符合已说明的安装行为。
 - 托盘、全局快捷键、取消、关闭全部贴图和退出；自启默认关闭。
@@ -429,10 +583,16 @@ CI 的隐藏窗口和包检查不能替代这些交互。测试记录不包含�
 ## 草稿与正式发布
 
 准备工作流已创建草稿时直接进行实际安装验收，然后运行下述发布工作流。
-仅使用本机备用签名入口时，将四个最终包及四份 JSON 收集到 `dist/final`，运行：
+收集四个原生目标的最终安装文件及各自的 JSON 清单后，可离线核对版本、源码提交、分发模式及文件 SHA-256。
+用实际选择的模式替换下例的 `signed`，未签名分发使用 `unverified`。
 
 ```sh
-cargo xtask verify dist/final
+cargo xtask verify-release VERSION FULL_SHA dist/final signed
+```
+
+单个平台归档可用 `cargo xtask verify DIR` 校验目录中已有清单对应的文件。使用本机备用签名入口且已完成安装验收时，才运行：
+
+```sh
 cargo xtask stage VERSION FULL_SHA dist/final docs/releases/VERSION.md signed --confirm
 ```
 
@@ -443,7 +603,9 @@ cargo xtask stage VERSION FULL_SHA dist/final docs/releases/VERSION.md signed --
 run ID、与草稿一致的 `distribution`，以及 `publish VERSION` 验收确认。工作流先对源提交重新审计依赖，
 再按明确选择的模式重验原生完整性、版本、架构、依赖及签名状态；signed 还须验证
 时间戳和公证，模式不一致或混用即失败。随后冻结通过验证的文件。`release` Environment
-等待维护者批准，发布任务重新下载 Draft 并逐文件比对，确认没有中途更换后才发布。
+等待维护者批准。草稿上传和发布前复核共用同一份附件清单。发布任务用 GitHub 返回的 SHA-256 对照已通过原生校验的文件，
+全部一致后按已核对的草稿 ID 发布。资产缺失、重复、未上传完毕或哈希不符时停止。
+草稿须保留从同一份清单生成的下载链接及版本指南。
 本次通过后不重新构建；tag 指向同一个源提交，发布后不能重写或删除版本 tag。
 
 `release` Environment 只允许 main 手动任务，要求维护者批准；单人维护允许本人批准

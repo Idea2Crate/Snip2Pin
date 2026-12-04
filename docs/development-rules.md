@@ -2,6 +2,8 @@
 
 ## Development
 
+- Cargo 构建统一使用工作区默认的 `target/` 目录。
+
 Follow [the workflow](workflow.md) and [CONTRIBUTING.md](../CONTRIBUTING.md).
 Use short branches and focused PRs; `main` requires all native CI checks and
 dependency checks, resolved discussions, an up-to-date base, and squash merge.
@@ -19,7 +21,7 @@ PR titles and every branch commit subject must use `type(scope)!: description`;
 scope and `!` are optional. Types: feat, fix, docs, refactor, perf, test, build,
 ci, chore, revert. Use lowercase ASCII types/scopes (scope may contain digits
 and hyphens), a nonempty Chinese or English description, and at most 100 characters.
-Examples: `fix(pin): 修复顶部按钮位置`, `ci: automate release signing`.
+Examples: `fix(pin): 修复边缘翻转`, `ci: automate release signing`.
 Use `!` and a `BREAKING CHANGE:` body/footer when changing incompatible behavior.
 Explain why in the body when useful; avoid vague subjects such as `update` or `fix`.
 Keep PR titles short and descriptions/progress comments to problem and fix lists;
@@ -35,7 +37,7 @@ tools. Read the development toolchain from rust-toolchain.toml and verify the
 minimum Rust version declared in Cargo.toml with `cargo xtask check-msrv`.
 Install the `.pre-commit-config.yaml` hooks for development. Commit-time checks
 run `cargo xtask lint` (Rust format, Clippy and repository metadata), official
-YAML/TOML, large-file and merge-conflict hooks, and `cargo deny --locked check`.
+YAML/TOML, large-file and merge-conflict hooks, and `cargo deny --workspace --locked check`.
 Official whitespace and end-of-file fixers may edit files and block that commit;
 review and stage their changes before retrying. Large files above 500 KiB must use
 Git LFS; enforce the size check on all supplied files, with LFS files skipped by
@@ -48,13 +50,14 @@ than overwriting `core.hooksPath` or disabling security/LFS hooks. Update
 CONTRIBUTING.md and docs/workflow.md together when changing hook setup or policy.
 Keep xtask's own tests in `#[cfg(test)]` modules: Cargo builds the normal binary
 for integration-test targets, which cannot replace a running `xtask.exe` on Windows.
-Dependency updates go through PRs and `cargo deny check`; do not auto-merge or
+Dependency updates go through PRs and `cargo deny --workspace --locked check`; do not auto-merge or
 globally suppress advisories/licenses to obtain a green check. Any scoped
 exception needs an advisory ID, impact analysis and a dated follow-up.
 The project and contributions use MIT; include LICENSE in application packages
 and preserve required third-party license notices.
 Generate notices with the pinned cargo-about tool over the application's normal
 desktop dependencies. Preserve bundled font and installer-runtime notices too.
+Resolve the locked dependency sources before collecting licenses offline.
 Keep upstream clarifications and reviewed fallbacks bound to source versions and
 checksums; unknown attribution gaps block packaging. Never invent copyright
 holders or present a standard-license reference as an upstream copyright notice.
@@ -64,19 +67,18 @@ platform-specific caches. Release validation, draft creation and publication run
 only xtask and use the shared setup action with `desktop: 'false'`; native builds,
 package preparation and native verification retain their platform dependencies.
 PRs cannot access signing credentials. Daily checks
-may build unsigned debug packages and verify final unverified package layout
+may build unsigned release-optimized packages and verify final unverified package layout
 without GUI activation, uploading distribution files, using signing credentials,
 tagging or creating Releases. Installation checks use only disposable hosted
 runners or containers and temporary destinations; never install on a developer's
-machine or alter an existing installation. macOS debug bundle integrity checks
+machine or alter an existing installation. macOS bundle integrity checks
 may use an ad-hoc seal; never use the local development identity in CI.
 For explicitly requested isolated native interaction tests, manual CI may retain
 unsigned archives, their prepared installers and source manifests for one day via
-`validation_artifacts`. The `validation_profile` choice defaults to debug; an
-explicit manual test may select release optimization to distinguish runtime
-performance from functional failures. Ordinary push/PR checks always use debug
-packages. Compiler optimization is not publication; these test artifacts are not
-formal release candidates. Keep retention disabled on push/PR events, without
+`validation_artifacts`. The `validation_profile` choice defaults to release;
+select debug explicitly when diagnosing a failure. Ordinary push/PR checks use
+release optimization for test packages. Use these artifacts for validation only.
+Keep retention disabled on push/PR events, without
 signing, tags, Releases or release Environment access; never publish these builds.
 Formal publication requires a complete set of four native targets, matching
 version/source SHA, checksums, native checks for the explicitly selected
@@ -106,7 +108,7 @@ code-signing certificate; nonexportable/hardware identities need a cloud signing
 adapter instead of attempts to export them.
 Use Cargo.toml as the single version source; generate package metadata and bind
 manifests to a full commit SHA. Publish the verified files without rebuilding;
-never overwrite published tags/assets. Fix a release with a new patch version.
+never overwrite published tags/assets. Use a new SemVer version for corrections.
 Keep one unsigned candidate archive per native target. Schema 3 manifests list
 typed artifacts: final macOS DMG, Windows portable ZIP plus per-user NSIS Setup.exe,
 and Linux tar.gz plus Debian package. Require the complete exact format set and
@@ -128,8 +130,8 @@ Cancellation and closing a pin must release image data and textures.
 Use events and state transitions instead of idle polling. Keep empty selection
 layers transparent and mouse-pass-through outside capture mode. Never use native
 fullscreen for macOS selection; it triggers desktop/Space animations.
-Shortcut changes must retain the previous binding if registration fails. Demo
-mode must not register a global shortcut, save settings, or read the desktop.
+Shortcut changes must retain the previous binding if registration fails.
+Browser sessions use the virtual desktop and keep preferences in memory.
 macOS selection windows must join Spaces without creating a fullscreen Space,
 cover the menu bar, and release keyboard focus when capture finishes.
 macOS pins stay at floating window level, below the Dock and menu bar. Never
@@ -167,7 +169,7 @@ show the resulting diff. Keep code, comments, README, and this file consistent.
 ```sh
 cargo xtask check
 cargo xtask check-msrv
-cargo deny check
+cargo deny --workspace --locked check
 ```
 
 Cover reverse drag, DPI conversion, empty and out-of-bounds selections, image
@@ -181,7 +183,7 @@ Linux X11, and Wayland. Document compositor-controlled pinning and shortcuts.
 
 Do not commit private screenshots, credentials, toolchains, caches, or build output.
 Explicitly requested README illustrations may use generated public sample images
-from the shared UI sandbox; label their source and keep binary assets in Git LFS.
+from Virtual Desktop; label their source and keep binary assets in Git LFS.
 Keep the release macOS bundle ID `io.github.Snip2Pin.Snip2Pin` stable. Local certificate
 signing is for development; it does not mean an app is notarized for distribution.
 Settings use the platform configuration root plus `Snip2Pin`; local macOS signing
@@ -191,8 +193,9 @@ An explicitly requested identifier change uses `--install --migrate-identity`,
 which preserves the certificate requirement; later updates use ordinary `--install`.
 `build.sh --install` enables `local-dev` and updates only `Snip2Pin Dev.app` with
 bundle ID `io.github.Snip2Pin.Snip2Pin.dev`, settings under `Snip2Pin/dev`, and
-build artifacts under `target/local-dev`. The runtime identity, localized names,
-bundle metadata, signing requirement, registration and login entry must agree.
+build artifacts in Cargo's default workspace `target/`. The runtime identity,
+localized names, bundle metadata, signing requirement, registration and login
+entry must agree.
 macOS packaging checks the binary identity and rejects a development executable
 in a release bundle. The release installation and its permissions stay intact.
 Formal distribution uses the manual workflows documented in docs/workflow.md, production signing

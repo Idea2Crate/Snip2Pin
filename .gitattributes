@@ -5,4 +5,5 @@
 *.jpeg filter=lfs diff=lfs merge=lfs -text
 *.webp filter=lfs diff=lfs merge=lfs -text
 *.gif filter=lfs diff=lfs merge=lfs -text
+assets/ocr/* filter=lfs diff=lfs merge=lfs -text
 packaging/licenses/* text eol=lf

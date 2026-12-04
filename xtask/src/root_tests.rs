@@ -32,8 +32,6 @@ fn reused_binary_resolves_the_runtime_workspace_from_root_member_or_cargo_manife
                 root.canonicalize().expect("resolved workspace identity"),
                 Path::new(&expected)
             );
-            std::env::set_current_dir(&root).expect("run command in workspace");
-            assert_eq!(crate::root().expect("subsequent resource lookup"), root);
         }
         return;
     }

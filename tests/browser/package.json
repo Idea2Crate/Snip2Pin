@@ -1,0 +1,12 @@
+{
+  "name": "snip2pin-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node virtual-desktop.mjs",
+    "test:desktops": "node desktops.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

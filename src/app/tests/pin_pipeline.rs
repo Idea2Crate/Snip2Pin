@@ -14,7 +14,7 @@ fn retained_pin_callback_reads_lock_changes_before_body_input() {
             .as_ref()
             .unwrap();
         let rect = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(63.0, 42.0));
-        let point = egui::pos2(56.0, 40.0);
+        let point = rect.size().to_pos2() / 2.0;
         let mut warm = ctx.run_ui(
             input(1, rect, 1.0, vec![egui::Event::PointerMoved(point)]),
             |ui| callback(ui),
@@ -41,7 +41,7 @@ fn retained_pin_callback_reads_lock_changes_before_body_input() {
         assert_eq!(
             events
                 .iter()
-                .filter(|event| matches!(event, Event::UnlockHint(1)))
+                .filter(|event| matches!(event, Event::Pin(PinAction::UnlockHint(1), _)))
                 .count(),
             usize::from(locked),
             "retained callback must read the current lock state"
@@ -68,7 +68,7 @@ fn retained_pin_callback_reads_lock_changes_before_body_input() {
 }
 
 #[test]
-fn small_locked_close_press_reaches_the_screen_notice_presentation() {
+fn small_locked_image_press_reaches_the_screen_notice_presentation() {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);
     let mut app = tiny_pin_app(&ctx);
@@ -97,7 +97,7 @@ fn small_locked_close_press_reaches_the_screen_notice_presentation() {
     );
     consume(&mut app, &ctx, input(1, rect, 1.0, vec![]));
     assert!(app.layer_presentation.is_some());
-    assert!(app.pins[&1].locked());
+    assert!(app.session.pins[&1].locked());
     assert!(matches!(app.phase, Phase::Idle));
     let mut setup = ctx.run_ui(egui::RawInput::default(), |ui| app.show_layers(ui.ctx()));
     setup.textures_delta.clear();
@@ -217,8 +217,8 @@ fn callback_keys_keep_child_observations_when_root_geometry_is_stale() {
         ctx.set_embed_viewports(false);
         ctx.set_zoom_factor(zoom);
         let mut app = tiny_pin_app(&ctx);
-        let original = app.pins[&1].pixels.clone();
-        let initial = app.pins[&1].initial;
+        let original = app.session.pins[&1].content.bitmap().pixels.clone();
+        let initial = app.session.pins[&1].window.initial;
         let rect = egui::Rect::from_min_size(egui::pos2(-80.0, 45.0), egui::vec2(240.0, 160.0));
         let child = paint_pin(
             &app,
@@ -251,8 +251,11 @@ fn callback_keys_keep_child_observations_when_root_geometry_is_stale() {
             matches!(command, ViewportCommand::InnerSize(size)
                 if (*size - rect.size() * 1.01).length() < 0.001)
         }));
-        assert!(Arc::ptr_eq(&original, &app.pins[&1].pixels));
-        assert_eq!(app.pins[&1].initial, initial);
+        assert!(Arc::ptr_eq(
+            &original,
+            &app.session.pins[&1].content.bitmap().pixels
+        ));
+        assert_eq!(app.session.pins[&1].window.initial, initial);
 
         paint_pin(
             &app,
@@ -271,7 +274,7 @@ fn recording_prevents_pin_callback_keys_from_dispatching_window_commands() {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);
     let mut app = tiny_pin_app(&ctx);
-    app.recording.start();
+    app.session.launcher.recording.start();
     let rect = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(240.0, 160.0));
     let child = paint_pin(
         &app,
@@ -291,7 +294,7 @@ fn recording_prevents_pin_callback_keys_from_dispatching_window_commands() {
     let root = consume(&mut app, &ctx, input(1, rect, 2.0, vec![]));
     assert!(geometry(&root, 1).is_empty());
     assert!(
-        app.pins.contains_key(&1),
+        app.session.pins.contains_key(&1),
         "recording Escape cannot close a pin"
     );
     assert!(matches!(app.phase, Phase::Idle));
@@ -302,7 +305,7 @@ fn unfocused_popup_escape_delivered_to_the_pin_closes_only_the_menu() {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);
     let mut app = tiny_pin_app(&ctx);
-    let original = app.pins[&1].pixels.clone();
+    let original = app.session.pins[&1].content.bitmap().pixels.clone();
     let rect = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(240.0, 160.0));
     let mut setup = ctx.run_ui(egui::RawInput::default(), |ui| app.show_pins(ui.ctx()));
     setup.textures_delta.clear();
@@ -352,10 +355,13 @@ fn unfocused_popup_escape_delivered_to_the_pin_closes_only_the_menu() {
     output.textures_delta.clear();
     let root = consume(&mut app, &ctx, input(1, rect, 1.0, vec![]));
     assert!(
-        app.pins.contains_key(&1),
+        app.session.pins.contains_key(&1),
         "menu Escape must not close its pin"
     );
-    assert!(Arc::ptr_eq(&original, &app.pins[&1].pixels));
+    assert!(Arc::ptr_eq(
+        &original,
+        &app.session.pins[&1].content.bitmap().pixels
+    ));
     assert!(app.pin_menu.is_none());
     assert!(geometry(&root, 1).is_empty());
     let mut output = ctx.run_ui(input(1, rect, 1.0, vec![]), |ui| callback(ui));
@@ -408,12 +414,10 @@ fn popup_owns_keys_scroll_and_the_outside_click_on_another_pin() {
             assert!(geometry(&child, id).is_empty());
             assert!(geometry(&root, id).is_empty());
         }
-        assert_eq!(app.pins.len(), 2);
+        assert_eq!(app.session.pins.len(), 2);
         assert!(app.pin_menu.is_some());
     }
-    let toolbar = pin::toolbar_geometry(rect, &[], rect, 1.0).expect("toolbar");
-    let copy =
-        toolbar.bounds.min - rect.min.to_vec2() + egui::Vec2::splat(pin::METRICS.button / 2.0);
+    let copy = rect.size().to_pos2() / 2.0;
     for events in [
         vec![egui::Event::PointerMoved(copy)],
         vec![egui::Event::PointerButton {
@@ -439,7 +443,7 @@ fn popup_owns_keys_scroll_and_the_outside_click_on_another_pin() {
         );
     }
     assert!(app.pin_menu.is_none());
-    assert_eq!(app.pins.len(), 2);
+    assert_eq!(app.session.pins.len(), 2);
 }
 
 #[test]
@@ -461,7 +465,7 @@ fn pin_blur_before_the_menu_focus_callback_does_not_dismiss_the_menu() {
         .viewport_ui_cb
         .as_ref()
         .expect("menu callback");
-    let rect = app.pins[&1].initial;
+    let rect = app.session.pins[&1].window.initial;
     let mut blur = input(1, rect, 1.0, vec![egui::Event::WindowFocused(false)]);
     blur.focused = false;
     blur.viewports.get_mut(&pin_id(1)).expect("pin").focused = Some(false);
@@ -498,7 +502,7 @@ fn pin_blur_before_the_menu_focus_callback_does_not_dismiss_the_menu() {
     let mut output = ctx.run_ui(gained, |ui| menu(ui));
     output.textures_delta.clear();
     consume(&mut app, &ctx, input(1, rect, 1.0, vec![]));
-    assert!(app.pin_menu.is_some() && app.pins.contains_key(&1));
+    assert!(app.pin_menu.is_some() && app.session.pins.contains_key(&1));
 }
 
 #[test]
@@ -508,7 +512,7 @@ fn focus_loss_dismisses_a_popup_only_with_authoritative_external_focus() {
         ctx.set_embed_viewports(false);
         let mut app = tiny_pin_app(&ctx);
         app.open_pin_menu(1, None, &ctx);
-        let rect = app.pins[&1].initial;
+        let rect = app.session.pins[&1].window.initial;
         let mut blur = input(1, rect, 1.0, vec![egui::Event::WindowFocused(false)]);
         blur.focused = false;
         blur.viewports.get_mut(&pin_id(1)).expect("pin").focused = Some(false);
@@ -524,16 +528,24 @@ fn focus_loss_dismisses_a_popup_only_with_authoritative_external_focus() {
         assert_eq!(
             events
                 .iter()
-                .filter(|event| matches!(event, Event::PinMenuFocusLost))
+                .filter(|event| matches!(
+                    event,
+                    Event::PinMenu {
+                        action: PinMenuEvent::FocusLost,
+                        ..
+                    }
+                ))
                 .count(),
             1,
             "a blur requests one authoritative focus check"
         );
-        assert!(
-            !events
-                .iter()
-                .any(|event| matches!(event, Event::ClosePinMenu))
-        );
+        assert!(!events.iter().any(|event| matches!(
+            event,
+            Event::PinMenu {
+                action: PinMenuEvent::Close(_),
+                ..
+            }
+        )));
         let mut checks = 0;
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
             app.check_pin_menu_focus(ctx, |_| {
@@ -543,7 +555,7 @@ fn focus_loss_dismisses_a_popup_only_with_authoritative_external_focus() {
         });
         assert_eq!(checks, 1);
         assert_eq!(app.pin_menu.is_some(), current_focus != Some(false));
-        assert!(app.pins.contains_key(&1));
+        assert!(app.session.pins.contains_key(&1));
     }
 }
 
@@ -561,25 +573,36 @@ fn menu_dismissal_releases_pin_input_while_home_only_runs_logic() {
         .as_ref()
         .expect("pin callback")
         .clone();
+    let escape = || {
+        let mut output = ctx.run_ui(
+            input(1, rect, 1.0, key_tap(egui::Key::Escape).into()),
+            |ui| callback(ui),
+        );
+        output.textures_delta.clear();
+    };
+    let handle_events = |app: &mut Snip2Pin| {
+        ctx.run_logic(&egui::RawInput::default(), |ctx| {
+            eframe::App::logic(app, ctx, &mut eframe::Frame::_new_kittest());
+        })
+    };
     app.open_pin_menu(1, None, &ctx);
-    let mut output = ctx.run_ui(
-        input(1, rect, 1.0, key_tap(egui::Key::Escape).into()),
-        |ui| callback(ui),
+    escape();
+    app.open_pin_menu(1, None, &ctx);
+    let _ = handle_events(&mut app);
+    assert!(
+        app.pin_menu.is_some(),
+        "an Escape queued by the previous menu must not dismiss its replacement"
     );
-    output.textures_delta.clear();
+    escape();
     let root_frame = ctx.cumulative_frame_nr_for(ViewportId::ROOT);
-    let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        eframe::App::logic(&mut app, ctx, &mut eframe::Frame::_new_kittest());
-    });
-    assert!(app.pin_menu.is_none() && app.pins.contains_key(&1));
+    let _ = handle_events(&mut app);
+    assert!(app.pin_menu.is_none() && app.session.pins.contains_key(&1));
     let mut output = ctx.run_ui(
         input(1, rect, 1.0, key_tap(egui::Key::ArrowRight).into()),
         |ui| callback(ui),
     );
     output.textures_delta.clear();
-    let root = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        eframe::App::logic(&mut app, ctx, &mut eframe::Frame::_new_kittest());
-    });
+    let root = handle_events(&mut app);
     assert_eq!(ctx.cumulative_frame_nr_for(ViewportId::ROOT), root_frame);
     assert!(
         root.viewport_commands
@@ -599,8 +622,8 @@ fn old_pin_callbacks_observe_recording_start_completion_and_cancel() {
         let ctx = egui::Context::default();
         ctx.set_embed_viewports(false);
         let mut app = tiny_pin_app(&ctx);
-        app.system_locale = Locale::English;
-        let previous = app.preferences.binding;
+        app.session.launcher.preferences.language = Language::English;
+        let previous = app.session.launcher.preferences.binding;
         let _ = home_frame(&mut app, &ctx, vec![]);
         let setup = home_frame(&mut app, &ctx, vec![]);
         let callback = setup.viewport_output[&pin_id(1)]
@@ -634,7 +657,7 @@ fn old_pin_callbacks_observe_recording_start_completion_and_cancel() {
             );
         }
         assert!(
-            app.recording.active(),
+            app.session.launcher.recording.active(),
             "the real home action starts recording"
         );
         let rect = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(240.0, 160.0));
@@ -654,7 +677,7 @@ fn old_pin_callbacks_observe_recording_start_completion_and_cancel() {
         assert!(geometry(&output, 1).is_empty());
         let output = consume(&mut app, &ctx, input(1, rect, 2.0, vec![]));
         assert!(geometry(&output, 1).is_empty());
-        assert!(app.pins.contains_key(&1));
+        assert!(app.session.pins.contains_key(&1));
         let finish = if cancel {
             key_tap(egui::Key::Escape).into()
         } else {
@@ -669,8 +692,8 @@ fn old_pin_callbacks_observe_recording_start_completion_and_cancel() {
                 .into()
         };
         let _ = home_frame(&mut app, &ctx, finish);
-        assert!(!app.recording.active());
-        assert_eq!(app.preferences.binding == previous, cancel);
+        assert!(!app.session.launcher.recording.active());
+        assert_eq!(app.session.launcher.preferences.binding == previous, cancel);
         let output = paint_old(keys());
         assert!(
             geometry(&output, 1).is_empty(),
@@ -700,8 +723,8 @@ fn hiding_home_dismisses_recording_and_releases_existing_pin_callbacks() {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);
     let mut app = tiny_pin_app(&ctx);
-    let previous = app.preferences.binding;
-    app.recording.start();
+    let previous = app.session.launcher.preferences.binding;
+    app.session.launcher.recording.start();
     let mut setup = ctx.run_ui(egui::RawInput::default(), |ui| app.show_pins(ui.ctx()));
     setup.textures_delta.clear();
     let callback = setup.viewport_output[&pin_id(1)]
@@ -712,9 +735,9 @@ fn hiding_home_dismisses_recording_and_releases_existing_pin_callbacks() {
     assert!(ui::shortcut::Recorder::input_blocked(&ctx));
     let hidden = ctx.run_logic(&egui::RawInput::default(), |ctx| app.hide_home(ctx));
     assert!(!app.home_visible && !app.exiting);
-    assert!(!app.recording.active());
+    assert!(!app.session.launcher.recording.active());
     assert!(!ui::shortcut::Recorder::input_blocked(&ctx));
-    assert_eq!(app.preferences.binding, previous);
+    assert_eq!(app.session.launcher.preferences.binding, previous);
     assert!(app.menu_state().capture_enabled);
     assert!(hidden.viewport_commands[&ViewportId::ROOT].contains(&ViewportCommand::Visible(false)));
     let rect = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(240.0, 160.0));
@@ -730,7 +753,7 @@ fn hiding_home_dismisses_recording_and_releases_existing_pin_callbacks() {
     );
     let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.capture_command(ctx));
     assert!(
-        matches!(app.phase, Phase::Capturing),
+        matches!(app.phase, Phase::Reading(_)),
         "generated demo capture works after hiding home"
     );
 }
@@ -756,7 +779,7 @@ fn queued_callback_keys_cannot_move_or_resize_a_pin_locked_before_consumption() 
     );
     app.toggle_pin_lock(1, &ctx);
     let root = consume(&mut app, &ctx, input(1, rect, 2.0, vec![]));
-    assert!(app.pins[&1].locked());
+    assert!(app.session.pins[&1].locked());
     assert!(geometry(&root, 1).is_empty());
 
     let pointer = egui::pos2(100.0, 100.0);
@@ -781,56 +804,6 @@ fn queued_callback_keys_cannot_move_or_resize_a_pin_locked_before_consumption() 
     assert!(geometry(&child, 1).is_empty());
     let root = consume(&mut app, &ctx, input(1, rect, 2.0, vec![]));
     assert!(geometry(&root, 1).is_empty());
-}
-
-#[test]
-fn callback_copy_button_copies_original_without_starting_a_window_gesture() {
-    let ctx = egui::Context::default();
-    ctx.set_embed_viewports(false);
-    let mut app = tiny_pin_app(&ctx);
-    let rect = egui::Rect::from_min_size(egui::pos2(50.0, 60.0), egui::vec2(240.0, 160.0));
-    let pin = &app.pins[&1];
-    let toolbar = pin::toolbar_geometry(
-        rect,
-        &pin.screen_areas,
-        pin.screen,
-        pin::coordinate_ratio(pin.display_scale, 1.0, 1.0),
-    )
-    .expect("copy button fits observed image");
-    assert_eq!(toolbar.count, pin::Control::ALL.len());
-    let pointer =
-        toolbar.bounds.min - rect.min.to_vec2() + egui::Vec2::splat(pin::METRICS.button / 2.0);
-    let mut copies = 0;
-    for events in [
-        vec![egui::Event::PointerMoved(pointer)],
-        vec![egui::Event::PointerButton {
-            pos: pointer,
-            button: egui::PointerButton::Primary,
-            pressed: true,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        vec![egui::Event::PointerButton {
-            pos: pointer,
-            button: egui::PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-    ] {
-        let child = paint_pin(&app, &ctx, input(1, rect, 1.0, events));
-        assert!(geometry(&child, 1).is_empty());
-        let root = consume(&mut app, &ctx, input(1, rect, 1.0, vec![]));
-        assert!(geometry(&root, 1).is_empty());
-        copies += root
-            .platform_output
-            .commands
-            .iter()
-            .filter(|command| {
-                matches!(command, egui::OutputCommand::CopyImage(image)
-                    if image == app.pins[&1].pixels.as_ref())
-            })
-            .count();
-    }
-    assert_eq!(copies, 1);
 }
 
 #[test]

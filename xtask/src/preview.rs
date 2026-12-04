@@ -1,16 +1,19 @@
-//! Local sandbox and an allowlisted, redistributable GitHub Pages bundle.
-use crate::{Result, execute, output};
-use std::{fs, path::Path, process::Command};
+//! Build the redistributable demo used by Virtual Desktop and GitHub Pages.
+use crate::build_paths::BuildPaths;
+use crate::ocr;
+use crate::{Result, WASM_TARGET, WEB_PROFILE, application_build, binary_path, execute, output};
+use std::{
+    ffi::{OsStr, OsString},
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
-const TARGET: &str = "wasm32-unknown-unknown";
-const SITE: &str = ".build/site";
+pub(crate) mod i18n;
 
-fn build(font: &Path, profile: &str, destination: &Path) -> Result {
-    if !font.is_file() {
-        return Err("preview requires an existing CJK font file".into());
-    }
+pub fn wasm_bindgen_version() -> Result<String> {
     let lock: toml::Value = toml::from_str(&fs::read_to_string("Cargo.lock")?)?;
-    let version = lock["package"]
+    lock["package"]
         .as_array()
         .and_then(|packages| {
             packages
@@ -18,89 +21,111 @@ fn build(font: &Path, profile: &str, destination: &Path) -> Result {
                 .find(|package| package["name"].as_str() == Some("wasm-bindgen"))
         })
         .and_then(|package| package["version"].as_str())
-        .ok_or("wasm-bindgen missing from lock file")?;
-    if output(Command::new("wasm-bindgen").arg("--version"))? != format!("wasm-bindgen {version}") {
-        return Err(format!(
-            "install matching tool: cargo install wasm-bindgen-cli --version {version} --locked"
-        )
-        .into());
-    }
-    execute(Command::new("cargo").args([
-        "build",
-        "--locked",
-        "--package",
-        "snip2pin-preview",
-        "--target",
-        TARGET,
-        "--profile",
-        profile,
-    ]))?;
-    let metadata = output(Command::new("cargo").args([
-        "metadata",
-        "--locked",
-        "--no-deps",
-        "--format-version",
-        "1",
-    ]))?;
-    let target = crate::package::target_directory(&metadata)?;
-    let directory = if profile == "dev" { "debug" } else { profile };
-    execute(
-        Command::new("wasm-bindgen")
-            .arg(
-                target
-                    .join(TARGET)
-                    .join(directory)
-                    .join("snip2pin_preview.wasm"),
-            )
-            .args(["--target", "web", "--no-typescript", "--out-dir"])
-            .arg(destination),
-    )?;
-    let output_font = destination.join("font.ttf");
-    if font != output_font {
-        fs::copy(font, output_font)?;
-    }
-    Ok(())
+        .map(str::to_owned)
+        .ok_or_else(|| "wasm-bindgen missing from lock file".into())
 }
 
-pub fn local(font: &Path) -> Result {
-    build(font, "dev", Path::new("preview/pkg"))?;
-    println!(
-        "Sandbox ready. Serve preview/ on 127.0.0.1; local fonts and generated files must not be published."
-    );
+fn build_web(desktop_cli: &OsStr, source_paths: &BuildPaths) -> Result<PathBuf> {
+    ocr::verify(&Path::new("assets").join(ocr::DIRECTORY))?;
+    let config = output(Command::new(desktop_cli).arg("cargo-config"))?;
+    let mut cargo = application_build(WASM_TARGET, WEB_PROFILE);
+    cargo.args(["--config", &config]);
+    source_paths.configure(&mut cargo);
+    execute(&mut cargo)?;
+    binary_path(WASM_TARGET, WEB_PROFILE)
+}
+
+fn desktop_cli() -> OsString {
+    std::env::var_os("VIRTUAL_DESKTOP_CLI").unwrap_or_else(|| "i2app".into())
+}
+
+fn write_notices(path: &Path) -> Result {
+    crate::notices::write_web(path)?;
+    ocr::append_notice(path)
+}
+
+pub fn package() -> Result {
+    let desktop_cli = desktop_cli();
+    let wasm = build_web(&desktop_cli, &BuildPaths::discover()?)?;
+    let package = wasm.with_extension("i2app");
+    let staging = tempfile::tempdir()?;
+    let notices = staging.path().join("THIRD_PARTY_NOTICES.txt");
+    write_notices(&notices)?;
+    let mut notice_mount = notices.into_os_string();
+    notice_mount.push(":THIRD_PARTY_NOTICES.txt");
+    execute(
+        Command::new(&desktop_cli)
+            .arg("pack")
+            .arg(wasm)
+            .args([
+                "--app-id",
+                "io.github.snip2pin.snip2pin",
+                "--name",
+                "Snip2Pin",
+            ])
+            .args(["--app-version", &crate::version()?])
+            .args(["--wasm-bindgen-version", &wasm_bindgen_version()?])
+            .args(["--icon", "assets/icons/line.png"])
+            .args(["--copy", &format!("assets/{0}:{0}", ocr::DIRECTORY)])
+            .args(["--copy", "LICENSE:LICENSE.txt"])
+            .arg("--copy")
+            .arg(notice_mount)
+            .arg("--output")
+            .arg(&package),
+    )?;
+    println!("Virtual Desktop package ready at {}.", package.display());
     Ok(())
 }
 
 pub fn site() -> Result {
-    let site = Path::new(SITE);
-    if site.exists() {
-        fs::remove_dir_all(site)?;
+    let destination = Path::new(".build/site");
+    let desktop_cli = desktop_cli();
+    crate::output_dir::replace(destination, |output| {
+        let staging = output.parent().ok_or("missing preview staging directory")?;
+        let source_paths = BuildPaths::discover()?;
+        let wasm = build_web(&desktop_cli, &source_paths)?;
+        let license = staging.join("LICENSE.txt");
+        let notices = staging.join("THIRD_PARTY_NOTICES.txt");
+        fs::copy("LICENSE", &license)?;
+        write_notices(&notices)?;
+        let [label, label_zh] = i18n::labels("DemoThirdPartyLicenses")?;
+        execute(
+            Command::new(&desktop_cli)
+                .arg("export-site")
+                .arg(wasm)
+                .args(["--name", "Snip2Pin"])
+                .args([
+                    "--download",
+                    "https://github.com/Idea2Crate/Snip2Pin/releases/latest",
+                ])
+                .args(["--wasm-bindgen-version", &wasm_bindgen_version()?])
+                .args(["--copy", &format!("assets/{0}:{0}", ocr::DIRECTORY)])
+                .args(["--link", "MIT"])
+                .arg(license)
+                .args(["--link", &format!("{label}|{label_zh}")])
+                .arg(notices)
+                .arg("--output")
+                .arg(output),
+        )?;
+        verify_web_assets(&source_paths, output)
+    })?;
+    println!("Public demo ready in {}.", destination.display());
+    Ok(())
+}
+
+fn verify_web_assets(source_paths: &BuildPaths, directory: &Path) -> Result {
+    for entry in fs::read_dir(directory)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            verify_web_assets(source_paths, &path)?;
+        } else if let Some(extension @ ("wasm" | "js" | "mjs")) =
+            path.extension().and_then(|value| value.to_str())
+        {
+            source_paths.verify(&path)?;
+            if extension == "wasm" {
+                println!("{}: {} bytes", path.display(), fs::metadata(&path)?.len());
+            }
+        }
     }
-    fs::create_dir_all(site.join("pkg"))?;
-    let font = site.join("pkg/font.ttf");
-    // Publication never accepts an arbitrary operating-system font.
-    execute(
-        Command::new("python3")
-            .arg("preview/build_font.py")
-            .arg(&font),
-    )?;
-    build(&font, "web", &site.join("pkg"))?;
-    fs::create_dir_all(site.join("assets"))?;
-    for (source, destination) in [
-        ("preview/assets/wallpaper.webp", "assets/wallpaper.webp"),
-        ("preview/fonts/OFL.txt", "FONT_LICENSE.txt"),
-        ("LICENSE", "LICENSE.txt"),
-    ] {
-        fs::copy(source, site.join(destination))?;
-    }
-    let index = fs::read_to_string("preview/index.html")?.replace(
-        "<!-- SITE_NOTICES -->",
-        r#"<nav id="licenses"><a href="./LICENSE.txt" target="_blank" rel="noopener">MIT</a> · <a href="./FONT_LICENSE.txt" target="_blank" rel="noopener">Font / 字体</a> · <a href="./THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Licenses / 许可</a></nav>"#,
-    );
-    fs::write(site.join("index.html"), index)?;
-    crate::notices::write_web(&site.join("THIRD_PARTY_NOTICES.txt"))?;
-    for file in ["pkg/snip2pin_preview_bg.wasm", "pkg/font.ttf"] {
-        println!("{file}: {} bytes", fs::metadata(site.join(file))?.len());
-    }
-    println!("Public demo ready in {SITE}; no local fonts or source files are included.");
     Ok(())
 }

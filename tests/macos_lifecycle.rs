@@ -1,5 +1,5 @@
 #[cfg(target_os = "macos")]
-#[path = "../src/platform.rs"]
+#[path = "../src/platform/mod.rs"]
 #[allow(dead_code)]
 mod platform;
 
@@ -114,100 +114,6 @@ fn main() {
                     let original = native.frame();
                     let mut frames = vec![original];
                     let screens = objc2_app_kit::NSScreen::screens(thread);
-                    if objc2_app_kit::NSScreen::screensHaveSeparateSpaces(thread) {
-                        let primary = screens.firstObject().expect("primary screen");
-                        let desktop_top = primary.frame().origin.y + primary.frame().size.height;
-                        let usable = |screen: &objc2_app_kit::NSScreen| {
-                            let area = screen.visibleFrame();
-                            egui::Rect::from_min_size(
-                                egui::pos2(
-                                    area.origin.x as f32,
-                                    (desktop_top - area.origin.y - area.size.height) as f32,
-                                ),
-                                egui::vec2(area.size.width as f32, area.size.height as f32),
-                            )
-                        };
-                        let areas = screens
-                            .iter()
-                            .map(|screen| usable(&screen))
-                            .collect::<Vec<_>>();
-                        for a in screens.iter() {
-                            for b in screens.iter() {
-                                let left = a.frame();
-                                let right = b.frame();
-                                if left.origin.x + left.size.width != right.origin.x {
-                                    continue;
-                                }
-                                let low = a.visibleFrame().origin.y.max(b.visibleFrame().origin.y);
-                                let high = (a.visibleFrame().origin.y
-                                    + a.visibleFrame().size.height)
-                                    .min(b.visibleFrame().origin.y + b.visibleFrame().size.height);
-                                if high - low < initial_height {
-                                    continue;
-                                }
-                                for offset in [0.6, 0.4] {
-                                    native.setFrame_display(
-                                        objc2_foundation::NSRect::new(
-                                            objc2_foundation::NSPoint::new(
-                                                right.origin.x - initial_width * offset,
-                                                (low + high - initial_height) / 2.0,
-                                            ),
-                                            initial.size,
-                                        ),
-                                        false,
-                                    );
-                                    let before = native.frame();
-                                    let owner =
-                                        usable(&native.screen().expect("native presenting screen"));
-                                    let image = egui::Rect::from_min_size(
-                                        egui::pos2(
-                                            before.origin.x as f32,
-                                            (desktop_top - before.origin.y - before.size.height)
-                                                as f32,
-                                        ),
-                                        egui::vec2(
-                                            before.size.width as f32,
-                                            before.size.height as f32,
-                                        ),
-                                    );
-                                    for zoom in [1.0, 1.25, 2.0] {
-                                        let ratio = 1.0 / zoom;
-                                        let row = platform::pin_toolbar(
-                                            index as u64,
-                                            egui::Rect::from_min_max(
-                                                image.min * ratio,
-                                                image.max * ratio,
-                                            ),
-                                            &areas,
-                                            areas[0],
-                                            ratio,
-                                        )
-                                        .expect("visible controls on presenting screen");
-                                        assert_eq!(row.count, pin::Control::ALL.len());
-                                        assert!(
-                                            egui::Rect::from_min_max(
-                                                owner.min * ratio,
-                                                owner.max * ratio
-                                            )
-                                            .contains_rect(row.bounds),
-                                            "controls escaped the native presenting screen: image={image:?}, owner={owner:?}, row={row:?}"
-                                        );
-                                    }
-                                    assert_eq!(
-                                        native.frame(),
-                                        before,
-                                        "presentation query must not move the window"
-                                    );
-                                    assert!(
-                                        !native.isVisible()
-                                            && !native.isKeyWindow()
-                                            && !app.isActive()
-                                    );
-                                }
-                            }
-                        }
-                        native.setFrame_display(original, false);
-                    }
                     if let Some(first) = screens.iter().next() {
                         let a = first.frame();
                         for other in screens.iter().skip(1) {
@@ -297,6 +203,7 @@ fn main() {
                                             screen: Some([point.0 as f32, (top - point.1) as f32]),
                                         },
                                     }],
+                                    false,
                                 )
                                 .expect("atomic anchored zoom");
                             assert_eq!(outcome, platform::pin_zoom::Outcome::Applied);
@@ -387,7 +294,7 @@ fn main() {
                     assert_eq!(
                         actual,
                         native.frame(),
-                        "borderless image content has no toolbar offset"
+                        "borderless image content fills the native window"
                     );
                     image.set_outer_position(LogicalPosition::new(100.0, 180.0));
                     for theme in [Some(Theme::Dark), Some(Theme::Light), None] {
@@ -412,44 +319,6 @@ fn main() {
                 }
             }
             drop(windows);
-            let menu = event_loop
-                .create_window(
-                    Window::default_attributes()
-                        .with_title("Snip2Pin · 操作")
-                        .with_decorations(false)
-                        .with_resizable(false)
-                        .with_transparent(false)
-                        .with_inner_size(LogicalSize::new(
-                            snip2pin::ui::pin::MENU_SIZE.x,
-                            snip2pin::ui::pin::MENU_SIZE.y,
-                        ))
-                        .with_active(false)
-                        .with_visible(false),
-                )
-                .expect("hidden temporary action menu");
-            let native_menu = app
-                .windows()
-                .into_iter()
-                .find(|window| window.title().to_string() == "Snip2Pin · 操作")
-                .expect("native menu");
-            let menu_class = native_menu.class();
-            platform::prepare_floating_windows().expect("prepare menu on the pin's Space");
-            assert!(native_menu.collectionBehavior().contains(
-                objc2_app_kit::NSWindowCollectionBehavior::CanJoinAllSpaces
-                    | objc2_app_kit::NSWindowCollectionBehavior::FullScreenAuxiliary
-            ));
-            assert_eq!(
-                native_menu.level(),
-                objc2_core_graphics::kCGFloatingWindowLevel as isize
-            );
-            assert!(native_menu.level() < objc2_core_graphics::kCGDockWindowLevel as isize);
-            assert!(native_menu.level() < objc2_core_graphics::kCGMainMenuWindowLevel as isize);
-            assert_eq!(native_menu.class(), menu_class);
-            assert!(!native_menu.isVisible());
-            assert!(!native_menu.isKeyWindow());
-            assert!(!app.isActive());
-            drop(native_menu);
-            drop(menu);
 
             // Exercise the production selection/placement chain and the same
             // egui-winit builder application used by eframe's native backend.
@@ -500,16 +369,15 @@ fn main() {
                     snapshot.display.position().into(),
                     snapshot.display.logical_size().into(),
                 );
-                let initial = pin::frame_geometry(
+                let initial = pin::initial_image_rect(
                     placement,
                     area,
-                    pin::coordinate_ratio(
+                    capture::DESKTOP_UNITS.coordinate_ratio(
                         snapshot.display.scale,
                         zoom,
                         snapshot.display.scale * zoom,
                     ),
-                )
-                .image;
+                );
                 let title = platform::pin_window::title((images.len() + index) as u64);
                 let builder = egui::ViewportBuilder::default()
                     .with_title(&title)

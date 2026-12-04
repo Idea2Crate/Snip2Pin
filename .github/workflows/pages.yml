@@ -36,13 +36,52 @@ jobs:
         shell: bash
         run: |
           rustup target add wasm32-unknown-unknown
-          python3 -m pip install --require-hashes -r preview/requirements.txt
-          wasm_bindgen_version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock", "rb"))["package"] if p["name"] == "wasm-bindgen"))')
+          wasm_bindgen_version=$(cargo xtask wasm-bindgen-version)
           if [[ "$(wasm-bindgen --version 2>/dev/null || true)" != "wasm-bindgen $wasm_bindgen_version" ]]; then
             cargo install wasm-bindgen-cli --version "$wasm_bindgen_version" --locked
           fi
-      - name: Build optimized demo with redistributable fonts and notices
+      - name: Verify and extract the Virtual Desktop release
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/i2app-v1.0.0-alpha.1-x86_64-unknown-linux-gnu.tar.gz"
+          curl --fail --location --silent --show-error --retry 3 --output "$archive" \
+            "https://github.com/Idea2Crate/Idea2Crate/releases/download/v1.0.0-alpha.1/${archive##*/}"
+          printf '%s  %s\n' '3c4f57c907583b9af82256fb07e0c5d03b4279cfe1734a422b1c99fe54278d3b' "$archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "VIRTUAL_DESKTOP_CLI=$RUNNER_TEMP/virtual-desktop/bin/i2app" >> "$GITHUB_ENV"
+      - name: Build optimized demo and license notices
         run: cargo xtask preview-site
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test the built site in Chromium
+        shell: bash
+        run: |
+          npm ci --ignore-scripts --prefix tests/browser
+          npm exec --offline --prefix tests/browser -- playwright install --with-deps chromium --only-shell
+          repository=${GITHUB_REPOSITORY#*/}
+          preview_root="$RUNNER_TEMP/pages-preview"
+          mkdir -p "$preview_root"
+          ln -s "$PWD/.build/site" "$preview_root/$repository"
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$preview_root" &
+          desktop_server=$!
+          trap 'kill "$desktop_server"' EXIT
+          preview_url="http://127.0.0.1:8765/$repository/"
+          curl --fail --silent --show-error --retry 5 --retry-connrefused --output /dev/null "$preview_url"
+          VIRTUAL_DESKTOP_URL="$preview_url" npm test --prefix tests/browser
+          VIRTUAL_DESKTOP_URL="$preview_url" npm run test:desktops --prefix tests/browser
+      - name: Test the installable package and bundled OCR through Virtual Desktop
+        shell: bash
+        run: |
+          cargo xtask preview-package
+          wasm=$(cargo xtask binary-path wasm32-unknown-unknown web)
+          "$VIRTUAL_DESKTOP_CLI" run "${wasm%.wasm}.i2app" --port 8768 --bind 127.0.0.1 &
+          desktop_server=$!
+          trap 'kill "$desktop_server"' EXIT
+          preview_url=http://127.0.0.1:8768/
+          curl --fail --silent --show-error --retry 5 --retry-connrefused --output /dev/null "$preview_url"
+          VIRTUAL_DESKTOP_URL="$preview_url" node tests/browser/package.mjs
       - name: Configure Pages
         if: github.ref == 'refs/heads/main'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0

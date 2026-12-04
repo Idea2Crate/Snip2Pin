@@ -1,8 +1,10 @@
-use eframe::egui::{Event, Key, Modifiers};
+use eframe::egui::{Event, Key, Modifiers, os::OperatingSystem};
 use snip2pin::{
     icon::{self, Variant},
     settings::{Binding, Icon, Preferences, Theme},
 };
+
+const HOST_OS: OperatingSystem = OperatingSystem::from_target_os();
 
 #[test]
 fn app_identity_and_config_directory_are_independent_of_repository_owner() {
@@ -122,14 +124,13 @@ fn meta_shortcuts_keep_legacy_aliases_labels_and_saved_preferences() {
     );
     assert_eq!(expected.0.key, Code::KeyK);
     assert_eq!(String::from(expected), "shift+super+KeyK");
-    assert_eq!(
-        expected.label(),
-        if cfg!(target_os = "macos") {
-            "Shift + Command + K"
-        } else {
-            "Shift + Windows + K"
-        }
-    );
+    for (os, label) in [
+        (OperatingSystem::Mac, "Shift + Command + K"),
+        (OperatingSystem::Windows, "Shift + Windows + K"),
+        (OperatingSystem::Nix, "Shift + Super + K"),
+    ] {
+        assert_eq!(expected.label(os), label);
+    }
     for alias in ["super", "command", "cmd", "meta"] {
         let saved = format!("shift+{alias}+KeyK");
         std::fs::write(&legacy, &saved).expect("legacy shortcut fixture");
@@ -199,7 +200,6 @@ fn meta_and_control_recording_match_distinct_physical_shortcuts() {
             modifiers,
         };
         assert!(binding.matches(&event));
-        assert!(binding.capture_requested(&[event]));
         assert_eq!(
             Binding::parse(&String::from(binding)).expect("round trip"),
             binding
@@ -245,7 +245,7 @@ fn expanded_keys_round_trip_without_changing_physical_key_mapping() {
             Binding::parse(&String::from(binding)).expect("reload"),
             binding
         );
-        assert_eq!(binding.label(), format!("Ctrl + {code}"));
+        assert_eq!(binding.label(HOST_OS), format!("Ctrl + {code}"));
     }
 }
 
@@ -302,64 +302,28 @@ fn shortcut_preference_survives_restart_and_invalid_files_are_reported() {
 }
 
 #[test]
-fn automatic_icon_follows_active_theme_and_manual_icons_stay_fixed() {
-    for (theme, system, expected) in [
-        (Theme::System, None, Variant::Line),
-        (
-            Theme::System,
-            Some(eframe::egui::Theme::Light),
-            Variant::Line,
-        ),
-        (
-            Theme::System,
-            Some(eframe::egui::Theme::Dark),
-            Variant::Metal,
-        ),
-        (Theme::Light, Some(eframe::egui::Theme::Dark), Variant::Line),
-        (
-            Theme::Dark,
-            Some(eframe::egui::Theme::Light),
-            Variant::Metal,
-        ),
-    ] {
-        let mut preferences = Preferences {
-            theme,
-            ..Default::default()
-        };
-        assert_eq!(preferences.icon_variant(system), expected);
-        preferences.icon = Icon::Line;
-        assert_eq!(preferences.icon_variant(system), Variant::Line);
-        preferences.icon = Icon::Metal;
-        assert_eq!(preferences.icon_variant(system), Variant::Metal);
-    }
-}
-
-#[test]
 fn system_theme_changes_update_actual_egui_colors_and_automatic_icon() {
-    let ctx = eframe::egui::Context::default();
+    use eframe::egui;
+    use snip2pin::ui::launcher::BrandIcon;
+
+    let ctx = egui::Context::default();
+    let mut icon = BrandIcon::default();
     let preferences = Preferences::default();
-    assert_eq!(preferences.theme, Theme::System);
-    ctx.set_theme(preferences.theme.preference());
-    for theme in [
-        eframe::egui::Theme::Light,
-        eframe::egui::Theme::Dark,
-        eframe::egui::Theme::Light,
+    preferences.apply_appearance(&ctx, snip2pin::i18n::Locale::English);
+    for (system_theme, dark, expected) in [
+        (None, false, Variant::Line),
+        (Some(egui::Theme::Dark), true, Variant::Metal),
+        (Some(egui::Theme::Light), false, Variant::Line),
     ] {
         let mut output = ctx.run_ui(
-            eframe::egui::RawInput {
-                system_theme: Some(theme),
+            egui::RawInput {
+                system_theme,
                 ..Default::default()
             },
             |ui| {
-                assert_eq!(ui.visuals().dark_mode, theme == eframe::egui::Theme::Dark);
-                assert_eq!(
-                    preferences.icon.resolve(ui.ctx().theme()),
-                    if theme == eframe::egui::Theme::Dark {
-                        Variant::Metal
-                    } else {
-                        Variant::Line
-                    }
-                );
+                assert_eq!(ui.visuals().dark_mode, dark);
+                let (variant, _) = icon.update(ui.ctx(), preferences.icon).unwrap().unwrap();
+                assert_eq!(variant, expected);
             },
         );
         output.textures_delta.clear();
@@ -398,9 +362,19 @@ fn invalid_preferences_are_reported_and_missing_fields_use_defaults() {
         "binding = 'K'",
         "theem = 'dark'",
         "theme = ",
+        "theme = 'dark'\nfuture_setting = true\n",
     ] {
         std::fs::write(&path, text).expect("invalid fixture");
         assert!(Preferences::load(&path).is_err(), "{text}");
+        let changed = Preferences {
+            theme: Theme::Light,
+            ..Preferences::default()
+        };
+        assert!(changed.save(&path).is_err(), "{text}");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("original settings"),
+            text
+        );
     }
     std::fs::write(&path, "theme = 'dark'\n").expect("partial preferences");
     let preferences = Preferences::load(&path).expect("default missing fields");
@@ -453,7 +427,7 @@ fn language_defaults_migrates_and_round_trips_without_changing_other_preferences
 #[test]
 fn recovery_shortcut_requires_exact_modifiers_and_is_reserved_for_unlocking() {
     use eframe::egui::{Event, Key, Modifiers};
-    let binding = Binding::unlock_all();
+    let binding = Binding::unlock_all(HOST_OS);
     let modifiers = Modifiers {
         alt: true,
         shift: true,
@@ -484,8 +458,8 @@ fn recovery_shortcut_requires_exact_modifiers_and_is_reserved_for_unlocking() {
         },
         false
     )));
-    assert!(binding.validate_capture().is_err());
-    assert!(Binding::default().validate_capture().is_ok());
+    assert!(binding.validate_capture(HOST_OS).is_err());
+    assert!(Binding::default().validate_capture(HOST_OS).is_ok());
     for modifier in if cfg!(target_os = "macos") {
         ["super", "command", "meta"]
     } else {
@@ -494,7 +468,6 @@ fn recovery_shortcut_requires_exact_modifiers_and_is_reserved_for_unlocking() {
         let loaded =
             Binding::parse(&format!("{modifier}+alt+shift+KeyL")).expect("saved recovery alias");
         assert_eq!(loaded, binding);
-        assert!(loaded.validate_capture().is_err());
-        assert!(!loaded.capture_requested(&[event(modifiers, false)]));
+        assert!(loaded.validate_capture(HOST_OS).is_err());
     }
 }

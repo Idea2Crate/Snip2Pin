@@ -1,61 +1,98 @@
-//! Pin placement, visible controls, and explicit size and position adjustments.
-use eframe::egui::{self, Pos2, Rect, Vec2};
+//! Pin placement and image transformations, independent of native windows.
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
-use crate::geometry::Placement;
+use eframe::egui::{self, ColorImage, Pos2, Rect, Vec2};
 
-pub struct Metrics {
-    pub button: f32,
-    pub button_gap: f32,
-    /// Keep controls clear of the window edges used for native resizing.
-    pub inset: f32,
+use crate::{
+    capture,
+    geometry::{self, PixelRect, Placement},
+};
+
+mod bitmap;
+pub use bitmap::{
+    OcrError, PinBitmap, RecognitionBackend, RecognitionCompletion, RecognitionWorker,
+    TextRecognition,
+};
+mod menu;
+pub use menu::MenuCommand;
+mod clipboard;
+pub use clipboard::{PastedPin, PinClipboard, PreparedPaste, validate_clipboard_image_size};
+mod transform;
+pub use transform::{CropChange, Orientation};
+mod paste;
+pub use paste::{ClipboardPlacement, PasteArea};
+mod image_text;
+pub use image_text::{ImageText, ImageTextSelection, TextCursor, TextLine, TextSpan};
+
+/// The image, edit state, name, and lock of one pin, independent of its window.
+pub struct PinContent {
+    pub(crate) bitmap: Arc<PinBitmap>,
+    pub orientation: Orientation,
+    pub name: String,
+    pub(crate) edits: Option<Arc<Mutex<crate::editor::Session>>>,
+    locked: Arc<AtomicBool>,
 }
 
-pub const METRICS: Metrics = Metrics {
-    button: 26.0,
-    button_gap: 4.0,
-    inset: 12.0,
-};
+impl PinContent {
+    pub fn new(bitmap: Arc<PinBitmap>) -> Self {
+        Self {
+            bitmap,
+            orientation: Orientation::default(),
+            name: String::new(),
+            edits: None,
+            locked: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn bitmap(&self) -> &Arc<PinBitmap> {
+        &self.bitmap
+    }
+
+    pub fn edits(&self) -> Option<&Arc<Mutex<crate::editor::Session>>> {
+        self.edits.as_ref()
+    }
+
+    pub fn locked(&self) -> bool {
+        self.locked.load(Ordering::Acquire)
+    }
+
+    /// Read the lock from a deferred viewport while the pin still exists.
+    pub fn lock_reader(&self) -> impl Fn() -> Option<bool> + use<> {
+        let locked = Arc::downgrade(&self.locked);
+        move || locked.upgrade().map(|state| state.load(Ordering::Acquire))
+    }
+
+    pub fn set_locked(&self, locked: bool) -> bool {
+        self.locked.swap(locked, Ordering::AcqRel) != locked
+    }
+
+    pub fn can_transform(&self) -> bool {
+        !self.locked()
+            && self
+                .edits()
+                .is_none_or(|shared| shared.lock().is_ok_and(|session| !session.is_active()))
+    }
+
+    pub fn try_flip(&mut self, horizontal: bool) -> bool {
+        if !self.can_transform() {
+            return false;
+        }
+        self.orientation.flip(horizontal);
+        true
+    }
+}
 
 /// Explicit adjustments preserve proportions; Shift selects the faster pace.
 pub const FINE_ZOOM_FACTOR: f32 = 1.01;
 pub const FAST_ZOOM_FACTOR: f32 = 1.25;
 pub const FAST_MOVE_STEPS: i32 = 50;
 
-/// Commands shared by native and application context menus.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MenuCommand {
-    Copy,
-    ToggleLock,
-    RestoreSize,
-    Close,
-}
-
-impl MenuCommand {
-    pub const ALL: [Self; 4] = [Self::Copy, Self::ToggleLock, Self::RestoreSize, Self::Close];
-
-    pub fn text(self, locked: bool) -> crate::i18n::Text {
-        use crate::i18n::Text;
-        match self {
-            Self::Copy => Text::Copy,
-            Self::ToggleLock if locked => Text::Unlock,
-            Self::ToggleLock => Text::Lock,
-            Self::RestoreSize => Text::RestoreSize,
-            Self::Close => Text::Close,
-        }
-    }
-
-    pub fn enabled(self, locked: bool) -> bool {
-        !locked || matches!(self, Self::Copy | Self::ToggleLock)
-    }
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Copy => "pin-copy",
-            Self::ToggleLock => "pin-lock",
-            Self::RestoreSize => "pin-restore",
-            Self::Close => "pin-close",
-        }
-    }
+/// Locking and editing both prevent ordinary window transforms.
+pub fn can_transform(locked: bool, editing: bool) -> bool {
+    !locked && !editing
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,33 +101,97 @@ pub enum Zoom {
     Out,
     Original,
     Scale(f32),
-    At { factor: f32, anchor: ZoomAnchor },
+    At {
+        factor: f32,
+        anchor: ZoomAnchor,
+    },
+    /// Source-pixel regions mapped from the actual native content bounds.
+    Crop {
+        change: CropChange,
+        orientation: Orientation,
+    },
+}
+
+impl Zoom {
+    /// Whether the position participates in the zoom calculation.
+    pub fn uses_position(&self) -> bool {
+        matches!(self, Self::At { .. } | Self::Crop { .. })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ZoomAnchor {
     pub fraction: [f32; 2],
-    /// Fixed screen point: macOS points, physical pixels on other hosts.
+    /// Fixed screen point in desktop coordinates.
     /// Absent when the host cannot report a global position.
     pub screen: Option<[f32; 2]>,
 }
 
-/// Size in native window logical units, derived from its observed content size.
-/// `pixels_per_point` is the native display scale; the host converts egui zoom
-/// at its boundary. macOS windows quantize to whole logical points, so
-/// zoom-in steps use one point there, one physical pixel elsewhere, so tiny
-/// pins can grow again. Original requests source pixels / display scale (100%).
-/// The window system owns native size constraints.
+#[derive(Clone, Copy, Debug)]
+pub enum DesktopUnits {
+    Points,
+    Pixels,
+}
+
+impl DesktopUnits {
+    pub fn per_point(self, display_scale: f32) -> f32 {
+        match self {
+            Self::Points => 1.0,
+            Self::Pixels => display_scale,
+        }
+    }
+
+    /// `pixels_per_point` describes the coordinate space of the window bounds.
+    pub fn window_scale(self, pixels_per_point: f32) -> WindowScale {
+        WindowScale {
+            desktop_units: self,
+            pixels_per_point,
+        }
+    }
+
+    /// Convert frozen capture coordinates to egui points at the actual viewport scale.
+    pub fn coordinate_ratio(self, display_scale: f32, zoom: f32, pixels_per_point: f32) -> f32 {
+        match self {
+            Self::Points => zoom.recip(),
+            Self::Pixels => display_scale / pixels_per_point,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct WindowScale {
+    desktop_units: DesktopUnits,
+    pixels_per_point: f32,
+}
+
+impl WindowScale {
+    fn desktop_units_per_point(self) -> f32 {
+        self.desktop_units.per_point(self.pixels_per_point)
+    }
+
+    fn native_step(self) -> Option<f32> {
+        let scale = self.pixels_per_point;
+        if !scale.is_finite() || scale <= 0.0 {
+            return None;
+        }
+        let step = self.desktop_units_per_point().recip();
+        (step.is_finite() && step > 0.0).then_some(step)
+    }
+}
+
+/// Size in the same window points as the observed content size.
+/// A zoom-in grows the short edge by at least one native step. Original
+/// requests one display pixel per source pixel. The host owns size constraints.
 pub fn zoom_size(
     current: Vec2,
     original_pixels: [usize; 2],
-    pixels_per_point: f32,
+    scale: WindowScale,
     command: Zoom,
 ) -> Option<Vec2> {
     if !current.is_finite() || current.min_elem() <= 0.0 || original_pixels.contains(&0) {
         return None;
     }
-    let growth_step = native_step(pixels_per_point)?;
+    let growth_step = scale.native_step()?;
     let growth_factor = growth_step / current.min_elem();
     let size = match command {
         // A one-pixel short edge must grow on the next native size request,
@@ -107,8 +208,10 @@ pub fn zoom_size(
         }
         Zoom::Scale(_) | Zoom::At { .. } => return None,
         Zoom::Original => {
-            egui::vec2(original_pixels[0] as f32, original_pixels[1] as f32) / pixels_per_point
+            egui::vec2(original_pixels[0] as f32, original_pixels[1] as f32)
+                / scale.pixels_per_point
         }
+        Zoom::Crop { change, .. } => change.image_size(current),
     };
     (size.is_finite() && size.min_elem() > 0.0).then_some(size)
 }
@@ -118,7 +221,7 @@ pub fn zoom_size(
 pub fn zoom_rect(
     mut current: Rect,
     pixels: [usize; 2],
-    scale: f32,
+    scale: WindowScale,
     commands: &[Zoom],
 ) -> Option<Rect> {
     if !current.is_finite() {
@@ -126,229 +229,119 @@ pub fn zoom_rect(
     }
     for &command in commands {
         let mut size = zoom_size(current.size(), pixels, scale, command)?;
-        let mut origin = current.min;
-        if let Zoom::At { anchor, .. } = command {
-            let fraction = Vec2::from(anchor.fraction);
-            if !fraction.is_finite() || fraction.min_elem() < 0.0 || fraction.max_elem() > 1.0 {
-                return None;
+        let origin = match command {
+            Zoom::At { anchor, .. } => {
+                let fraction = Vec2::from(anchor.fraction);
+                if !fraction.is_finite() || fraction.min_elem() < 0.0 || fraction.max_elem() > 1.0 {
+                    return None;
+                }
+                let step = scale.native_step()?;
+                size = (size / step).round() * step;
+                let point = anchor
+                    .screen
+                    .map(|point| Pos2::from(point) / scale.desktop_units_per_point())
+                    .unwrap_or(current.min + current.size() * fraction);
+                point - size * fraction
             }
-            let step = native_step(scale)?;
-            size = (size / step).round() * step;
-            if size.min_elem() <= 0.0 {
-                return None;
-            }
-            let point = anchor
-                .screen
-                .map(|point| {
-                    Pos2::from(point)
-                        / if cfg!(target_os = "macos") {
-                            1.0
-                        } else {
-                            scale
-                        }
-                })
-                .unwrap_or(current.min + current.size() * fraction);
-            if !point.is_finite() {
-                return None;
-            }
-            origin = point - size * fraction;
-        }
+            Zoom::Crop {
+                change,
+                orientation,
+            } => current.min + change.image_offset(current.size(), orientation),
+            _ => current.min,
+        };
         current = Rect::from_min_size(origin, size);
-        if !current.is_finite() {
+        if !current.is_finite() || !current.is_positive() {
             return None;
         }
     }
     Some(current)
 }
 
-/// Convert accumulated arrow-key steps into native logical window units.
-/// macOS uses one whole logical point per step; other hosts use one physical
-/// pixel. The caller obtains the current native origin before applying this
-/// delta, without keeping another position or compensating for system limits.
-pub fn movement_delta(steps: [i32; 2], native_scale: f32) -> Option<Vec2> {
-    if steps == [0, 0] {
-        return None;
-    }
-    let delta = egui::vec2(steps[0] as f32, steps[1] as f32) * native_step(native_scale)?;
-    (delta.is_finite() && delta != Vec2::ZERO).then_some(delta)
+/// Apply accumulated arrow-key steps to an observed window origin.
+pub fn moved_origin(origin: Pos2, steps: [i32; 2], scale: WindowScale) -> Option<Pos2> {
+    let delta = egui::vec2(steps[0] as f32, steps[1] as f32) * scale.native_step()?;
+    let target = origin + delta;
+    (target.is_finite() && target != origin).then_some(target)
 }
 
-fn native_step(native_scale: f32) -> Option<f32> {
-    if !native_scale.is_finite() || native_scale <= 0.0 {
-        return None;
-    }
-    let step = if cfg!(target_os = "macos") {
-        1.0
-    } else {
-        native_scale.recip()
-    };
-    (step.is_finite() && step > 0.0).then_some(step)
+/// A validated crop and its placement in the frozen capture's coordinates.
+pub struct CaptureCrop {
+    pixels: Arc<ColorImage>,
+    placement: Placement,
+    texture: Option<egui::TextureHandle>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Control {
-    Copy,
-    Lock,
-    Close,
-}
-
-impl Control {
-    pub const ALL: [Self; 3] = [Self::Copy, Self::Lock, Self::Close];
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Toolbar {
-    pub bounds: Rect,
-    pub count: usize,
-}
-
-impl Toolbar {
-    pub fn controls(self) -> impl Iterator<Item = (Control, Rect)> {
-        Control::ALL
-            .into_iter()
-            .skip(Control::ALL.len().saturating_sub(self.count))
-            .enumerate()
-            .map(move |(index, control)| {
-                let rect = Rect::from_min_size(
-                    self.bounds.min
-                        + egui::vec2(index as f32 * (METRICS.button + METRICS.button_gap), 0.0),
-                    Vec2::splat(METRICS.button),
-                );
-                (control, rect)
-            })
+impl CaptureCrop {
+    pub(crate) fn new(
+        source: &Arc<ColorImage>,
+        selection: PixelRect,
+        surface: Placement,
+        source_texture: &egui::TextureHandle,
+    ) -> Option<Self> {
+        let pixels = capture::crop(source, selection)?;
+        let placement = geometry::pin_placement(
+            selection,
+            source.resolution().map(|side| side as u32),
+            surface.position,
+            surface.size,
+        );
+        Some(Self {
+            texture: Arc::ptr_eq(source, &pixels).then(|| source_texture.clone()),
+            pixels,
+            placement,
+        })
     }
 
-    pub fn translate(self, offset: Vec2) -> Self {
-        Self {
-            bounds: self.bounds.translate(offset),
-            ..self
-        }
-    }
-}
-
-impl Metrics {
-    pub fn toolbar_width(&self) -> f32 {
-        self.toolbar_size_for(Control::ALL.len()).x
-    }
-
-    pub fn toolbar_height(&self) -> f32 {
-        self.button
-    }
-
-    pub fn toolbar_size(&self) -> Vec2 {
-        egui::vec2(self.toolbar_width(), self.toolbar_height())
-    }
-
-    pub fn toolbar_size_for(&self, count: usize) -> Vec2 {
-        egui::vec2(
-            self.button * count as f32 + self.button_gap * count.saturating_sub(1) as f32,
-            self.button,
+    /// A whole-display pin can use the texture already drawn by the selection overlay.
+    pub fn into_pin(
+        self,
+        ctx: &egui::Context,
+        id: u64,
+        work_area: Rect,
+        ratio: f32,
+    ) -> (PinContent, Rect) {
+        let bitmap = if let Some(texture) = self.texture {
+            PinBitmap::with_texture(self.pixels, texture)
+        } else {
+            PinBitmap::upload(ctx, id, self.pixels)
+        };
+        (
+            PinContent::new(bitmap),
+            initial_image_rect(self.placement, work_area, ratio),
         )
     }
 }
 
-/// Capture coordinates, native window units and egui zoom are distinct.
-pub fn coordinate_ratio(display_scale: f32, zoom: f32, pixels_per_point: f32) -> f32 {
-    if cfg!(target_os = "macos") {
-        zoom.recip()
-    } else {
-        display_scale / pixels_per_point
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Layout {
-    pub image: Rect,
-    pub controls: Option<Toolbar>,
-}
-
 /// Preserve the initial image size; only shrink proportionally to fit the screen.
 /// Controls adapt to the image and must never determine its dimensions.
-pub fn frame_geometry(placement: Placement, screen: Rect, ratio: f32) -> Layout {
+pub fn initial_image_rect(placement: Placement, screen: Rect, ratio: f32) -> Rect {
     let position = Pos2::from(placement.position) * ratio;
     let original = Vec2::from(placement.size) * ratio;
-    let area = scale_rect(screen, ratio);
-    let size = original * (area.size() / original).min_elem().min(1.0);
-    let origin = position.clamp(area.min, (area.max - size).max(area.min));
-    let image = Rect::from_min_size(origin, size);
-    Layout {
-        image,
-        controls: toolbar_geometry(image, &[], area, 1.0),
-    }
+    let (size, origins) = fit_image(original, scale_rect(screen, ratio));
+    Rect::from_min_size(origins.clamp(position), size)
 }
 
-/// Keep a popup in the clicked display using the originating viewport's units.
+/// Return the fitted image size and the range of positions where it fits.
+fn fit_image(size: Vec2, area: Rect) -> (Vec2, Rect) {
+    let size = size * (area.size() / size).min_elem().min(1.0);
+    let origins = Rect::from_min_max(area.min, (area.max - size).max(area.min));
+    (size, origins)
+}
+
+/// Keep a popup in the clicked display, converting native work areas to UI points.
 pub fn menu_position(
     anchor: Pos2,
     size: Vec2,
-    screens: &[Rect],
-    fallback: Rect,
-    ratio: f32,
+    work_areas: &[Rect],
+    fallback: usize,
+    units_per_point: f32,
 ) -> Pos2 {
-    let area = screens
+    let area = work_areas
         .iter()
-        .copied()
-        .find(|area| scale_rect(*area, ratio).contains(anchor))
-        .unwrap_or(fallback);
-    let area = scale_rect(area, ratio);
+        .map(|area| *area / units_per_point)
+        .find(|area| area.contains(anchor))
+        .unwrap_or_else(|| work_areas[fallback] / units_per_point);
     anchor.clamp(area.min, (area.max - size).max(area.min))
-}
-
-/// Prefer the image's top-right corner, clamped inside a usable display area.
-/// The image is in UI desktop coordinates; monitor bounds are scaled by ratio.
-/// Return None only when no display has enough visible image for the controls.
-pub fn toolbar_geometry(
-    image: Rect,
-    screens: &[Rect],
-    fallback: Rect,
-    ratio: f32,
-) -> Option<Toolbar> {
-    for count in (1..=Control::ALL.len()).rev() {
-        let size = METRICS.toolbar_size_for(count);
-        let preferred = image.right_top() + egui::vec2(-METRICS.inset - size.x, METRICS.inset);
-        let candidate = screens
-            .iter()
-            .copied()
-            .map(|screen| scale_rect(screen, ratio))
-            .chain(screens.is_empty().then(|| scale_rect(fallback, ratio)))
-            .filter_map(|area| {
-                let visible = image.intersect(area);
-                let magnitude = visible
-                    .min
-                    .to_vec2()
-                    .abs()
-                    .max(visible.max.to_vec2().abs())
-                    .max(size);
-                // Allow only one representable coordinate step on each axis.
-                let roundoff = egui::vec2(
-                    magnitude.x.next_up() - magnitude.x,
-                    magnitude.y.next_up() - magnitude.y,
-                );
-                if visible.width() + roundoff.x < size.x || visible.height() + roundoff.y < size.y {
-                    return None;
-                }
-                let inset = ((visible.size() - size) * 0.5)
-                    .max(Vec2::ZERO)
-                    .min(Vec2::splat(METRICS.inset));
-                let available = Rect::from_min_max(visible.min + inset, visible.max - inset);
-                let position =
-                    preferred.clamp(available.min, (available.max - size).max(available.min));
-                Some(Toolbar {
-                    bounds: Rect::from_min_size(position, size),
-                    count,
-                })
-            })
-            .min_by(|left, right| {
-                left.bounds
-                    .min
-                    .distance_sq(preferred)
-                    .total_cmp(&right.bounds.min.distance_sq(preferred))
-            });
-        if candidate.is_some() {
-            return candidate;
-        }
-    }
-    None
 }
 
 fn scale_rect(rect: Rect, ratio: f32) -> Rect {

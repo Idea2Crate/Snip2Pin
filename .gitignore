@@ -11,5 +11,6 @@ dist/
 *.keychain
 *.keychain-db
 password.bin
-preview/pkg/
 /.agents/skills/idea2crate-*/
+**/node_modules
+**/test-results/

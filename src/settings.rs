@@ -1,14 +1,14 @@
-#[cfg(not(target_arch = "wasm32"))]
-use std::{
-    io::Write,
-    path::{Path, PathBuf},
-};
-
 use crate::i18n::{Language, Locale, Message, Text};
 use crate::icon::Variant;
-use eframe::egui;
-use global_hotkey::hotkey::{HotKey, Modifiers};
+use eframe::egui::{self, os::OperatingSystem};
+use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use serde::{Deserialize, Serialize};
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "platform/desktop/settings.rs"]
+mod native;
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -16,35 +16,30 @@ pub struct Binding(pub HotKey);
 
 impl Default for Binding {
     fn default() -> Self {
-        Self(HotKey::new(
-            Some(if cfg!(target_os = "macos") {
-                Modifiers::META | Modifiers::SHIFT
-            } else {
-                Modifiers::CONTROL | Modifiers::SHIFT
-            }),
-            global_hotkey::hotkey::Code::Digit2,
-        ))
+        Self::default_capture(OperatingSystem::default())
     }
 }
 
 impl Binding {
-    pub fn unlock_all() -> Self {
-        Self(HotKey::new(
-            Some(
-                Modifiers::ALT
-                    | Modifiers::SHIFT
-                    | if cfg!(target_os = "macos") {
-                        Modifiers::META
-                    } else {
-                        Modifiers::CONTROL
-                    },
-            ),
-            global_hotkey::hotkey::Code::KeyL,
-        ))
+    fn standard(os: OperatingSystem, key: Code, modifiers: Modifiers) -> Self {
+        let primary = if os.is_mac() {
+            Modifiers::META
+        } else {
+            Modifiers::CONTROL
+        };
+        Self(HotKey::new(Some(primary | modifiers), key))
     }
 
-    pub fn validate_capture(self) -> Result<(), Message> {
-        if self == Self::unlock_all() {
+    pub fn default_capture(os: OperatingSystem) -> Self {
+        Self::standard(os, Code::Digit2, Modifiers::SHIFT)
+    }
+
+    pub fn unlock_all(os: OperatingSystem) -> Self {
+        Self::standard(os, Code::KeyL, Modifiers::ALT | Modifiers::SHIFT)
+    }
+
+    pub fn validate_capture(self, os: OperatingSystem) -> Result<(), Message> {
+        if self == Self::unlock_all(os) {
             Err(Text::ReservedUnlockShortcut.into())
         } else {
             Ok(())
@@ -76,8 +71,7 @@ impl Binding {
         if modifiers.shift {
             parts.push("Shift");
         }
-        if modifiers.mac_cmd || (!cfg!(target_os = "macos") && modifiers.command && !modifiers.ctrl)
-        {
+        if Self::meta_pressed(modifiers) {
             parts.push("Meta");
         }
         parts.push(match key {
@@ -95,18 +89,24 @@ impl Binding {
             if Self::from_key(physical_key.unwrap_or(*key), *modifiers).ok() == Some(self))
     }
 
-    /// The recovery shortcut must never start a capture, even in old settings.
-    pub fn capture_requested(self, events: &[egui::Event]) -> bool {
-        self.validate_capture().is_ok() && events.iter().any(|event| self.matches(event))
+    pub(crate) fn meta_pressed(modifiers: egui::Modifiers) -> bool {
+        modifiers.mac_cmd || (modifiers.command && !modifiers.ctrl)
     }
 
-    pub fn label(self) -> String {
+    pub(crate) fn meta_label(os: OperatingSystem) -> &'static str {
+        match os {
+            OperatingSystem::Mac | OperatingSystem::IOS => "Command",
+            OperatingSystem::Windows => "Windows",
+            _ => "Super",
+        }
+    }
+
+    pub fn label(self, os: OperatingSystem) -> String {
         self.0
             .to_string()
             .split('+')
             .map(|token| match token {
-                "meta" if cfg!(target_os = "macos") => "Command",
-                "meta" => "Windows",
+                "meta" => Self::meta_label(os),
                 "control" => "Ctrl",
                 "shift" => "Shift",
                 "alt" => "Alt",
@@ -148,6 +148,8 @@ pub enum Theme {
 }
 
 impl Theme {
+    const SYSTEM_FALLBACK: egui::Theme = egui::Theme::Light;
+
     pub fn label(self, locale: Locale) -> &'static str {
         locale.text(match self {
             Self::System => Text::System,
@@ -156,19 +158,11 @@ impl Theme {
         })
     }
 
-    pub fn preference(self) -> egui::ThemePreference {
+    fn preference(self) -> egui::ThemePreference {
         match self {
             Self::System => egui::ThemePreference::System,
             Self::Light => egui::ThemePreference::Light,
             Self::Dark => egui::ThemePreference::Dark,
-        }
-    }
-
-    pub fn active(self, system: Option<egui::Theme>) -> egui::Theme {
-        match self {
-            Self::System => system.unwrap_or(egui::Theme::Light),
-            Self::Light => egui::Theme::Light,
-            Self::Dark => egui::Theme::Dark,
         }
     }
 }
@@ -200,7 +194,7 @@ impl Icon {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Preferences {
     pub binding: Binding,
@@ -209,68 +203,29 @@ pub struct Preferences {
     pub language: Language,
 }
 
-impl Preferences {
-    pub fn icon_variant(self, system: Option<egui::Theme>) -> Variant {
-        self.icon.resolve(self.theme.active(system))
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn load(path: &Path) -> Result<Self, Message> {
-        match std::fs::read_to_string(path) {
-            Ok(text) => {
-                let value: toml::Value =
-                    toml::from_str(&text).map_err(|error| Text::ReadSettings.with(error))?;
-                // Validate before Serde turns typed shortcut errors into diagnostic strings.
-                if let Some(binding) = value.get("binding").and_then(toml::Value::as_str) {
-                    Binding::parse(binding).map_err(|error| Text::ReadSettings.context(error))?;
-                }
-                value
-                    .try_into()
-                    .map_err(|error| Text::ReadSettings.with(error))
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                match std::fs::read_to_string(path.with_file_name("shortcut.txt")) {
-                    Ok(text) => Ok(Self {
-                        binding: Binding::parse(&text)?,
-                        ..Default::default()
-                    }),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        Ok(Self::default())
-                    }
-                    Err(error) => Err(Text::ReadLegacyShortcut.with(error)),
-                }
-            }
-            Err(error) => Err(Text::ReadSettings.with(error)),
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn save(self, path: &Path) -> Result<(), Message> {
-        let result = || -> Result<(), Box<dyn std::error::Error>> {
-            let parent = path
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty())
-                .unwrap_or_else(|| Path::new("."));
-            std::fs::create_dir_all(parent)?;
-            let mut file = tempfile::NamedTempFile::new_in(parent)?;
-            file.write_all(toml::to_string_pretty(&self)?.as_bytes())?;
-            file.as_file().sync_all()?;
-            file.persist(path)?;
-            Ok(())
-        };
-        result().map_err(|error| Text::SaveSettings.with(error))
+impl Default for Preferences {
+    fn default() -> Self {
+        Self::defaults_for(OperatingSystem::default())
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub fn path() -> Option<PathBuf> {
-    directories::BaseDirs::new().map(|dirs| {
-        let root = dirs.config_dir().join("Snip2Pin");
-        let root = if crate::LOCAL_DEV {
-            root.join("dev")
-        } else {
-            root
-        };
-        root.join("preferences.toml")
-    })
+impl Preferences {
+    pub fn defaults_for(os: OperatingSystem) -> Self {
+        Self {
+            binding: Binding::default_capture(os),
+            theme: Theme::default(),
+            icon: Icon::default(),
+            language: Language::default(),
+        }
+    }
+
+    pub fn apply_appearance(self, ctx: &egui::Context, system_locale: Locale) -> Locale {
+        let locale = self.language.resolve(system_locale);
+        crate::i18n::set_locale(ctx, locale);
+        ctx.options_mut(|options| {
+            options.fallback_theme = Theme::SYSTEM_FALLBACK;
+            options.theme_preference = self.theme.preference();
+        });
+        locale
+    }
 }

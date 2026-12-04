@@ -1,14 +1,47 @@
 //! Decode a shortcut recording once, before a host registers or saves it.
-use eframe::egui::{self, Event, Key};
+use eframe::egui::{self, Event, Key, os::OperatingSystem};
 
 use crate::{i18n::Message, settings::Binding};
+
+/// Consume the recovery chord once from the host's input stream.
+pub fn take_unlock_request(ctx: &egui::Context) -> bool {
+    take_binding(ctx, Binding::unlock_all(ctx.os()))
+}
+
+/// A local capture chord cannot reach through an active menu or focused widget.
+pub fn take_capture_request(ctx: &egui::Context, binding: Binding) -> bool {
+    binding.validate_capture(ctx.os()).is_ok()
+        && !ctx.egui_wants_keyboard_input()
+        && !super::pin::MenuInput::blocks_input(ctx)
+        && take_binding(ctx, binding)
+}
+
+fn take_binding(ctx: &egui::Context, binding: Binding) -> bool {
+    if ctx.current_pass_index() != 0 {
+        return false;
+    }
+    ctx.input_mut(|input| {
+        let count = input.events.len();
+        input.events.retain(|event| !binding.matches(event));
+        input.events.len() != count
+    })
+}
 
 #[derive(Default)]
 pub struct Recorder {
     active: bool,
-    feedback: Option<Message>,
-    feedback_is_error: bool,
+    generation: u64,
+    feedback: Option<Result<Message, Message>>,
     consumed_frame: Option<u64>,
+}
+
+/// Ownership captured when a global shortcut callback arrives.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum InputOwner {
+    #[default]
+    Application,
+    Recording(u64),
+    Consumed,
 }
 
 impl Recorder {
@@ -17,6 +50,7 @@ impl Recorder {
     }
 
     pub fn start(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
         self.active = true;
         self.feedback = None;
     }
@@ -45,28 +79,31 @@ impl Recorder {
         ctx.request_repaint_of(egui::ViewportId::ROOT);
     }
 
-    pub fn feedback(&self) -> Option<&Message> {
-        self.feedback.as_ref()
+    pub fn feedback(&self) -> Option<Result<&Message, &Message>> {
+        self.feedback.as_ref().map(Result::as_ref)
     }
 
     pub fn set_feedback(&mut self, message: Message) {
-        self.feedback = Some(message);
-        self.feedback_is_error = true;
+        self.feedback = Some(Err(message));
     }
 
     pub fn saved(&mut self, message: Message) {
-        self.feedback = Some(message);
-        self.feedback_is_error = false;
-    }
-
-    pub fn feedback_is_error(&self) -> bool {
-        self.feedback_is_error
+        self.feedback = Some(Ok(message));
     }
 
     /// A completed/cancelled recording still owns the input on repeated UI passes.
     pub fn blocks_input(&self, ctx: &egui::Context) -> bool {
-        self.active
-            || self.consumed_frame == Some(ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT))
+        self.owner(ctx) != InputOwner::Application
+    }
+
+    fn owner(&self, ctx: &egui::Context) -> InputOwner {
+        if self.active {
+            InputOwner::Recording(self.generation)
+        } else if self.consumed_frame == Some(ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT)) {
+            InputOwner::Consumed
+        } else {
+            InputOwner::Application
+        }
     }
 
     /// Deferred native callbacks must observe root UI changes immediately,
@@ -74,51 +111,55 @@ impl Recorder {
     /// Keep ownership until the next root frame resynchronizes it: a child
     /// redraw can run after root painting without running the root logic.
     pub fn sync_input(&self, ctx: &egui::Context) {
-        let blocked = self.blocks_input(ctx);
-        ctx.data_mut(|data| {
-            data.insert_temp(egui::Id::unique("shortcut-recording-input"), blocked)
-        });
+        let owner = self.owner(ctx);
+        ctx.data_mut(|data| data.insert_temp(egui::Id::unique("shortcut-recording-input"), owner));
+    }
+
+    pub fn input_owner(ctx: &egui::Context) -> InputOwner {
+        ctx.data(|data| data.get_temp(egui::Id::unique("shortcut-recording-input")))
+            .unwrap_or_default()
     }
 
     pub fn input_blocked(ctx: &egui::Context) -> bool {
-        ctx.data(|data| data.get_temp::<bool>(egui::Id::unique("shortcut-recording-input")))
-            .unwrap_or(false)
+        Self::input_owner(ctx) != InputOwner::Application
     }
 
     pub fn update(&mut self, ctx: &egui::Context) -> Option<Binding> {
-        if !self.active {
+        if !self.active
+            || self.consumed_frame == Some(ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT))
+        {
             return None;
         }
-        let fresh_input =
-            self.consumed_frame != Some(ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT));
-        let recording =
-            ctx.input(|input| {
-                if fresh_input && input.events.iter().any(|event| {
-                    matches!(
-                        event,
-                        Event::Key {
-                            pressed: true,
-                            repeat: false,
-                            ..
-                        }
-                    ) || matches!(event, Event::ModifiersChanged(modifiers) if !modifiers.is_none())
-                }) {
-                    self.feedback = None;
-                }
-                record(&input.events)
-            });
+        let os = ctx.os();
+        let recording = ctx.input(|input| {
+            if input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    Event::Key {
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    }
+                ) || matches!(event, Event::ModifiersChanged(modifiers) if !modifiers.is_none())
+            }) {
+                self.feedback = None;
+            }
+            record(os, &input.events)
+        });
         self.apply(recording, ctx)
     }
 
     /// Registered global shortcuts can consume the ordinary key event.
-    pub fn registered(&mut self, binding: Binding, ctx: &egui::Context) -> Option<Binding> {
-        if !self.active {
+    pub fn registered(
+        &mut self,
+        generation: u64,
+        binding: Binding,
+        ctx: &egui::Context,
+    ) -> Option<Binding> {
+        if self.owner(ctx) != InputOwner::Recording(generation) {
             return None;
         }
-        let recording = match binding.validate_capture() {
-            Ok(()) => Recording::Binding(binding),
-            Err(error) => Recording::Invalid(error),
-        };
+        let recording = Recording::candidate(ctx.os(), Ok(binding));
         self.apply(Some(recording), ctx)
     }
 
@@ -130,8 +171,7 @@ impl Recorder {
                 None
             }
             Some(Recording::Binding(binding)) => {
-                self.active = false;
-                self.feedback = None;
+                self.cancel();
                 Some(binding)
             }
             Some(Recording::Invalid(error)) => {
@@ -148,6 +188,8 @@ impl Recorder {
     }
 
     pub fn live_label(&self, ctx: &egui::Context) -> String {
+        let os = ctx.os();
+        let is_mac = os.is_mac();
         ctx.input(|input| {
             let names = egui::ModifierNames {
                 concat: " + ",
@@ -156,14 +198,11 @@ impl Recorder {
                 ..egui::ModifierNames::NAMES
             };
             let mut modifiers = input.modifiers;
-            let windows = !cfg!(target_os = "macos")
-                && (modifiers.mac_cmd || (modifiers.command && !modifiers.ctrl));
-            if windows {
-                modifiers.command = false;
-            }
-            let mut parts = vec![names.format(&modifiers, cfg!(target_os = "macos"))];
-            if windows {
-                parts.push("Windows".into());
+            let meta = Binding::meta_pressed(modifiers);
+            modifiers.command = is_mac && meta;
+            let mut parts = vec![names.format(&modifiers, is_mac)];
+            if !is_mac && meta {
+                parts.push(Binding::meta_label(os).into());
             }
             let mut keys = input.keys_down.iter().copied().collect::<Vec<_>>();
             keys.sort();
@@ -194,13 +233,22 @@ fn modifier(key: Key) -> bool {
 }
 
 #[derive(Debug, PartialEq)]
-pub enum Recording {
+enum Recording {
     Cancel,
     Binding(Binding),
     Invalid(Message),
 }
 
-pub fn record(events: &[Event]) -> Option<Recording> {
+impl Recording {
+    fn candidate(os: OperatingSystem, binding: Result<Binding, Message>) -> Self {
+        match binding.and_then(|binding| binding.validate_capture(os).map(|()| binding)) {
+            Ok(binding) => Self::Binding(binding),
+            Err(error) => Self::Invalid(error),
+        }
+    }
+}
+
+fn record(os: OperatingSystem, events: &[Event]) -> Option<Recording> {
     events.iter().find_map(|event| {
         let Event::Key {
             key,
@@ -219,12 +267,10 @@ pub fn record(events: &[Event]) -> Option<Recording> {
         Some(if *key == Key::Escape {
             Recording::Cancel
         } else {
-            match Binding::from_key(physical_key.unwrap_or(*key), *modifiers)
-                .and_then(|binding| binding.validate_capture().map(|()| binding))
-            {
-                Ok(binding) => Recording::Binding(binding),
-                Err(error) => Recording::Invalid(error),
-            }
+            Recording::candidate(
+                os,
+                Binding::from_key(physical_key.unwrap_or(*key), *modifiers),
+            )
         })
     })
 }
@@ -233,6 +279,8 @@ pub fn record(events: &[Event]) -> Option<Recording> {
 mod tests {
     use super::*;
     use eframe::egui::Modifiers;
+
+    const HOST_OS: OperatingSystem = OperatingSystem::from_target_os();
 
     fn press(key: Key, physical_key: Option<Key>, modifiers: Modifiers) -> Event {
         Event::Key {
@@ -250,13 +298,13 @@ mod tests {
         let event = press(Key::A, Some(Key::Q), modifiers);
         let expected = Binding::from_key(Key::Q, modifiers).expect("valid binding");
         assert_eq!(
-            record(std::slice::from_ref(&event)),
+            record(HOST_OS, std::slice::from_ref(&event)),
             Some(Recording::Binding(expected))
         );
-        assert!(expected.capture_requested(&[event]));
-        assert!(!expected.capture_requested(&[press(Key::A, None, modifiers)]));
+        assert!(expected.matches(&event));
+        assert!(!expected.matches(&press(Key::A, None, modifiers)));
         assert_eq!(
-            record(&[press(Key::Q, None, modifiers)]),
+            record(HOST_OS, &[press(Key::Q, None, modifiers)]),
             Some(Recording::Binding(expected)),
             "backends without physical keys fall back to the logical key"
         );
@@ -275,16 +323,22 @@ mod tests {
             Key::SuperRight,
             Key::Fn,
         ] {
-            assert_eq!(record(&[press(key, Some(key), Modifiers::CTRL)]), None);
+            assert_eq!(
+                record(HOST_OS, &[press(key, Some(key), Modifiers::CTRL)]),
+                None
+            );
         }
         let modifiers = Modifiers::CTRL | Modifiers::SHIFT;
         let expected = Binding::from_key(Key::Q, modifiers).expect("valid combination");
         assert_eq!(
-            record(&[
-                press(Key::ControlLeft, Some(Key::ControlLeft), Modifiers::CTRL),
-                press(Key::ShiftLeft, Some(Key::ShiftLeft), modifiers),
-                press(Key::A, Some(Key::Q), modifiers),
-            ]),
+            record(
+                HOST_OS,
+                &[
+                    press(Key::ControlLeft, Some(Key::ControlLeft), Modifiers::CTRL),
+                    press(Key::ShiftLeft, Some(Key::ShiftLeft), modifiers),
+                    press(Key::A, Some(Key::Q), modifiers),
+                ]
+            ),
             Some(Recording::Binding(expected))
         );
     }
@@ -293,7 +347,21 @@ mod tests {
     fn live_modifiers_include_fn_and_validation_feedback_survives_idle_frames() {
         let ctx = egui::Context::default();
         let mut recorder = Recorder::default();
-        recorder.start();
+        let mut opening = ctx.run_ui(
+            egui::RawInput {
+                events: vec![press(Key::Escape, None, Modifiers::NONE)],
+                ..Default::default()
+            },
+            |ui| {
+                if ui.ctx().current_pass_index() == 0 {
+                    recorder.toggle(ui.ctx());
+                    ui.ctx().request_discard("recording just opened");
+                }
+                assert_eq!(recorder.update(ui.ctx()), None);
+                assert!(recorder.active(), "opening input cannot cancel recording");
+            },
+        );
+        opening.textures_delta.clear();
         let mut output = ctx.run_ui(
             egui::RawInput {
                 events: vec![
@@ -327,7 +395,7 @@ mod tests {
                     assert!(recorder.active());
                     assert_eq!(
                         recorder.feedback(),
-                        Some(&crate::i18n::Text::ShortcutModifiers.into())
+                        Some(Err(&crate::i18n::Text::ShortcutModifiers.into()))
                     );
                 },
             );
@@ -355,26 +423,22 @@ mod tests {
         let expected = Binding::parse("super+shift+KeyQ").expect("old saved binding");
         let event = press(Key::A, Some(Key::Q), modifiers);
         assert_eq!(
-            record(std::slice::from_ref(&event)),
+            record(HOST_OS, std::slice::from_ref(&event)),
             Some(Recording::Binding(expected))
         );
-        assert!(expected.capture_requested(&[event]));
-        assert!(!expected.capture_requested(&[press(
-            Key::Q,
-            None,
-            Modifiers::CTRL | Modifiers::SHIFT
-        )]));
-        assert!(!expected.capture_requested(&[press(Key::Q, None, modifiers | Modifiers::ALT)]));
+        assert!(expected.matches(&event));
+        assert!(!expected.matches(&press(Key::Q, None, Modifiers::CTRL | Modifiers::SHIFT)));
+        assert!(!expected.matches(&press(Key::Q, None, modifiers | Modifiers::ALT)));
     }
 
     #[test]
     fn recording_cancels_or_rejects_reserved_and_unmodified_keys() {
         assert_eq!(
-            record(&[press(Key::Escape, None, Modifiers::CTRL)]),
+            record(HOST_OS, &[press(Key::Escape, None, Modifiers::CTRL)]),
             Some(Recording::Cancel)
         );
         assert_eq!(
-            record(&[press(Key::A, None, Modifiers::NONE)]),
+            record(HOST_OS, &[press(Key::A, None, Modifiers::NONE)]),
             Some(Recording::Invalid(
                 crate::i18n::Text::ShortcutModifiers.into()
             ))
@@ -386,12 +450,26 @@ mod tests {
         };
         let reserved = press(Key::L, None, modifiers);
         assert_eq!(
-            record(std::slice::from_ref(&reserved)),
+            record(HOST_OS, std::slice::from_ref(&reserved)),
             Some(Recording::Invalid(
                 crate::i18n::Text::ReservedUnlockShortcut.into()
             ))
         );
-        assert!(!Binding::unlock_all().capture_requested(&[reserved]));
+        let ctx = egui::Context::default();
+        ctx.set_os(HOST_OS);
+        let _ = ctx.run_ui(
+            egui::RawInput {
+                events: vec![reserved],
+                ..Default::default()
+            },
+            |ui| {
+                assert!(!take_capture_request(
+                    ui.ctx(),
+                    Binding::unlock_all(HOST_OS)
+                ));
+                assert!(take_unlock_request(ui.ctx()));
+            },
+        );
     }
 
     #[test]
@@ -406,7 +484,7 @@ mod tests {
             *repeat = true;
         }
         let ignored = [Event::Text("a".into()), released, repeated];
-        assert_eq!(record(&ignored), None);
+        assert_eq!(record(HOST_OS, &ignored), None);
         let events = ignored
             .into_iter()
             .chain([
@@ -415,7 +493,7 @@ mod tests {
             ])
             .collect::<Vec<_>>();
         assert_eq!(
-            record(&events),
+            record(HOST_OS, &events),
             Some(Recording::Binding(
                 Binding::from_key(Key::C, modifiers).expect("valid binding")
             ))
