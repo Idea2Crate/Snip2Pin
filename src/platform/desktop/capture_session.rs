@@ -160,7 +160,7 @@ impl Snip2Pin {
                 Vec::new()
             }
         };
-        self.refresh_pin_work_areas(&displays, ctx);
+        self.refresh_work_areas(&displays, ctx);
         self.layers = displays
             .into_iter()
             .map(|display| {
@@ -175,12 +175,13 @@ impl Snip2Pin {
         self.applied_display_generation == self.display_generation.load(Ordering::Acquire)
     }
 
-    pub(super) fn refresh_pin_work_areas(&mut self, displays: &[Display], ctx: &egui::Context) {
-        if self.session.pins.is_empty() || displays.is_empty() {
-            return;
-        }
+    fn refresh_work_areas(&mut self, displays: &[Display], ctx: &egui::Context) {
         let work_areas: Arc<[_]> =
             Self::read_work_areas(displays, self.uses_test_fixtures()).into();
+        ui::tooltip::WorkAreas::Desktop(work_areas.clone(), DESKTOP_UNITS).install(ctx);
+        if work_areas.is_empty() {
+            return;
+        }
         for (&id, pin) in self.session.pins.iter_mut() {
             pin.window.work_areas = work_areas.clone();
             pin.window.fallback_area = 0;
@@ -225,7 +226,7 @@ impl Snip2Pin {
                     .iter()
                     .map(|snapshot| snapshot.display.clone())
                     .collect::<Vec<_>>();
-                self.refresh_pin_work_areas(&displays, ctx);
+                self.refresh_work_areas(&displays, ctx);
                 if !self.display_layout_is_current() {
                     self.cancel_capture(ctx);
                     return;

@@ -80,7 +80,7 @@ fn text_hint_escapes_a_small_pin_and_stays_on_the_pointed_display() {
     let pin = app.session.pins.get_mut(&1).unwrap();
     let scale = 2.0;
     let units = DESKTOP_UNITS.per_point(scale);
-    pin.window.work_areas = Arc::from([area * units]);
+    ui::tooltip::WorkAreas::Desktop(Arc::from([area * units]), DESKTOP_UNITS).install(&ctx);
     pin.content
         .bitmap()
         .finish_recognition(Some(pin::ImageText(vec![pin::TextLine {

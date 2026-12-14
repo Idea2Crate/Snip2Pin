@@ -10,7 +10,7 @@ use snip2pin::{
     i18n::{Locale, Text},
     pin,
     settings::Preferences,
-    ui::{launcher, pin as pin_view, shortcut},
+    ui::{launcher, pin as pin_view, shortcut, tooltip},
 };
 #[path = "capture.rs"]
 mod capture;
@@ -82,6 +82,7 @@ impl BrowserHost {
     }
 
     fn new(ctx: &egui::Context, system_locale: Locale) -> Self {
+        tooltip::WorkAreas::Canvas.install(ctx);
         // TextEdit can replace the clipboard from a deferred viewport.
         ctx.on_end_pass(
             "pin clipboard",
@@ -449,7 +450,6 @@ impl BrowserHost {
     }
 
     fn show_pins(&self, ctx: &egui::Context, enabled: bool) {
-        let tooltip_area = self.desktop_layout.bounds;
         let binding = self.session.launcher.preferences.binding;
         for (&id, pin) in self.session.pins.iter() {
             pin_view::publish_image_text(ctx, id, pin.content.bitmap());
@@ -506,7 +506,6 @@ impl BrowserHost {
                         locked,
                         orientation,
                         focused,
-                        tooltip_area: Some(tooltip_area),
                         space: pin_view::InputSpace {
                             origin,
                             scale: ctx.pixels_per_point(),

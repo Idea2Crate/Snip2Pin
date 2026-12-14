@@ -336,21 +336,12 @@ pub fn menu_position(
     fallback: usize,
     units_per_point: f32,
 ) -> Pos2 {
-    let area = popup_work_area(anchor, work_areas, fallback, units_per_point);
-    anchor.clamp(area.min, (area.max - size).max(area.min))
-}
-
-pub fn popup_work_area(
-    anchor: Pos2,
-    work_areas: &[Rect],
-    fallback: usize,
-    units_per_point: f32,
-) -> Rect {
-    work_areas
+    let area = work_areas
         .iter()
         .map(|area| *area / units_per_point)
         .find(|area| area.contains(anchor))
-        .unwrap_or_else(|| work_areas[fallback] / units_per_point)
+        .unwrap_or_else(|| work_areas[fallback] / units_per_point);
+    anchor.clamp(area.min, (area.max - size).max(area.min))
 }
 
 fn scale_rect(rect: Rect, ratio: f32) -> Rect {

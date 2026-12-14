@@ -8,7 +8,7 @@ use crate::{
         ImageText, ImageTextSelection, OcrError, Orientation, PinBitmap, PinClipboard, TextCursor,
         TextRecognition,
     },
-    ui::pointer::touch_cancelled,
+    ui::{pointer::touch_cancelled, tooltip},
 };
 
 #[derive(Clone)]
@@ -155,10 +155,8 @@ pub(super) fn interact(
             ctx.set_cursor_icon(egui::CursorIcon::Progress);
             return false;
         }
-        Some(PinText::ModelMissing)
-            if hover.is_some() && !ctx.input(|input| input.pointer.any_down()) =>
-        {
-            super::tooltip::show(response, interaction, || {
+        Some(PinText::ModelMissing) if hover.is_some() => {
+            tooltip::show(response, || {
                 i18n::locale(ctx).text(Text::ImageTextModelMissing).into()
             });
             return false;
@@ -171,10 +169,8 @@ pub(super) fn interact(
     let to_image = RectTransform::from_to(response.rect, interaction.orientation.uv());
     if hover.is_some_and(|point| text.hit(to_image * point)) {
         ctx.set_cursor_icon(egui::CursorIcon::Text);
-        if !interaction.locked
-            && !ctx.input(|input| input.modifiers.alt || input.pointer.any_down())
-        {
-            super::tooltip::show(response, interaction, || {
+        if !interaction.locked && !ctx.input(|input| input.modifiers.alt) {
+            tooltip::show(response, || {
                 let modifier = if ctx.os().is_mac() { "Option" } else { "Alt" };
                 Text::SelectImageTextHint
                     .with(modifier)

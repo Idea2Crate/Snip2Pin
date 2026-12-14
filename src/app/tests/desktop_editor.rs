@@ -412,6 +412,10 @@ fn dragging_the_native_toolbar_uses_screen_pointer_coordinates_and_never_snaps_b
 fn toolbar_click_opens_an_outside_style_viewport_and_cancel_releases_both_callbacks() {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);
+    ctx.global_style_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
     let mut app = tiny_pin_app(&ctx);
     let image = egui::Rect::from_min_size(egui::pos2(300.0, 200.0), egui::vec2(300.0, 200.0));
     let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
@@ -440,6 +444,7 @@ fn toolbar_click_opens_an_outside_style_viewport_and_cancel_releases_both_callba
     let point = egui::pos2(259.0, 22.0);
     for events in [
         vec![egui::Event::PointerMoved(point)],
+        vec![],
         vec![egui::Event::PointerButton {
             pos: point,
             button: egui::PointerButton::Primary,
@@ -465,9 +470,23 @@ fn toolbar_click_opens_an_outside_style_viewport_and_cancel_releases_both_callba
                 ..Default::default()
             },
         );
+        let hovering = events.is_empty();
         input.events = events;
         let mut output = ctx.run_ui(input, |ui| callback(ui));
         output.textures_delta.clear();
+        if hovering {
+            let hint = output
+                .viewport_output
+                .values()
+                .find(|child| child.parent == palette_id)
+                .expect("the style hint must escape the single-row toolbar");
+            let bounds = egui::Rect::from_min_size(
+                hint.builder.position.unwrap(),
+                hint.builder.inner_size.unwrap(),
+            );
+            assert!(!toolbar.contains_rect(bounds));
+            assert!(!bounds.contains(toolbar.min + point.to_vec2()));
+        }
     }
     let shared = ui::editor::get(&ctx, 1).unwrap();
     assert!(shared.lock().unwrap().style_open);

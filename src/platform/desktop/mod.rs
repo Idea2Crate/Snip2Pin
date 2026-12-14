@@ -14,9 +14,6 @@ pub mod pin_menu;
 
 pub mod pin_window;
 
-#[cfg(target_os = "macos")]
-use snip2pin::ui::editor::{EDITOR_STYLE_WINDOW_TITLE, EDITOR_WINDOW_TITLE};
-
 /// Convert the native viewport's observed coordinates at the desktop seam.
 pub fn pin_input_space(ui: &egui::Ui) -> snip2pin::ui::pin::InputSpace {
     snip2pin::ui::pin::InputSpace {
@@ -252,56 +249,9 @@ pub fn set_app_icon(
     Ok(())
 }
 
-/// Selection windows can cover the menu bar and fullscreen applications without
-/// asking macOS to create a Space. All calls stay on the verified main thread.
 pub fn prepare_floating_windows() -> Result<(), Message> {
     #[cfg(target_os = "macos")]
-    if let Some(main_thread) = objc2::MainThreadMarker::new() {
-        use objc2_app_kit::{NSApplication, NSWindowCollectionBehavior};
-        let application = NSApplication::sharedApplication(main_thread);
-        for window in application.windows() {
-            let title = window.title().to_string();
-            let editor = matches!(
-                title.as_str(),
-                EDITOR_WINDOW_TITLE | EDITOR_STYLE_WINDOW_TITLE
-            );
-            let pin = pin_window::id_from_title(&title).is_some();
-            if title == snip2pin::SELECTION_WINDOW_TITLE || pin || editor {
-                let behavior = NSWindowCollectionBehavior::CanJoinAllSpaces
-                    | NSWindowCollectionBehavior::Stationary
-                    | NSWindowCollectionBehavior::IgnoresCycle
-                    | NSWindowCollectionBehavior::FullScreenAuxiliary;
-                if window.collectionBehavior() != behavior {
-                    window.setCollectionBehavior(behavior);
-                }
-                if pin {
-                    macos::prepare_pin(&window)?;
-                }
-                if editor {
-                    // Keep overlapping editor tools above pins without raising
-                    // either window above the Dock or menu bar or taking focus.
-                    let level = objc2_core_graphics::kCGModalPanelWindowLevel as isize;
-                    if window.level() != level {
-                        window.setLevel(level);
-                    }
-                }
-                if title == snip2pin::SELECTION_WINDOW_TITLE {
-                    let level = (objc2_core_graphics::kCGStatusWindowLevel + 1) as isize;
-                    if window.level() != level {
-                        window.setLevel(level);
-                    }
-                    if let Some(screen) = window.screen()
-                        && window.frame() != screen.frame()
-                    {
-                        // Raising the level does not undo an earlier work-area
-                        // constraint. Restore the entire screen, including the
-                        // menu bar and Dock, without a fullscreen transition.
-                        window.setFrame_display(screen.frame(), false);
-                    }
-                }
-            }
-        }
-    }
+    macos::prepare_floating_windows()?;
     Ok(())
 }
 

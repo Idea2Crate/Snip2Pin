@@ -1,5 +1,6 @@
 //! Shared editor controls. Egui owns text editing, focus and pointer capture.
 use super::pin::{Action as PinAction, MenuInput};
+use super::tooltip::HoverHint;
 use crate::{
     editor::{EditorPlacement, Session, Tool},
     i18n::{self, Message, Text},
@@ -632,5 +633,5 @@ fn icon_button(
     } else {
         format!("{label} · {shortcut}")
     };
-    response.on_hover_text(tooltip)
+    response.hint(tooltip)
 }

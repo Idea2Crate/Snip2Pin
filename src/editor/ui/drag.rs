@@ -23,9 +23,7 @@ pub(super) fn handle(
         egui::Sense::drag(),
     );
     let label = i18n::locale(ui.ctx()).text(Text::MoveToolbar);
-    let response = response
-        .on_hover_cursor(egui::CursorIcon::Grab)
-        .on_hover_text(label);
+    let response = response.on_hover_cursor(egui::CursorIcon::Grab).hint(label);
     for x in [-DOT_GAP / 2.0, DOT_GAP / 2.0] {
         for y in [-DOT_GAP, 0.0, DOT_GAP] {
             ui.painter().circle_filled(
