@@ -1,5 +1,173 @@
 [
   {
+    "name": "accesskit",
+    "version": "0.25.1",
+    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
+    "manifest_sha256": "4622b7e8e02906e376ac9f4eb5d954237d35477ed760476cc0f97188a56da1a5",
+    "statement": "packaging/licenses/accesskit-LICENSE-MIT.txt",
+    "statement_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+  },
+  {
+    "name": "accesskit_atspi_common",
+    "version": "0.21.0",
+    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
+    "manifest_sha256": "4d0e6c1210b9ea02da6336faae56cea21395a6cffc1917405a7a0d4a520c292e",
+    "statement": "packaging/licenses/accesskit-LICENSE-MIT.txt",
+    "statement_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+  },
+  {
+    "name": "accesskit_consumer",
+    "version": "0.39.1",
+    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
+    "manifest_sha256": "732661aae7adf7a550986df2a1c39796b0cc00a9ba47d0912909836c3d2ead27",
+    "statement": "packaging/licenses/accesskit-LICENSE-MIT.txt",
+    "statement_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+  },
+  {
+    "name": "accesskit_macos",
+    "version": "0.27.1",
+    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
+    "manifest_sha256": "6b7055b3a6c35490c7684bc7b1269bd12e776c44be73d1ee4a8f984509838c07",
+    "statement": "packaging/licenses/accesskit-LICENSE-MIT.txt",
+    "statement_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+  },
+  {
+    "name": "accesskit_unix",
+    "version": "0.24.0",
+    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
+    "manifest_sha256": "97d14f224a50ea34c7053f7a188e10786d7edf441f6bd4bd559749731ec90093",
+    "statement": "packaging/licenses/accesskit-LICENSE-MIT.txt",
+    "statement_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+  },
+  {
+    "name": "accesskit_windows",
+    "version": "0.35.1",
+    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
+    "manifest_sha256": "c054f68241f033daf9bd5086d44ce310d672d94a234c23c5ae2566a8796059f4",
+    "statement": "packaging/licenses/accesskit-LICENSE-MIT.txt",
+    "statement_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+  },
+  {
+    "name": "accesskit_winit",
+    "version": "0.34.1",
+    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
+    "manifest_sha256": "6515fd8400fb3b895dc86222bb49258973e0374108a0432eff82eb0f1a0a557f",
+    "statement": "packaging/licenses/accesskit-LICENSE-APACHE.txt",
+    "statement_sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+  },
+  {
+    "name": "clipboard-win",
+    "version": "5.4.3",
+    "commit": "ed27008ae5d1f10cfbb266de039f0fb35fd05a56",
+    "manifest_sha256": "ef88587744dfd8b37d2ec1e7112b70ccb7d3a3504e18264dfb2384b8fce10ce0",
+    "statement": "packaging/licenses/clipboard-win-LICENSE.txt",
+    "statement_sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
+  },
+  {
+    "name": "cookie-factory",
+    "version": "0.3.3",
+    "commit": "d36b805dbd7dd65f2df947235c5bcc573afe2c76",
+    "manifest_sha256": "5ad132113ca741e5b719fd3a0b2dbd0d325fe2dbb56b4a58fffe3545d3890c02",
+    "statement": "packaging/licenses/cookie-factory-LICENSE-MIT.txt",
+    "statement_sha256": "d09216dc1ea5f273997667935a8d6514d80f00b89fb6954ecc3a43e0a6e360de"
+  },
+  {
+    "name": "flatbuffers",
+    "version": "24.12.23",
+    "commit": "a2cd1ea3b6d3fee220106b5fed3f7ce8da9eb757",
+    "manifest_sha256": "4b39383a93d559a43b214384550d4a007a576e67ed8a29fd3452ee25ad54d3a3",
+    "statement": "packaging/licenses/Apache-2.0.txt",
+    "statement_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "name": "gbm-sys",
+    "version": "0.4.0",
+    "commit": "2b4047f8e5ab4d050d4ed88f5ee2515069478fac",
+    "manifest_sha256": "3aa6a3e99f1219c5a6e1dea574a3ffdeb64e13e34e2cc83c80b0d24554c27dbf",
+    "statement": "packaging/licenses/gbm-sys-LICENSE.txt",
+    "statement_sha256": "56ab09c42eb251646c1c00ba32f5db0e51e297cd379eccc5a1cb7808f2de4ce7"
+  },
+  {
+    "name": "gl",
+    "version": "0.14.0",
+    "commit": "ea503e8d5fb6d73c6030e6191ce738cd3bf3433e",
+    "manifest_sha256": "9f2254308643bd7f0c5587ec887fae3d724b06217adba34ece1c831185a1fe64",
+    "statement": "packaging/licenses/Apache-2.0.txt",
+    "statement_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "name": "libwayshot-xcap",
+    "version": "0.3.3",
+    "commit": "4351de93758fa02e3c01b712aabbb8fdb8d7ef19",
+    "manifest_sha256": "b4c9006505ffcc73ffb7a578b73eb7c747bf424a86aeebafccde3a71dbc5035b",
+    "statement": "packaging/licenses/libwayshot-xcap-LICENSE.txt",
+    "statement_sha256": "49fc501991df7eda36e9613409a03d9a596fc6cd7cb00a4c0fffa21af9e9ed0a"
+  },
+  {
+    "name": "objc-sys",
+    "version": "0.3.5",
+    "commit": "4fc083f1c6d6784577e38b0ee8dbd344481e2fd2",
+    "manifest_sha256": "a53c0faf4873ad69640d01b1d64a32b4fa7a75a12b8b7980f6f2de9c1308a865",
+    "statement": "packaging/licenses/objc2-LICENSE.txt",
+    "statement_sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+  },
+  {
+    "name": "profiling",
+    "version": "1.0.18",
+    "commit": "8271551172eb6fa4cba47369aedd93790c623df9",
+    "manifest_sha256": "00c84a390cdb283f2fea80bb6ccbfef8af8cd2005e79309057af1b5030d3e6a5",
+    "statement": "packaging/licenses/profiling-LICENSE-MIT.txt",
+    "statement_sha256": "e64891b51361725890d69bafa508ad013bc92aeef99054caecb6f5ce5f7dfd51"
+  },
+  {
+    "name": "rten-base",
+    "version": "0.27.0",
+    "commit": "bc1b852cb0ef70a6e8616e884c026f3ce3577c4f",
+    "manifest_sha256": "e118508965c2bc2129cbfa3a9c3d8ec6173d2500facb0759c5b96973b9774900",
+    "statement": "packaging/licenses/rten-LICENSE-MIT.txt",
+    "statement_sha256": "5096967f408fab8da02f4b6dfac6b00ccc19ca17c635f9009ee74594ac275e18"
+  },
+  {
+    "name": "rten-model-file",
+    "version": "0.27.0",
+    "commit": "bc1b852cb0ef70a6e8616e884c026f3ce3577c4f",
+    "manifest_sha256": "03ecd22d830a4b0593344903fa141e7f5150827433a39de064c49fc97840cad9",
+    "statement": "packaging/licenses/rten-LICENSE-MIT.txt",
+    "statement_sha256": "5096967f408fab8da02f4b6dfac6b00ccc19ca17c635f9009ee74594ac275e18"
+  },
+  {
+    "name": "rten-onnx",
+    "version": "0.27.0",
+    "commit": "bc1b852cb0ef70a6e8616e884c026f3ce3577c4f",
+    "manifest_sha256": "8f74d291b3a881fb9c45275e74e4ff321ceac47829bf83a439127ff211f74120",
+    "statement": "packaging/licenses/rten-LICENSE-MIT.txt",
+    "statement_sha256": "5096967f408fab8da02f4b6dfac6b00ccc19ca17c635f9009ee74594ac275e18"
+  },
+  {
+    "name": "rusto-core",
+    "version": "0.4.1",
+    "commit": "f1c901d6748c5fb90d2afb06ae78328db89ac0fb",
+    "manifest_sha256": "ccf7703ddc7b55d78cbe15a133e525055d66d3515ee8fdd6474993dcf2326f5b",
+    "statement": "packaging/licenses/rusto-LICENSE.txt",
+    "statement_sha256": "4e2c6a2ba5557c3864f29ff7bb68be0904e34b17c469f715968ad4ae7723e942"
+  },
+  {
+    "name": "rusto-nn",
+    "version": "0.4.1",
+    "commit": "f1c901d6748c5fb90d2afb06ae78328db89ac0fb",
+    "manifest_sha256": "05237e7555ff35c24eb7ddd9eb2ffd7cf9fa979bf04715476047cc44810351a0",
+    "statement": "packaging/licenses/rusto-LICENSE.txt",
+    "statement_sha256": "4e2c6a2ba5557c3864f29ff7bb68be0904e34b17c469f715968ad4ae7723e942"
+  },
+  {
+    "name": "nanoserde-derive",
+    "version": "0.2.1",
+    "commit": "85623c43b0876c23797c6046c8dea18dafa4e7ae",
+    "manifest_sha256": "1b5728c46cef666ab4844d02f91f07274494cb7aa443f55cb39cd275d7d9320b",
+    "statement": "packaging/licenses/nanoserde-LICENSE-MIT.txt",
+    "statement_sha256": "7ba57659687d080189c3f520bc032919d62f45270cbb84977560fa7ab6b24eee"
+  },
+  {
     "name": "block2",
     "version": "0.5.1",
     "commit": "4fc083f1c6d6784577e38b0ee8dbd344481e2fd2",
@@ -272,6 +440,14 @@
     "version": "0.3.2",
     "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
     "manifest_sha256": "7af27150fadd5ac0b3e86ec173b4e3e2b0dd42d614de963a0c9f0bf55cc7b4d9",
+    "statement": "packaging/licenses/objc2-LICENSE.md",
+    "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+  },
+  {
+    "name": "objc2-vision",
+    "version": "0.3.2",
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "manifest_sha256": "22558b56cd3cafb7e6cf7268a111bbe39369d46e06e55ef81825f5aca4c3bb9f",
     "statement": "packaging/licenses/objc2-LICENSE.md",
     "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
   }

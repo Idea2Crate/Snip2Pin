@@ -7,8 +7,9 @@ use eframe::egui::{self, Color32, Pos2, Rect};
 pub const UNLOCK_DURATION: Duration = Duration::from_secs(1);
 
 pub fn unlock_text(ctx: &egui::Context) -> String {
+    let os = ctx.os();
     crate::i18n::Text::UnlockHint
-        .with(crate::settings::Binding::unlock_all().label())
+        .with(crate::settings::Binding::unlock_all(os).label(os))
         .render(crate::i18n::locale(ctx))
 }
 

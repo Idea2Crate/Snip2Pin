@@ -10,7 +10,7 @@ OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Programs\Snip2Pin"
 InstallDirRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Snip2Pin" "InstallLocation"
 SetCompressor /SOLID lzma
-VIProductVersion "${VERSION}.0"
+VIProductVersion "${VERSION_CORE}.0"
 VIAddVersionKey /LANG=1033 "ProductName" "Snip2Pin"
 VIAddVersionKey /LANG=1033 "FileDescription" "Snip2Pin Setup"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
@@ -31,25 +31,30 @@ UninstPage instfiles
 
 ; Append mode requests write access without truncating or changing any bytes.
 ; Check existing payloads before replacing any file or publishing new metadata.
-!macro CheckWritable FILE
-    IfFileExists "$INSTDIR\${FILE}" 0 writable_${FILE}
+!macro CheckWritable FILE TAG
+    IfFileExists "$INSTDIR\${FILE}" 0 writable_${TAG}
     ClearErrors
     FileOpen $0 "$INSTDIR\${FILE}" a
     IfErrors install_failed
     FileClose $0
-    writable_${FILE}:
+    writable_${TAG}:
 !macroend
 
 Section "Snip2Pin"
     SectionIn RO
     SetShellVarContext current
     SetRegView 64
-    !insertmacro CheckWritable "snip2pin.exe"
-    !insertmacro CheckWritable "LICENSE"
-    !insertmacro CheckWritable "README.txt"
-    !insertmacro CheckWritable "THIRD_PARTY_NOTICES.txt"
-    !insertmacro CheckWritable "Uninstall.exe"
+    !insertmacro CheckWritable "snip2pin.exe" app
+    !insertmacro CheckWritable "LICENSE" license
+    !insertmacro CheckWritable "README.txt" readme
+    !insertmacro CheckWritable "THIRD_PARTY_NOTICES.txt" notices
+    !insertmacro CheckWritable "Uninstall.exe" uninstaller
+    !insertmacro CheckWritable "ocr\detection.bin" detection
+    !insertmacro CheckWritable "ocr\recognition.bin" recognition
+    !insertmacro CheckWritable "ocr\dictionary.txt" dictionary
     ClearErrors
+    SetOutPath "$INSTDIR\ocr"
+    IfErrors install_failed
     SetOutPath "$INSTDIR"
     IfErrors install_failed
     ; Never ignore a failed overwrite or publish metadata for a failed extraction.
@@ -61,6 +66,16 @@ Section "Snip2Pin"
     File "${PAYLOAD}\README.txt"
     IfErrors install_failed
     File "${PAYLOAD}\THIRD_PARTY_NOTICES.txt"
+    IfErrors install_failed
+    SetOutPath "$INSTDIR\ocr"
+    IfErrors install_failed
+    File "${PAYLOAD}\ocr\detection.bin"
+    IfErrors install_failed
+    File "${PAYLOAD}\ocr\recognition.bin"
+    IfErrors install_failed
+    File "${PAYLOAD}\ocr\dictionary.txt"
+    IfErrors install_failed
+    SetOutPath "$INSTDIR"
     IfErrors install_failed
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     IfErrors install_failed
@@ -111,6 +126,10 @@ Section "Uninstall"
     Delete "$INSTDIR\LICENSE"
     Delete "$INSTDIR\README.txt"
     Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
+    Delete "$INSTDIR\ocr\detection.bin"
+    Delete "$INSTDIR\ocr\recognition.bin"
+    Delete "$INSTDIR\ocr\dictionary.txt"
+    RMDir "$INSTDIR\ocr"
     Delete "$INSTDIR\Uninstall.exe"
     Delete "$SMPROGRAMS\Snip2Pin\Snip2Pin.lnk"
     Delete "$DESKTOP\Snip2Pin.lnk"

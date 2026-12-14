@@ -2,6 +2,8 @@
 use egui::Color32;
 
 pub struct LauncherStyle {
+    pub pin_action_size: f32,
+    pub pin_action_gap: f32,
     pub window: [f32; 2],
     pub margin: i8,
     pub compact_margin: i8,
@@ -28,6 +30,8 @@ pub struct LauncherStyle {
 }
 
 pub const LAUNCHER: LauncherStyle = LauncherStyle {
+    pin_action_size: 26.0,
+    pin_action_gap: 4.0,
     window: [390.0, 640.0],
     margin: 24,
     compact_margin: 12,
@@ -78,17 +82,19 @@ pub const OVERLAY: OverlayStyle = OverlayStyle {
 };
 
 pub struct PinStyle {
-    pub button_fill: Color32,
+    pub resize_inset: f32,
+    pub menu_row_height: f32,
+    pub menu_gap: f32,
     pub highlight: Color32,
     pub highlight_stroke_pixels: f32,
-    pub focused_resize_inset: f32,
     pub menu_width: f32,
 }
 
 pub const PIN: PinStyle = PinStyle {
-    button_fill: Color32::from_black_alpha(160),
+    resize_inset: 4.0,
+    menu_row_height: 26.0,
+    menu_gap: 4.0,
     highlight: Color32::from_rgb(56, 132, 255),
     highlight_stroke_pixels: 1.0,
-    focused_resize_inset: 24.0,
     menu_width: 200.0,
 };

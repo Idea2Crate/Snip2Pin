@@ -18,18 +18,23 @@ libraries. Wayland behavior depends on the compositor; X11/XWayland is preferred
 中文界面需系统中文字体，例如 Noto CJK 或文泉驿微米黑。
 Chinese UI needs a system CJK font, such as Noto CJK or WenQuanYi Micro Hei.
 
-点击截图按钮或按快捷键，拖动框选，松手后置顶并复制。拖动贴图移动，拖动边缘
-缩放，遵循系统惯例；点击 × 或按 Esc 关闭。悬停显示复制、锁定和关闭按钮，窄图通过右键操作。
-主页缩略图可定位贴图；锁定后不能移动、缩放或关闭，有锁定贴图时退出需要确认。
-Capture with the button or shortcut, drag to select, and release to pin and copy.
-Drag pins to move and edges to resize following system conventions, and
-click × or press Esc to close. Hover for Copy, Lock and Close; use the right-click menu
-for controls hidden on narrow images. Select a thumbnail in Home to locate its
-pin. Locked pins cannot move, resize or close; quitting asks for confirmation.
+点击「截图并置顶」或按快捷键，拖动框选，松手后置顶并复制。macOS 首次截图时，
+按提示打开授权设置并允许屏幕录制。拖动贴图移动，拖动边缘缩放。右键菜单提供
+复制、编辑、锁定和关闭；也可聚焦贴图后按 Esc 关闭。点击主页缩略图定位贴图，
+点击列表中的 × 关闭。锁定后须先解锁才能移动、缩放或关闭。
 
-Default shortcut: macOS Command+Shift+2; Windows/Linux X11 Ctrl+Shift+2.
-Settings: shortcut, theme, icons and opt-in login startup (off by default).
+Click Capture & pin or use the shortcut, drag to select, and release to pin and
+copy. On your first macOS capture, follow the permission prompt to allow screen
+recording. Drag a pin to move it or drag its edges to resize it. Right-click to
+copy, edit, lock or close a pin. Press Esc with a pin focused to close it.
+Select a thumbnail in Home to locate its pin, or click × in the list to close
+it. Unlock a locked pin before moving, resizing or closing it.
+
+默认截图快捷键：macOS Command+Shift+2，Windows/Linux X11 Ctrl+Shift+2。
+可在主页修改快捷键、语言、主题和图标。开机自启默认关闭。
+Default capture shortcut: macOS Command+Shift+2; Windows/Linux X11 Ctrl+Shift+2.
+Settings: shortcut, language, theme, icon and login startup (off by default).
 
 源码与完整说明 / Source and documentation:
-https://github.com/Idea2Crate/Snip2Pin
+{{GUIDE_URL}}
 License: MIT. See LICENSE and THIRD_PARTY_NOTICES.txt in this package.

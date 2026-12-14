@@ -1,5 +1,6 @@
 # Cross-platform policy fixture: signatures are mocked; no PE is executed.
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/payload.ps1"
 function Start-Process { throw 'Pure verification must never execute a package' }
 $signatureReads = [System.Collections.Generic.List[string]]::new()
 function Get-AuthenticodeSignature {
@@ -15,7 +16,10 @@ $env:GITHUB_ACTIONS = 'false'
 try {
     $payload = Join-Path $temporary 'payload'
     New-Item -ItemType Directory -Path $payload | Out-Null
-    Set-Content -LiteralPath (Join-Path $payload 'snip2pin.exe') -Value 'inert payload'
+    New-Item -ItemType Directory -Path (Join-Path $payload 'ocr') | Out-Null
+    foreach ($name in $payloadFiles) {
+        Set-Content -LiteralPath (Join-Path $payload $name) -Value "fixture $name"
+    }
     $installer = Join-Path $temporary 'inert-Setup.exe'
     Set-Content -LiteralPath $installer -Value 'inert setup'
     $archive = Join-Path $temporary 'fixture.zip'

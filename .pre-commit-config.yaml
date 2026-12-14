@@ -27,7 +27,7 @@ repos:
         always_run: true
       - id: cargo-deny
         name: Dependency advisories, licenses and sources
-        entry: cargo deny --locked check
+        entry: cargo deny --workspace --locked check
         language: system
         pass_filenames: false
         always_run: true

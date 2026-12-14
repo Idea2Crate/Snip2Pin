@@ -79,6 +79,8 @@ outside our scope. Reuse compatible open-source components with attribution.
 - Ordinary changes and merges do not authorize a release, version bump, tag,
   crate publication, distribution upload or paid service. Perform those only
   when explicitly requested. Keep publication credentials out of PR workflows.
+- Follow [Semantic Versioning 2.0.0](https://semver.org/) for releases. Mark
+  prereleases explicitly and preserve published versions and assets.
 - Verify external actions are within the user's authorization. Stop for missing
   authorization or a material conflict, while continuing independent work.
 

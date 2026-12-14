@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import {assertClipboardIsolated, demoUrl, drag, inspect, launchBrowser, openDesktopApp, openVirtualDesktopPage, resetDemo, settle, waitForCapture, waitForKey, waitForPin} from './helpers.mjs';
+
+const bundle = process.env.SNIP2PIN_BUNDLE;
+assert.ok(bundle, 'Set SNIP2PIN_BUNDLE to an installable Snip2Pin package');
+const browser = await launchBrowser();
+const notesId = 'org.idea2crate.notes';
+const snipId = 'io.github.snip2pin.snip2pin';
+try {
+  const page = await browser.newPage({viewport: {width: 1440, height: 900}, locale: 'en-US', colorScheme: 'light'});
+  page.setDefaultTimeout(15000);
+  await openVirtualDesktopPage(page, demoUrl());
+  const dockSnip = page.locator(`#dock button[data-app-id="${snipId}"]`);
+
+  const notes = await openDesktopApp(page, notesId);
+  const [note] = (await inspect(notes.frame)).windows;
+  assert.ok(note);
+  const canvas = await notes.frame.surface().boundingBox();
+  const [left, top] = note.bounds;
+  const start = [canvas.x + left + 80, canvas.y + top + 11];
+  await drag(page, start, [start[0] - 335, start[1]]);
+  await settle(notes.frame);
+  const moved = (await inspect(notes.frame)).windows.find(window => window.id === note.id);
+  assert.ok(moved.bounds[0] < left - 100, 'Notes moves independently on the desktop');
+
+  await page.locator('#package').setInputFiles(bundle);
+  await page.locator('#install-confirm').click();
+  const snip = await openDesktopApp(page, snipId);
+  const [main] = (await inspect(snip.frame)).windows;
+  assert.notEqual(await notes.frame.address(), await snip.frame.address());
+  assert.equal(await page.locator('iframe').count(), 0);
+  const dockIcon = dockSnip.locator('img[src^="data:"]');
+  await dockIcon.waitFor();
+  const runtimeIcon = await dockIcon.getAttribute('src');
+  await (await waitForKey(snip.frame, 'Icon')).click();
+  await (await waitForKey(snip.frame, 'LineIcon')).click();
+  await (await waitForKey(snip.frame, 'Icon')).click();
+  await (await waitForKey(snip.frame, 'MetalIcon')).click();
+  await page.waitForFunction(([id, previous]) => {
+    const icon = document.querySelector(`#dock button[data-app-id="${id}"] img`)?.src;
+    return icon?.startsWith('data:') && icon !== previous;
+  }, [snipId, runtimeIcon]);
+  assert.equal(await page.locator(`#icons button[data-app-id="${snipId}"]`)
+    .locator('img').getAttribute('src'), await dockIcon.getAttribute('src'));
+  await (await waitForKey(snip.frame, 'Capture')).click();
+  await page.locator(`#capture-permission[data-app-id="${snipId}"] button[value="allow"]`).click();
+  await waitForCapture(snip);
+  const [noteLeft, noteTop, noteRight, noteBottom] = moved.bounds;
+  await page.mouse.click(canvas.x + (noteLeft + noteRight) / 2, canvas.y + (noteTop + noteBottom) / 2);
+  await waitForPin(snip.frame, 1);
+  const captured = await inspect(snip.frame);
+  const [width, height] = captured.clipboard_image_size;
+  const noteSize = [Math.round(noteRight) - Math.round(noteLeft), Math.round(noteBottom) - Math.round(noteTop)];
+  assert.deepEqual([width, height], noteSize, 'The capture uses the Notes window bounds.');
+  assert.ok(captured.windows.some(window => window.id === main.id));
+  const pin = captured.windows.find(window => window.id !== main.id);
+  const activeName = page.locator('#active-name');
+  const windowMenu = page.locator('#active-menu');
+  await activeName.click();
+  await windowMenu.locator(`button[data-window-id="${pin.id}"]`).click();
+  await snip.frame.waitForSnapshot((state, id) => state.focused_window === id, pin.id);
+  await activeName.click();
+  await windowMenu.locator(`button[data-window-id="${main.id}"]`).click();
+  await snip.frame.waitForSnapshot((state, id) => state.focused_window !== id, pin.id);
+  const [x0, y0, x1, y1] = pin.bounds;
+  await page.mouse.click(canvas.x + (x0 + x1) / 2, canvas.y + (y0 + y1) / 2, {button: 'right'});
+  await (await waitForKey(snip.frame, 'MoreActions')).click();
+  await (await waitForKey(snip.frame, 'pin-copy-text')).click();
+  assert.ok((await inspect(snip.frame)).clipboard_has_text);
+  await (await waitForKey(snip.frame, 'ChangeShortcut')).click();
+  await waitForKey(snip.frame, 'RecordShortcut');
+  const {bounds: [, mainTop, mainRight]} = (await inspect(snip.frame)).windows.find(window => window.id === main.id);
+  await page.mouse.click(canvas.x + mainRight - 13, canvas.y + mainTop + 13);
+  await snip.frame.waitForSnapshot((state, id) => !state.windows.some(window => window.id === id), main.id);
+  assert.deepEqual((await inspect(snip.frame)).windows.find(window => window.id === pin.id), pin);
+  await dockSnip.click();
+  await waitForKey(snip.frame, 'Capture');
+
+  await resetDemo(snip);
+  const reset = await inspect(snip.frame);
+  assert.ok(reset.windows.every(window => window.id !== pin.id));
+  assert.equal(reset.clipboard_image_size, null);
+  assert.equal(reset.clipboard_has_text, true, 'Resetting the app preserves the desktop clipboard.');
+
+  const desktop = await page.locator('#desktop').boundingBox();
+  const corner = [desktop.x + 24, desktop.y + desktop.height - 120];
+  const clip = {x: corner[0] + 16, y: corner[1] + 16, width: 48, height: 24};
+  const visible = await page.screenshot({clip});
+  await (await waitForKey(snip.frame, 'Capture')).click();
+  await waitForCapture(snip);
+  await drag(page, corner, [corner[0] + 100, corner[1] + 72]);
+  await waitForPin(snip.frame, 1);
+  await settle(snip.frame);
+  assert.deepEqual((await inspect(snip.frame)).clipboard_image_size, [100, 72]);
+  assert.ok((await page.screenshot({clip})).equals(visible), 'The captured wallpaper matches the visible desktop.');
+  await assertClipboardIsolated(snip.frame);
+  await activeName.click();
+  await windowMenu.locator('#close-app').click();
+  await snip.frame.surface().waitFor({state: 'detached'});
+  await dockSnip.locator('img[src^="blob:"]').waitFor();
+  console.log('PASS: Snip2Pin updates its icon, captures Notes and the desktop wallpaper, and restores its package icon on close.');
+} finally {
+  await browser.close();
+}

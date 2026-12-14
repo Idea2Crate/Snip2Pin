@@ -1,26 +1,17 @@
-use crate::package::{self, Distribution, Manifest, TARGETS};
+use crate::package::{self, Distribution, Format, Manifest, TARGETS};
 use crate::{Result, execute, manifest, output, revision};
+use semver::Version;
 use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
 
-const REPOSITORY: &str = "Idea2Crate/Snip2Pin";
+pub(crate) const REPOSITORY: &str = "Idea2Crate/Snip2Pin";
 const CI_RUNS_PER_PAGE: usize = 100;
 
 const UNVERIFIED_NOTICE: &str = "## 未验证发布者 / Unverified publisher\n\n这些安装包没有受系统信任的发布者签名；macOS 包仅有 ad-hoc 完整性签名，未经 Apple 公证，Windows 包未签名。首次打开可能需要用户通过系统提供的选项手动允许；系统或组织策略可能禁止运行。macOS 更新可能需要重新授予截屏权限。\n\nThese packages have no trusted publisher signature. macOS bundles use an ad-hoc integrity seal and are not notarized by Apple; Windows executables are unsigned. Opening may require explicit approval using OS-provided controls and may be blocked by device policy. macOS updates may require screen capture permission again.";
 
 pub fn validate_inputs(version: &str, revision: &str) -> Result {
-    let parts: Vec<_> = version.split('.').collect();
-    if parts.len() != 3
-        || parts.iter().any(|p| {
-            p.is_empty()
-                || p.len() > 4
-                || !p.bytes().all(|b| b.is_ascii_digit())
-                || (p.len() > 1 && p.starts_with('0'))
-        })
-    {
-        return Err("version must be stable MAJOR.MINOR.PATCH, without v".into());
-    }
+    release_version(version)?;
     if revision.len() != 40
         || !revision
             .bytes()
@@ -29,6 +20,18 @@ pub fn validate_inputs(version: &str, revision: &str) -> Result {
         return Err("revision must be a full lowercase commit SHA".into());
     }
     Ok(())
+}
+
+fn release_version(version: &str) -> Result<Version> {
+    let version = Version::parse(version)?;
+    if !version.build.is_empty()
+        || [version.major, version.minor, version.patch]
+            .into_iter()
+            .any(|part| part > 9999)
+    {
+        return Err("release versions require components up to 9999 and no build metadata".into());
+    }
+    Ok(version)
 }
 
 fn api(path: &str) -> Result<Value> {
@@ -112,35 +115,63 @@ fn valid_main_ci(run: &Value, revision: &str) -> bool {
         && run["conclusion"] == "success"
 }
 
-pub fn validate_set(
-    data: &[Manifest],
+pub fn verify_release(
+    directory: &Path,
     version: &str,
     revision: &str,
     distribution: Distribution,
-) -> Result {
-    for manifest in data {
-        manifest.validate()?;
-    }
+) -> Result<Vec<Manifest>> {
+    validate_inputs(version, revision)?;
+    let data = package::verify(directory)?;
+    // Package verification reads at most one manifest for each known target.
     if data.len() != TARGETS.len() {
         return Err("all four native packages are required".into());
     }
-    for target in TARGETS {
-        if data
-            .iter()
-            .filter(|d| {
-                d.target == target
-                    && d.version == version
-                    && d.revision == revision
-                    && d.final_package
-                    && d.distribution == Some(distribution)
-            })
-            .count()
-            != 1
-        {
-            return Err("incomplete, unsigned, duplicate, or mixed-source packages".into());
+    if data.iter().any(|manifest| {
+        manifest.version != version
+            || manifest.revision != revision
+            || !manifest.final_package
+            || manifest.distribution != Some(distribution)
+    }) {
+        return Err(
+            "release packages must match the requested version, source and distribution".into(),
+        );
+    }
+    Ok(data)
+}
+
+fn release_downloads(data: &[Manifest], tag: &str) -> Result<String> {
+    let repository = format!("https://github.com/{REPOSITORY}");
+    let mut table = String::from(
+        "## 下载 / Downloads\n\n| 系统 / System | 安装包 / Package |\n| --- | --- |\n",
+    );
+    for manifest in data {
+        let system = match manifest.target.as_str() {
+            "aarch64-apple-darwin" => "macOS · Apple 芯片 / Apple silicon",
+            "x86_64-apple-darwin" => "macOS · Intel",
+            "x86_64-pc-windows-msvc" => "Windows · x64",
+            "x86_64-unknown-linux-gnu" => "Linux · x64",
+            _ => return Err("unsupported download target".into()),
+        };
+        for &format in package::formats(&manifest.target, true) {
+            let artifact = manifest.artifact(format)?;
+            let label = match format {
+                Format::Dmg => "DMG",
+                Format::Nsis => "Setup.exe",
+                Format::Zip => "便携 ZIP / Portable ZIP",
+                Format::TarGz => "tar.gz",
+                Format::Deb => ".deb",
+            };
+            table.push_str(&format!(
+                "| {system} | [{label}]({repository}/releases/download/{tag}/{}) |\n",
+                artifact.file,
+            ));
         }
     }
-    Ok(())
+    table.push_str(&format!(
+        "\n[此版本使用指南 / Guide for this version]({repository}/blob/{tag}/README.md)"
+    ));
+    Ok(table)
 }
 
 pub fn stage(
@@ -150,23 +181,12 @@ pub fn stage(
     notes: &Path,
     distribution: Distribution,
 ) -> Result {
+    let data = verify_release(directory, version, revision, distribution)?;
     preflight(version, revision)?;
-    let data = package::verify(directory)?;
-    validate_set(&data, version, revision, distribution)?;
-    if !notes.is_file() || std::fs::read_to_string(notes)?.trim().is_empty() {
+    let notes = std::fs::read_to_string(notes)?;
+    if notes.trim().is_empty() {
         return Err("release notes are required".into());
     }
-    let generated_notes = Path::new(".build/release-notes.md");
-    let notes_path = if distribution == Distribution::Unverified {
-        std::fs::create_dir_all(".build")?;
-        std::fs::write(
-            generated_notes,
-            format!("{UNVERIFIED_NOTICE}\n\n{}", std::fs::read_to_string(notes)?),
-        )?;
-        generated_notes
-    } else {
-        notes
-    };
     let tag = format!("v{version}");
     // Refuse replacement, including an existing unpublished draft/tag.
     if !output(Command::new("git").args([
@@ -188,11 +208,23 @@ pub fn stage(
     {
         return Err("release/draft already exists".into());
     }
+    let mut body = String::new();
+    if distribution == Distribution::Unverified {
+        body.push_str(UNVERIFIED_NOTICE);
+        body.push_str("\n\n");
+    }
+    body.push_str(&release_downloads(&data, &tag)?);
+    body.push_str("\n\n");
+    body.push_str(&notes);
+    let mut notes_file = tempfile::NamedTempFile::new()?;
+    std::io::Write::write_all(&mut notes_file, body.as_bytes())?;
     let mut command = Command::new("gh");
+    command.args(["release", "create"]);
+    if !release_version(version)?.pre.is_empty() {
+        command.arg("--prerelease");
+    }
     command
         .args([
-            "release",
-            "create",
             &tag,
             "--repo",
             REPOSITORY,
@@ -203,12 +235,9 @@ pub fn stage(
             &format!("Snip2Pin {version}"),
             "--notes-file",
         ])
-        .arg(notes_path);
-    for data in data {
-        for artifact in &data.artifacts {
-            command.arg(directory.join(&artifact.file));
-        }
-        command.arg(directory.join(format!("{}.json", data.target)));
+        .arg(notes_file.path());
+    for (file, _) in release_attachments(&data) {
+        command.arg(directory.join(file));
     }
     execute(&mut command)
 }
@@ -228,38 +257,24 @@ pub fn publish(
     {
         return Err("publication is restricted to the manually approved GitHub workflow".into());
     }
+    let data = verify_release(directory, version, revision, distribution)?;
     preflight(version, revision)?;
     check_run(run_id)?;
-    let data = package::verify(directory)?;
-    validate_set(&data, version, revision, distribution)?;
     let tag = format!("v{version}");
     let candidates = Path::new(".build/candidate-provenance").join(run_id);
     if candidates.exists() {
         std::fs::remove_dir_all(&candidates)?;
     }
-    execute(
-        Command::new("gh")
-            .args([
-                "run",
-                "download",
-                run_id,
-                "--repo",
-                REPOSITORY,
-                "--pattern",
-                "candidate-*",
-                "--dir",
-            ])
-            .arg(&candidates),
-    )?;
+    download_candidates(run_id, &candidates)?;
     for final_data in &data {
-        let original =
-            package::verify(&candidates.join(format!("candidate-{}", final_data.target)))?;
-        if original.len() != 1
-            || original[0].final_package
-            || original[0].revision != revision
-            || original[0].version != version
-            || final_data.candidate_sha256.as_deref()
-                != original[0].artifacts.first().map(|a| a.sha256.as_str())
+        let candidate = verify_candidate_for(
+            &candidates.join(format!("candidate-{}", final_data.target)),
+            &final_data.target,
+            version,
+            revision,
+        )?;
+        if final_data.candidate_sha256.as_deref()
+            != Some(candidate.unsigned_archive()?.sha256.as_str())
         {
             return Err("final package is not linked to this candidate run".into());
         }
@@ -285,46 +300,84 @@ pub fn publish(
         "--repo",
         REPOSITORY,
         "--json",
-        "isDraft,targetCommitish,body,assets",
+        "databaseId,tagName,isDraft,isPrerelease,targetCommitish,body,assets",
     ]))?)?;
-    if draft["isDraft"] != true || draft["targetCommitish"] != revision {
-        return Err("draft target/draft state mismatch".into());
-    }
-    if distribution == Distribution::Unverified
-        && !draft["body"]
-            .as_str()
-            .is_some_and(|body| body.contains(UNVERIFIED_NOTICE))
+    let prerelease = !release_version(version)?.pre.is_empty();
+    if draft["isDraft"] != true
+        || draft["isPrerelease"] != prerelease
+        || draft["tagName"] != tag
+        || draft["targetCommitish"] != revision
     {
+        return Err("draft tag, source or publication state mismatch".into());
+    }
+    let notes = draft["body"]
+        .as_str()
+        .ok_or("missing draft release notes")?;
+    if distribution == Distribution::Unverified && !notes.contains(UNVERIFIED_NOTICE) {
         return Err("unverified release must retain its bilingual trust/permission notice".into());
     }
-    let assets = draft["assets"].as_array().ok_or("draft assets")?;
-    let expected_assets = data.iter().map(|d| d.artifacts.len() + 1).sum::<usize>();
-    if assets.len() != expected_assets {
-        return Err("unexpected draft assets".into());
+    if !notes.contains(&release_downloads(&data, &tag)?) {
+        return Err("draft download links differ from the verified packages".into());
     }
-    for data in data {
-        for file in data
+    verify_draft_assets(&draft, &data, directory)?;
+    let id = draft["databaseId"]
+        .as_u64()
+        .filter(|id| *id > 0)
+        .ok_or("missing draft release ID")?;
+    execute(Command::new("gh").args([
+        "api",
+        "--silent",
+        "--method",
+        "PATCH",
+        &format!("repos/{REPOSITORY}/releases/{id}"),
+        "-F",
+        "draft=false",
+        "-f",
+        if prerelease {
+            "make_latest=false"
+        } else {
+            "make_latest=true"
+        },
+    ]))
+}
+
+/// Package digests are already verified. A manifest's digest comes from its file.
+fn release_attachments(data: &[Manifest]) -> impl Iterator<Item = (String, Option<&str>)> {
+    data.iter().flat_map(|manifest| {
+        let packages = manifest
             .artifacts
             .iter()
-            .map(|a| a.file.clone())
-            .chain(std::iter::once(format!("{}.json", data.target)))
+            .map(|artifact| (artifact.file.clone(), Some(artifact.sha256.as_str())));
+        packages.chain(std::iter::once((
+            package::manifest_filename(&manifest.target),
+            None,
+        )))
+    })
+}
+
+fn verify_draft_assets(draft: &Value, data: &[Manifest], directory: &Path) -> Result {
+    let assets = draft["assets"].as_array().ok_or("draft assets")?;
+    let attachments = release_attachments(data).collect::<Vec<_>>();
+    if assets.len() != attachments.len() {
+        return Err("unexpected draft assets".into());
+    }
+    for (file, package_sha256) in attachments {
+        let sha256 = match package_sha256 {
+            Some(sha256) => sha256.to_owned(),
+            None => package::digest(&directory.join(&file))?,
+        };
+        let mut matching = assets.iter().filter(|asset| asset["name"] == file.as_str());
+        let asset = matching
+            .next()
+            .ok_or_else(|| format!("draft asset missing: {file}"))?;
+        if matching.next().is_some()
+            || asset["state"] != "uploaded"
+            || asset["digest"] != format!("sha256:{sha256}")
         {
-            if assets.iter().filter(|a| a["name"] == file).count() != 1 {
-                return Err("draft asset set mismatch".into());
-            }
+            return Err(format!("draft asset differs from the verified file: {file}").into());
         }
     }
-    // The workflow first checks signatures on native OSes, then re-downloads
-    // the draft and compares it with the frozen validated artifact before this call.
-    execute(Command::new("gh").args([
-        "release",
-        "edit",
-        &tag,
-        "--repo",
-        REPOSITORY,
-        "--draft=false",
-        "--latest",
-    ]))
+    Ok(())
 }
 
 fn check_run(run_id: &str) -> Result {
@@ -422,26 +475,21 @@ fn fs_download_check(tag: &str, file: &str, checksum: &str) -> Result {
 }
 
 pub fn verify_candidate(directory: &Path, target: &str) -> Result<Manifest> {
-    let data = package::verify(directory)?;
-    validate_unsigned(&data, target, &crate::version()?, &crate::revision()?)?;
-    data.into_iter()
-        .next()
-        .ok_or_else(|| "missing candidate".into())
+    verify_candidate_for(directory, target, &crate::version()?, &crate::revision()?)
 }
 
-fn validate_unsigned(data: &[Manifest], target: &str, version: &str, revision: &str) -> Result {
-    if !TARGETS.contains(&target)
-        || data.len() != 1
-        || data[0].target != target
-        || data[0].final_package
-        || data[0].distribution.is_some()
-        || data[0].version != version
-        || data[0].revision != revision
-        || data[0].candidate_sha256.is_some()
+fn verify_candidate_for(
+    directory: &Path,
+    target: &str,
+    version: &str,
+    revision: &str,
+) -> Result<Manifest> {
+    let candidate = package::verify_unsigned_candidate(directory)?;
+    if candidate.target != target || candidate.version != version || candidate.revision != revision
     {
-        return Err("candidate target/source/version or unsigned state mismatch".into());
+        return Err("candidate target/source/version mismatch".into());
     }
-    Ok(())
+    Ok(candidate)
 }
 
 pub fn check_candidates(version: &str, revision: &str, run_id: &str) -> Result {
@@ -451,6 +499,19 @@ pub fn check_candidates(version: &str, revision: &str, run_id: &str) -> Result {
     if directory.exists() {
         return Err("candidate validation directory already exists".into());
     }
+    download_candidates(run_id, directory)?;
+    for target in TARGETS {
+        verify_candidate_for(
+            &directory.join(format!("candidate-{target}")),
+            target,
+            version,
+            revision,
+        )?;
+    }
+    Ok(())
+}
+
+fn download_candidates(run_id: &str, directory: &Path) -> Result {
     execute(
         Command::new("gh")
             .args([
@@ -464,12 +525,7 @@ pub fn check_candidates(version: &str, revision: &str, run_id: &str) -> Result {
                 "--dir",
             ])
             .arg(directory),
-    )?;
-    for target in TARGETS {
-        let data = package::verify(&directory.join(format!("candidate-{target}")))?;
-        validate_unsigned(&data, target, version, revision)?;
-    }
-    Ok(())
+    )
 }
 
 fn validate_candidate_run(run: &Value) -> Result {
@@ -635,19 +691,57 @@ mod tests {
         assert!(validate_public_asset(&duplicate, "v0.2.0", "linux.tar.gz", url).is_err());
     }
 
-    fn final_artifacts(target: &str, distribution: Distribution) -> Vec<package::Artifact> {
-        package::formats(target, true)
-            .iter()
-            .map(|format| package::Artifact {
-                format: *format,
-                file: package::artifact_filename("0.2.0", target, Some(distribution), *format),
-                sha256: "b".repeat(64),
-            })
-            .collect()
+    fn final_manifest(target: &str, revision: &str, distribution: Distribution) -> Manifest {
+        Manifest {
+            schema: 3,
+            version: "0.2.0".into(),
+            revision: revision.into(),
+            target: target.into(),
+            final_package: true,
+            distribution: Some(distribution),
+            artifacts: package::formats(target, true)
+                .iter()
+                .map(|&format| package::Artifact {
+                    format,
+                    file: package::artifact_filename("0.2.0", target, Some(distribution), format),
+                    sha256: "b".repeat(64),
+                })
+                .collect(),
+            candidate_sha256: Some("c".repeat(64)),
+        }
+    }
+
+    fn write_final_fixture(directory: &Path, mut manifest: Manifest) -> Manifest {
+        for artifact in &mut manifest.artifacts {
+            let path = directory.join(&artifact.file);
+            std::fs::write(&path, &artifact.file).expect("frozen package");
+            artifact.sha256 = package::digest(&path).expect("package checksum");
+        }
+        std::fs::write(
+            directory.join(format!("{}.json", manifest.target)),
+            serde_json::to_vec(&manifest).expect("encode manifest"),
+        )
+        .expect("frozen manifest");
+        manifest
     }
 
     #[test]
-    fn verified_candidate_returns_metadata_and_rejects_tampering_or_wrong_target() {
+    fn download_index_links_every_package_for_the_exact_release_version() {
+        let sha = "a".repeat(40);
+        let data = TARGETS.map(|target| final_manifest(target, &sha, Distribution::Unverified));
+        let table = release_downloads(&data, "v0.2.0").expect("download index");
+        assert_eq!(table.matches("/releases/download/v0.2.0/").count(), 6);
+        assert!(table.contains("| macOS · Apple 芯片 / Apple silicon | [DMG](https://github.com/Idea2Crate/Snip2Pin/releases/download/v0.2.0/Snip2Pin-0.2.0-aarch64-apple-darwin-unverified.dmg) |"));
+        assert!(table.contains("/Snip2Pin/blob/v0.2.0/README.md)"));
+        for manifest in &data {
+            for artifact in &manifest.artifacts {
+                assert!(table.contains(&format!("/releases/download/v0.2.0/{})", artifact.file)));
+            }
+        }
+    }
+
+    #[test]
+    fn verified_candidate_rejects_wrong_source_and_tampered_archives() {
         let directory = tempfile::tempdir().expect("candidate fixture");
         let version = crate::version().expect("workspace version");
         let revision = crate::revision().expect("source revision");
@@ -677,86 +771,54 @@ mod tests {
         .expect("candidate manifest");
 
         let verified = verify_candidate(directory.path(), target).expect("valid candidate");
-        assert_eq!(verified.version, version);
-        assert_eq!(verified.revision, revision);
-        assert_eq!(verified.target, target);
-        let artifact = verified
-            .artifact(package::Format::Zip)
-            .expect("zip candidate");
+        let artifact = verified.unsigned_archive().expect("unsigned archive");
         assert_eq!(artifact.file, file);
         assert_eq!(artifact.sha256, checksum);
-        assert!(!verified.final_package);
-        assert_eq!(verified.distribution, None);
-        assert_eq!(verified.candidate_sha256, None);
         assert!(verify_candidate(directory.path(), TARGETS[1]).is_err());
+        assert!(verify_candidate_for(directory.path(), target, "0.0.0", &revision).is_err());
+        assert!(verify_candidate_for(directory.path(), target, &version, &"0".repeat(40)).is_err());
 
         std::fs::write(payload, b"changed bytes").expect("tampered payload");
         assert!(verify_candidate(directory.path(), target).is_err());
     }
 
     #[test]
-    fn exact_main_ci_can_be_automatic_or_manual_but_never_a_pr() {
-        let sha = "a".repeat(40);
-        let mut run = serde_json::json!({"head_branch":"main", "head_sha":sha,
-            "path":".github/workflows/ci.yml", "event":"push", "conclusion":"success"});
-        assert!(valid_main_ci(&run, &sha));
-        run["event"] = "workflow_dispatch".into();
-        assert!(valid_main_ci(&run, &sha));
-        assert!(!valid_main_ci(&run, &"b".repeat(40)));
-        run["event"] = "pull_request".into();
-        assert!(!valid_main_ci(&run, &sha));
-        run["event"] = "workflow_dispatch".into();
-        run["head_branch"] = "feature".into();
-        assert!(!valid_main_ci(&run, &sha));
-    }
+    fn draft_assets_must_match_the_native_verified_package_and_manifest_bytes() {
+        let directory = tempfile::tempdir().expect("frozen files");
+        let target = "x86_64-unknown-linux-gnu";
+        let manifest = write_final_fixture(
+            directory.path(),
+            final_manifest(target, &"a".repeat(40), Distribution::Unverified),
+        );
+        let mut assets = Vec::new();
+        for artifact in &manifest.artifacts {
+            assets.push(serde_json::json!({
+                "name": artifact.file, "state": "uploaded",
+                "digest": format!("sha256:{}", artifact.sha256),
+            }));
+        }
+        let file = format!("{target}.json");
+        let path = directory.path().join(&file);
+        let manifest_index = assets.len();
+        assets.push(serde_json::json!({
+            "name": file, "state": "uploaded",
+            "digest": format!("sha256:{}", package::digest(&path).expect("manifest checksum")),
+        }));
+        let data = package::verify(directory.path()).expect("verified local files");
+        let draft = serde_json::json!({ "assets": assets });
+        verify_draft_assets(&draft, &data, directory.path()).expect("unchanged draft");
 
-    #[test]
-    fn unverified_publication_requires_a_complete_unmixed_explicit_set() {
-        let sha = "a".repeat(40);
-        let mut data: Vec<_> = TARGETS
-            .iter()
-            .map(|target| Manifest {
-                schema: 3,
-                version: "0.2.0".into(),
-                revision: sha.clone(),
-                target: (*target).into(),
-                final_package: true,
-                distribution: Some(Distribution::Unverified),
-                artifacts: final_artifacts(target, Distribution::Unverified),
-                candidate_sha256: Some("c".repeat(64)),
-            })
-            .collect();
-        assert!(validate_set(&data, "0.2.0", &sha, Distribution::Unverified).is_ok());
-        assert!(validate_set(&data, "0.2.0", &sha, Distribution::Signed).is_err());
-        data[0].distribution = Some(Distribution::Signed);
-        assert!(validate_set(&data, "0.2.0", &sha, Distribution::Unverified).is_err());
-    }
+        let mut changed = draft.clone();
+        changed["assets"][0]["digest"] = format!("sha256:{}", "d".repeat(64)).into();
+        assert!(verify_draft_assets(&changed, &data, directory.path()).is_err());
 
-    #[test]
-    fn signing_rejects_wrong_source_target_version_or_already_signed_candidates() {
-        let sha = "a".repeat(40);
-        let target = TARGETS[0];
-        let mut data = vec![Manifest {
-            schema: 3,
-            version: "0.2.0".into(),
-            revision: sha.clone(),
-            target: target.into(),
-            final_package: false,
-            distribution: None,
-            artifacts: vec![package::Artifact {
-                format: package::Format::Zip,
-                file: package::candidate_filename("0.2.0", target),
-                sha256: "b".repeat(64),
-            }],
-            candidate_sha256: None,
-        }];
-        assert!(validate_unsigned(&data, target, "0.2.0", &sha).is_ok());
-        assert!(validate_unsigned(&data, TARGETS[1], "0.2.0", &sha).is_err());
-        assert!(validate_unsigned(&data, target, "0.2.1", &sha).is_err());
-        assert!(validate_unsigned(&data, target, "0.2.0", &"c".repeat(40)).is_err());
-        data[0].final_package = true;
-        assert!(validate_unsigned(&data, target, "0.2.0", &sha).is_err());
-        assert!(validate_unsigned(&[], target, "0.2.0", &sha).is_err());
+        let mut no_manifest_hash = draft.clone();
+        no_manifest_hash["assets"][manifest_index]["digest"] = Value::Null;
+        assert!(verify_draft_assets(&no_manifest_hash, &data, directory.path()).is_err());
+
+        let mut duplicate = draft;
+        duplicate["assets"][1] = duplicate["assets"][0].clone();
+        assert!(verify_draft_assets(&duplicate, &data, directory.path()).is_err());
     }
 
     #[test]
@@ -774,9 +836,11 @@ mod tests {
     fn release_inputs_reject_shell_and_ref_injection() {
         let sha = "a".repeat(40);
         assert!(validate_inputs("0.2.0", &sha).is_ok());
+        assert!(validate_inputs("1.0.0-alpha.1", &sha).is_ok());
         for version in [
             "v0.2.0",
-            "0.2.0-rc.1",
+            "0.2.0-rc.01",
+            "0.2.0+build",
             "01.2.3",
             "1.2.3;touch x",
             "../1.2.3",
@@ -788,28 +852,31 @@ mod tests {
     }
 
     #[test]
-    fn publication_requires_every_target_and_one_source_revision() {
+    fn publication_requires_every_target_and_one_source_and_distribution() {
+        let directory = tempfile::tempdir().expect("release files");
+        let directory = directory.path();
         let sha = "a".repeat(40);
-        let mut data: Vec<_> = TARGETS
-            .iter()
-            .map(|target| Manifest {
-                schema: 3,
-                version: "0.2.0".into(),
-                revision: sha.clone(),
-                target: (*target).into(),
-                final_package: true,
-                distribution: Some(Distribution::Signed),
-                artifacts: final_artifacts(target, Distribution::Signed),
-                candidate_sha256: Some("c".repeat(64)),
-            })
-            .collect();
-        assert!(validate_set(&data, "0.2.0", &sha, Distribution::Signed).is_ok());
-        assert!(validate_set(&data, "0.2.0", &sha, Distribution::Unverified).is_err());
-        data[0].revision = "b".repeat(40);
-        assert!(validate_set(&data, "0.2.0", &sha, Distribution::Signed).is_err());
-        data[0].revision = sha.clone();
-        data[0].final_package = false;
-        assert!(validate_set(&data, "0.2.0", &sha, Distribution::Signed).is_err());
-        assert!(validate_set(&data[1..], "0.2.0", &sha, Distribution::Signed).is_err());
+        for distribution in [Distribution::Signed, Distribution::Unverified] {
+            for target in TARGETS {
+                write_final_fixture(directory, final_manifest(target, &sha, distribution));
+            }
+            verify_release(directory, "0.2.0", &sha, distribution).expect("complete release");
+        }
+        let verify = || verify_release(directory, "0.2.0", &sha, Distribution::Unverified);
+        let target = TARGETS[0];
+        write_final_fixture(
+            directory,
+            final_manifest(target, &"b".repeat(40), Distribution::Unverified),
+        );
+        assert!(verify().is_err());
+
+        write_final_fixture(
+            directory,
+            final_manifest(target, &sha, Distribution::Signed),
+        );
+        assert!(verify().is_err());
+
+        std::fs::remove_file(directory.join(format!("{target}.json"))).expect("remove manifest");
+        assert!(verify().is_err());
     }
 }

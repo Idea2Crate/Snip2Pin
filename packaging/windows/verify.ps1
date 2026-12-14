@@ -6,6 +6,7 @@ param(
     [switch]$InstallSmoke
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/payload.ps1"
 function Assert-Signature([string]$Path) {
     $signature = Get-AuthenticodeSignature -LiteralPath $Path
     if ($Distribution -eq 'unverified') {
@@ -48,7 +49,7 @@ $installed = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 $uninstaller = Join-Path $installed 'Uninstall.exe'
 try {
     Invoke-Silent ([IO.Path]::GetFullPath($Installer)) "/S /D=$installed"
-    foreach ($file in @('snip2pin.exe', 'LICENSE', 'README.txt', 'THIRD_PARTY_NOTICES.txt')) {
+    foreach ($file in $payloadFiles) {
         $sourceHash = (Get-FileHash -LiteralPath (Join-Path $Destination $file) -Algorithm SHA256).Hash
         if ((Get-FileHash -LiteralPath (Join-Path $installed $file) -Algorithm SHA256).Hash -ne $sourceHash) {
             throw "Installer payload differs from portable archive: $file"
@@ -71,13 +72,16 @@ try {
     }
     # An unrelated file must survive uninstall; settings outside this directory are untouched.
     Set-Content -LiteralPath (Join-Path $installed 'unrelated.txt') -Value 'preserve'
+    $unrelatedModelFile = Join-Path $installed 'ocr/unrelated.txt'
+    Set-Content -LiteralPath $unrelatedModelFile -Value 'preserve'
     New-Item -Path $runKey -Force | Out-Null
     Set-ItemProperty -LiteralPath $runKey -Name 'Snip2Pin' -Value ('"' + (Join-Path $installed 'snip2pin.exe') + '" --background')
     Invoke-Silent $uninstaller "/S _?=$installed"
+    $remainingPayload = $payloadFiles | Where-Object { Test-Path -LiteralPath (Join-Path $installed $_) }
     if ((Test-Path -LiteralPath $registration) -or (Test-Path -LiteralPath (Join-Path $startMenu 'Snip2Pin.lnk')) -or
         (Test-Path -LiteralPath $desktopShortcut) -or
         $null -ne (Get-ItemProperty -LiteralPath $runKey -Name 'Snip2Pin' -ErrorAction SilentlyContinue) -or
-        (Test-Path -LiteralPath (Join-Path $installed 'snip2pin.exe')) -or
+        $remainingPayload -or -not (Test-Path -LiteralPath $unrelatedModelFile) -or
         -not (Test-Path -LiteralPath (Join-Path $installed 'unrelated.txt'))) { throw 'Per-user uninstall did not preserve the expected boundaries' }
 } finally {
     if (Test-Path -LiteralPath $registration) {

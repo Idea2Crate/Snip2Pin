@@ -32,8 +32,6 @@ fn reused_binary_resolves_the_runtime_workspace_from_root_member_or_cargo_manife
                 root.canonicalize().expect("resolved workspace identity"),
                 Path::new(&expected)
             );
-            std::env::set_current_dir(&root).expect("run command in workspace");
-            assert_eq!(crate::root().expect("subsequent resource lookup"), root);
         }
         return;
     }
@@ -92,7 +90,19 @@ fn workspace_root_allows_the_real_powershell_archive_adapter() {
     let directory = tempfile::tempdir().expect("isolated archive fixture");
     let payload = directory.path().join("payload with spaces");
     fs::create_dir(&payload).expect("fixture payload");
-    fs::write(payload.join("snip2pin.exe"), b"archive fixture").expect("fixture executable");
+    for name in [
+        "snip2pin.exe",
+        "LICENSE",
+        "README.txt",
+        "THIRD_PARTY_NOTICES.txt",
+    ] {
+        fs::write(payload.join(name), b"archive fixture").expect("fixture file");
+    }
+    let model_directory = payload.join(crate::ocr::DIRECTORY);
+    fs::create_dir(&model_directory).expect("fixture model directory");
+    for name in crate::ocr::NAMES {
+        fs::write(model_directory.join(name), b"model fixture").expect("fixture model file");
+    }
     let archive = directory.path().join("fixture.zip");
     let result = Command::new("pwsh")
         .current_dir(&root)

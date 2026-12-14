@@ -1,4 +1,4 @@
-use crate::{Result, execute, manifest, output, revision, version};
+use crate::{Result, application_build, binary_path, execute, manifest, output, revision, version};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -72,9 +72,10 @@ impl Manifest {
             return Err("candidate/final distribution state mismatch".into());
         }
         if self.final_package != self.candidate_sha256.is_some()
-            || self.candidate_sha256.as_ref().is_some_and(|hash| {
-                hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit())
-            })
+            || self
+                .candidate_sha256
+                .as_deref()
+                .is_some_and(|hash| !valid_sha256(hash))
         {
             return Err("missing or invalid unsigned candidate provenance".into());
         }
@@ -83,19 +84,16 @@ impl Manifest {
             return Err("incomplete or duplicate package formats".into());
         }
         for format in formats {
-            let matches: Vec<_> = self
+            let mut matching = self
                 .artifacts
                 .iter()
-                .filter(|a| a.format == *format)
-                .collect();
-            if matches.len() != 1 {
+                .filter(|artifact| artifact.format == *format);
+            let (Some(artifact), None) = (matching.next(), matching.next()) else {
                 return Err("incomplete or duplicate package formats".into());
-            }
-            let artifact = matches[0];
+            };
             if artifact.file
                 != artifact_filename(&self.version, &self.target, self.distribution, *format)
-                || artifact.sha256.len() != 64
-                || !artifact.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+                || !valid_sha256(&artifact.sha256)
             {
                 return Err("invalid package filename or checksum".into());
             }
@@ -109,6 +107,17 @@ impl Manifest {
             .find(|a| a.format == format)
             .ok_or_else(|| "missing package format".into())
     }
+
+    pub fn unsigned_archive(&self) -> Result<&Artifact> {
+        match self.artifacts.as_slice() {
+            [archive] if !self.final_package => Ok(archive),
+            _ => Err("expected one unsigned candidate archive".into()),
+        }
+    }
+}
+
+fn valid_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 pub fn formats(target: &str, final_package: bool) -> &'static [Format] {
@@ -128,16 +137,7 @@ pub fn formats(target: &str, final_package: bool) -> &'static [Format] {
 }
 
 pub fn candidate_filename(version: &str, target: &str) -> String {
-    artifact_filename(
-        version,
-        target,
-        None,
-        if target.contains("linux") {
-            Format::TarGz
-        } else {
-            Format::Zip
-        },
-    )
+    artifact_filename(version, target, None, formats(target, false)[0])
 }
 
 pub fn artifact_filename(
@@ -167,16 +167,24 @@ pub fn digest(path: &Path) -> Result<String> {
     if fs::metadata(path)?.len() > 512 * 1024 * 1024 {
         return Err("package exceeds 512 MiB".into());
     }
-    Ok(Sha256::digest(fs::read(path)?)
+    Ok(sha256(&fs::read(path)?))
+}
+
+pub(crate) fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
-        .collect())
+        .collect()
+}
+
+pub(crate) fn manifest_filename(target: &str) -> String {
+    format!("{target}.json")
 }
 
 fn write_manifest(directory: &Path, data: &Manifest) -> Result {
     data.validate()?;
     fs::write(
-        directory.join(format!("{}.json", data.target)),
+        directory.join(manifest_filename(&data.target)),
         serde_json::to_vec_pretty(data)?,
     )?;
     Ok(())
@@ -185,7 +193,7 @@ fn write_manifest(directory: &Path, data: &Manifest) -> Result {
 pub fn verify(directory: &Path) -> Result<Vec<Manifest>> {
     let mut manifests = Vec::new();
     for target in TARGETS {
-        let path = directory.join(format!("{target}.json"));
+        let path = directory.join(manifest_filename(target));
         if !path.exists() {
             continue;
         }
@@ -198,12 +206,14 @@ pub fn verify(directory: &Path) -> Result<Vec<Manifest>> {
             return Err("package target mismatch".into());
         }
         for artifact in &data.artifacts {
-            if !fs::symlink_metadata(directory.join(&artifact.file))?
-                .file_type()
-                .is_file()
-                || digest(&directory.join(&artifact.file))? != artifact.sha256
-            {
-                return Err("package checksum or file type mismatch".into());
+            let path = directory.join(&artifact.file);
+            let metadata = fs::symlink_metadata(&path)
+                .map_err(|error| format!("could not inspect package {}: {error}", artifact.file))?;
+            if !metadata.is_file() {
+                return Err(format!("package must be a regular file: {}", artifact.file).into());
+            }
+            if digest(&path)? != artifact.sha256 {
+                return Err(format!("package checksum mismatch: {}", artifact.file).into());
             }
         }
         manifests.push(data);
@@ -214,95 +224,85 @@ pub fn verify(directory: &Path) -> Result<Vec<Manifest>> {
     Ok(manifests)
 }
 
-fn binary_build_command(target: &str, profile: &str) -> Result<Command> {
-    if !TARGETS.contains(&target) || !["debug", "release"].contains(&profile) {
-        return Err("unsupported target/profile".into());
-    }
-    let mut build = Command::new("cargo");
-    build.args([
-        "build",
-        "--locked",
-        "--package",
-        "snip2pin",
-        "--bin",
-        "snip2pin",
-        "--target",
-        target,
-    ]);
-    if profile == "release" {
-        build.arg("--release");
-    }
-    Ok(build)
+pub fn verify_unsigned_candidate(directory: &Path) -> Result<Manifest> {
+    let mut manifests = verify(directory)?.into_iter();
+    let (Some(candidate), None) = (manifests.next(), manifests.next()) else {
+        return Err("expected one unsigned candidate".into());
+    };
+    candidate.unsigned_archive()?;
+    Ok(candidate)
 }
 
 /// Build and verify only the native application executable, without packaging.
-pub fn build_binary(target: &str, profile: &str) -> Result<PathBuf> {
-    let mut build = binary_build_command(target, profile)?;
+pub fn build_binary(target: &str, profile: &str, guide: &str) -> Result<PathBuf> {
+    let binary = binary_path(target, profile)?;
     native_host(target)?;
+    let mut build = application_build(target, profile);
+    build.env("SNIP2PIN_HELP_URL", guide);
+    let source_paths = (profile == "release")
+        .then(crate::build_paths::BuildPaths::discover)
+        .transpose()?;
+    if let Some(paths) = &source_paths {
+        paths.configure(&mut build);
+    }
     execute(&mut build)?;
-    let executable = if target.contains("windows") {
-        "snip2pin.exe"
-    } else {
-        "snip2pin"
-    };
-    let metadata = output(Command::new("cargo").args([
-        "metadata",
-        "--locked",
-        "--no-deps",
-        "--format-version",
-        "1",
-    ]))?;
-    let binary = target_directory(&metadata)?
-        .join(target)
-        .join(profile)
-        .join(executable);
+    if let Some(paths) = source_paths {
+        paths.verify(&binary)?;
+    }
     verify_version(&binary, &version()?)?;
     Ok(binary)
 }
 
-pub(crate) fn target_directory(metadata: &str) -> Result<PathBuf> {
-    let metadata: serde_json::Value = serde_json::from_str(metadata)?;
-    metadata["target_directory"]
-        .as_str()
-        .map(PathBuf::from)
-        .ok_or_else(|| "Cargo metadata is missing its target directory".into())
-}
-
 /// Construct the installed files without archiving, signing, or publishing them.
-pub fn prepare_payload(binary: &Path, target: &str, payload: &Path) -> Result {
+pub fn prepare_payload(binary: &Path, target: &str, payload: &Path, guide: &str) -> Result {
     if !TARGETS.contains(&target) {
         return Err("unsupported payload target".into());
     }
     fs::create_dir_all(payload)?;
     let executable = binary.file_name().ok_or("missing executable filename")?;
     if target.contains("apple") {
-        macos_bundle(binary, &payload.join("Snip2Pin.app"), "line")?;
+        macos_bundle_for(binary, &payload.join("Snip2Pin.app"), "line", false, guide)?;
     } else {
-        crate::notices::write(&payload.join("THIRD_PARTY_NOTICES.txt"))?;
         fs::copy(binary, payload.join(executable))?;
-        fs::copy("packaging/README.txt", payload.join("README.txt"))?;
-        if let Some(license) = manifest()?["package"]
-            .get("license-file")
-            .and_then(|v| v.as_str())
-        {
-            fs::copy(license, payload.join("LICENSE"))?;
-        } else if Path::new("LICENSE").is_file() {
-            fs::copy("LICENSE", payload.join("LICENSE"))?;
-        }
+        crate::ocr::stage(payload)?;
+        write_package_documents(payload, guide)?;
+        crate::ocr::append_notice(&payload.join("THIRD_PARTY_NOTICES.txt"))?;
         if target.contains("linux") {
-            linux_resources(payload)?;
+            linux_resources(Path::new("."), payload)?;
         }
     }
     Ok(())
 }
 
-fn linux_resources(payload: &Path) -> Result {
+pub fn guide_url(revision: &str) -> String {
+    let repository = crate::release::REPOSITORY;
+    format!("https://github.com/{repository}/blob/{revision}/README.md")
+}
+
+fn version_core(version: &str) -> &str {
+    version.split_once('-').map_or(version, |(core, _)| core)
+}
+
+fn write_package_documents(directory: &Path, guide: &str) -> Result {
+    let manifest = manifest()?;
+    let license = manifest["package"]
+        .get("license-file")
+        .and_then(|value| value.as_str())
+        .unwrap_or("LICENSE");
+    fs::copy(license, directory.join("LICENSE"))?;
+    crate::notices::write(&directory.join("THIRD_PARTY_NOTICES.txt"))?;
+    let readme = include_str!("../../packaging/README.txt").replace("{{GUIDE_URL}}", guide);
+    fs::write(directory.join("README.txt"), readme)?;
+    Ok(())
+}
+
+fn linux_resources(workspace: &Path, payload: &Path) -> Result {
     fs::copy(
-        crate::root()?.join("packaging/linux/io.github.Snip2Pin.Snip2Pin.desktop"),
+        workspace.join("packaging/linux/io.github.Snip2Pin.Snip2Pin.desktop"),
         payload.join("io.github.Snip2Pin.Snip2Pin.desktop"),
     )?;
     // Export at a standard hicolor size; 1024x1024 is not registered by the theme.
-    image::open(crate::root()?.join("assets/icons/line.png"))?
+    image::open(workspace.join("assets/icons/line.png"))?
         .resize_exact(
             LINUX_ICON_SIZE,
             LINUX_ICON_SIZE,
@@ -314,79 +314,91 @@ fn linux_resources(payload: &Path) -> Result {
 
 pub fn build(target: &str, profile: &str) -> Result {
     let version = version()?;
-    crate::release::validate_inputs(&version, &revision()?)?;
-    let binary = build_binary(target, profile)?;
-    let base = PathBuf::from(".build/packages").join(profile).join(target);
-    if base.exists() {
-        fs::remove_dir_all(&base)?;
-    }
-    let payload = base.join("payload");
-    prepare_payload(&binary, target, &payload)?;
-    let archive = base.join(candidate_filename(&version, target));
-    if target.contains("apple") {
-        execute(
-            Command::new("ditto")
-                .args(["-c", "-k", "--sequesterRsrc", "--keepParent"])
-                .arg(payload.join("Snip2Pin.app"))
-                .arg(&archive),
+    let revision = revision()?;
+    crate::release::validate_inputs(&version, &revision)?;
+    let guide = guide_url(&revision);
+    let binary = build_binary(target, profile, &guide)?;
+    let destination = PathBuf::from(".build/packages").join(profile).join(target);
+    crate::output_dir::replace(&destination, |staging| {
+        let payload = staging.join("payload");
+        prepare_payload(&binary, target, &payload, &guide)?;
+        let file = candidate_filename(&version, target);
+        let archive = staging.join(&file);
+        if target.contains("apple") {
+            execute(
+                Command::new("ditto")
+                    .args(["-c", "-k", "--sequesterRsrc", "--keepParent"])
+                    .arg(payload.join("Snip2Pin.app"))
+                    .arg(&archive),
+            )?;
+            execute(Command::new("unzip").arg("-tq").arg(&archive))?;
+        } else if target.contains("linux") {
+            execute(Command::new("ldd").arg(&binary))?;
+            execute(
+                Command::new("tar")
+                    .arg("-czf")
+                    .arg(&archive)
+                    .arg("-C")
+                    .arg(&payload)
+                    .arg("."),
+            )?;
+            execute(Command::new("tar").arg("-tzf").arg(&archive))?;
+        } else {
+            // PowerShell receives paths as arguments, never interpolated script fragments.
+            execute(
+                Command::new("pwsh")
+                    .args(["-NoProfile", "-File", "packaging/windows/archive.ps1"])
+                    .arg(&payload)
+                    .arg(&archive),
+            )?;
+        }
+        crate::sizes::candidate(target, profile, &binary, &payload, &archive)?;
+        write_manifest(
+            staging,
+            &Manifest {
+                schema: 3,
+                version,
+                revision,
+                target: target.into(),
+                final_package: false,
+                distribution: None,
+                artifacts: vec![Artifact {
+                    format: formats(target, false)[0],
+                    file,
+                    sha256: digest(&archive)?,
+                }],
+                candidate_sha256: None,
+            },
         )?;
-        execute(Command::new("unzip").arg("-tq").arg(&archive))?;
-    } else if target.contains("linux") {
-        execute(Command::new("ldd").arg(&binary))?;
-        execute(
-            Command::new("tar")
-                .arg("-czf")
-                .arg(&archive)
-                .arg("-C")
-                .arg(&payload)
-                .arg("."),
-        )?;
-        execute(Command::new("tar").arg("-tzf").arg(&archive))?;
-    } else {
-        // PowerShell receives paths as arguments, never interpolated script fragments.
-        execute(
-            Command::new("pwsh")
-                .args(["-NoProfile", "-File", "packaging/windows/archive.ps1"])
-                .arg(&payload)
-                .arg(&archive),
-        )?;
-    }
-    crate::sizes::candidate(target, profile, &binary, &payload, &archive)?;
-    write_manifest(
-        &base,
-        &Manifest {
-            schema: 3,
-            version,
-            revision: revision()?,
-            target: target.into(),
-            final_package: false,
-            distribution: None,
-            artifacts: vec![Artifact {
-                format: formats(target, false)[0],
-                file: archive
-                    .file_name()
-                    .ok_or("archive name")?
-                    .to_string_lossy()
-                    .into(),
-                sha256: digest(&archive)?,
-            }],
-            candidate_sha256: None,
-        },
-    )?;
-    verify(&base)?;
-    println!("Candidate: {}", base.display());
+        verify(staging)?;
+        Ok(())
+    })?;
+    println!("Candidate: {}", destination.display());
     Ok(())
 }
 
 pub fn macos_bundle(binary: &Path, destination: &Path, variant: &str) -> Result {
-    macos_bundle_for(binary, destination, variant, false)
+    macos_bundle_for(binary, destination, variant, false, &guide_url("HEAD"))
 }
 
 pub fn macos_dev_bundle(binary: &Path, destination: &Path, variant: &str) -> Result {
-    macos_bundle_for(binary, destination, variant, true)
+    crate::output_dir::replace(destination, |staging| {
+        macos_bundle_for(binary, staging, variant, true, &guide_url("HEAD"))?;
+        execute(
+            Command::new("bash")
+                .args(["packaging/macos/signing.sh", "--sign"])
+                .arg(staging),
+        )
+    })
 }
 
-fn macos_bundle_for(binary: &Path, destination: &Path, variant: &str, local_dev: bool) -> Result {
+fn macos_bundle_for(
+    binary: &Path,
+    destination: &Path,
+    variant: &str,
+    local_dev: bool,
+    guide: &str,
+) -> Result {
     if !["line", "metal"].contains(&variant) {
         return Err("unknown icon".into());
     }
@@ -409,9 +421,7 @@ fn macos_bundle_for(binary: &Path, destination: &Path, variant: &str, local_dev:
     fs::copy(binary, destination.join("Contents/MacOS/snip2pin"))?;
     let plist = destination.join("Contents/Info.plist");
     fs::copy("packaging/macos/Info.plist", &plist)?;
-    fs::copy("LICENSE", resources.join("LICENSE"))?;
-    crate::notices::write(&resources.join("THIRD_PARTY_NOTICES.txt"))?;
-    fs::copy("packaging/README.txt", resources.join("README.txt"))?;
+    write_package_documents(&resources, guide)?;
     for locale in ["en", "zh-Hans"] {
         let directory = resources.join(format!("{locale}.lproj"));
         fs::create_dir_all(&directory)?;
@@ -429,11 +439,15 @@ fn macos_bundle_for(binary: &Path, destination: &Path, variant: &str, local_dev:
         "AppIcon-Metal"
     };
     let build = output(Command::new("git").args(["rev-list", "--count", "HEAD"]))?;
+    let app_version = version()?;
     for (key, value) in [
         ("CFBundleName", name.into()),
         ("CFBundleDisplayName", name.into()),
         ("CFBundleIdentifier", id.into()),
-        ("CFBundleShortVersionString", version()?),
+        (
+            "CFBundleShortVersionString",
+            version_core(&app_version).into(),
+        ),
         ("CFBundleVersion", build),
         ("CFBundleIconFile", icon.into()),
     ] {
@@ -508,17 +522,8 @@ fn verify_macos_identity(binary_id: &str, local_dev: bool) -> Result {
 }
 
 pub fn finalize(candidate: &Path, destination: &Path, distribution: Distribution) -> Result {
-    let data = verify(candidate)?;
-    if data.len() != 1 || data[0].final_package {
-        return Err("expected one unsigned candidate".into());
-    }
-    let mut data = data.into_iter().next().ok_or("missing candidate")?;
-    let candidate_hash = data
-        .artifacts
-        .first()
-        .ok_or("missing candidate archive")?
-        .sha256
-        .clone();
+    let mut data = verify_unsigned_candidate(candidate)?;
+    let candidate_hash = data.unsigned_archive()?.sha256.clone();
     let artifacts = formats(&data.target, true)
         .iter()
         .map(|format| {
@@ -543,75 +548,141 @@ pub fn finalize(candidate: &Path, destination: &Path, distribution: Distribution
 }
 
 pub fn prepare_unverified(candidate: &Path, destination: &Path, target: &str) -> Result {
+    prepare(candidate, destination, target, Distribution::Unverified)
+}
+
+pub fn prepare_linux(candidate: &Path, destination: &Path, distribution: Distribution) -> Result {
+    prepare(
+        candidate,
+        destination,
+        "x86_64-unknown-linux-gnu",
+        distribution,
+    )
+}
+
+fn prepare(
+    candidate: &Path,
+    destination: &Path,
+    target: &str,
+    distribution: Distribution,
+) -> Result {
     let data = crate::release::verify_candidate(candidate, target)?;
     native_host(target)?;
-    fs::create_dir_all(destination)?;
-    for format in formats(target, true) {
-        if destination
-            .join(artifact_filename(
-                &data.version,
-                target,
-                Some(Distribution::Unverified),
+    assemble_final(&data, destination, distribution, |staging| {
+        if target.contains("apple") {
+            let unpacked = tempfile::tempdir()?;
+            execute(
+                Command::new("ditto")
+                    .args(["-x", "-k"])
+                    .arg(candidate.join(&data.artifact(Format::Zip)?.file))
+                    .arg(unpacked.path()),
+            )?;
+            let app = unpacked.path().join("Snip2Pin.app");
+            // A bundle seal lets macOS verify integrity without asserting publisher trust.
+            execute(
+                Command::new("codesign")
+                    .args([
+                        "--force",
+                        "--sign",
+                        "-",
+                        "--timestamp=none",
+                        "--identifier",
+                        "io.github.Snip2Pin.Snip2Pin",
+                    ])
+                    .arg(&app),
+            )?;
+            create_dmg(
+                &app,
+                &staging.join(artifact_filename(
+                    &data.version,
+                    target,
+                    Some(distribution),
+                    Format::Dmg,
+                )),
+            )?;
+        } else if target.contains("windows") {
+            // The script finalizes and writes the manifest after verifying its installer.
+            return execute(
+                Command::new("pwsh")
+                    .args([
+                        "-NoProfile",
+                        "-File",
+                        "packaging/windows/distribute.ps1",
+                        "-Candidate",
+                    ])
+                    .arg(candidate)
+                    .arg("-OutputDirectory")
+                    .arg(staging)
+                    .args(["-Distribution", "unverified"]),
+            );
+        } else {
+            write_linux_packages(&data, candidate, staging, distribution)?;
+        }
+        finalize(candidate, staging, distribution)
+    })
+}
+
+fn assemble_final(
+    candidate: &Manifest,
+    destination: &Path,
+    distribution: Distribution,
+    assemble: impl FnOnce(&Path) -> Result,
+) -> Result {
+    let manifest = format!("{}.json", candidate.target);
+    let filenames = formats(&candidate.target, true)
+        .iter()
+        .map(|format| {
+            artifact_filename(
+                &candidate.version,
+                &candidate.target,
+                Some(distribution),
                 *format,
-            ))
-            .exists()
-        {
-            return Err("refusing to replace an existing package".into());
-        }
+            )
+        })
+        .chain([manifest])
+        .collect::<Vec<_>>();
+    fs::create_dir_all(destination)?;
+    if let Some(name) = filenames
+        .iter()
+        .find(|name| destination.join(name).exists())
+    {
+        return Err(format!("refusing to replace an existing package file: {name}").into());
     }
-    if target.contains("apple") {
-        let unpacked = PathBuf::from(".build/unverified").join(target);
-        if unpacked.exists() {
-            fs::remove_dir_all(&unpacked)?;
-        }
-        fs::create_dir_all(&unpacked)?;
-        execute(
-            Command::new("ditto")
-                .args(["-x", "-k"])
-                .arg(candidate.join(&data.artifact(Format::Zip)?.file))
-                .arg(&unpacked),
-        )?;
-        let app = unpacked.join("Snip2Pin.app");
-        // A bundle seal lets macOS verify integrity, without asserting publisher trust.
-        execute(
-            Command::new("codesign")
-                .args([
-                    "--force",
-                    "--sign",
-                    "-",
-                    "--timestamp=none",
-                    "--identifier",
-                    "io.github.Snip2Pin.Snip2Pin",
-                ])
-                .arg(&app),
-        )?;
-        let archive = destination.join(artifact_filename(
-            &data.version,
-            target,
-            Some(Distribution::Unverified),
-            Format::Dmg,
-        ));
-        create_dmg(&app, &archive)?;
-        fs::remove_dir_all(unpacked)?;
-    } else if target.contains("windows") {
-        execute(
-            Command::new("pwsh")
-                .args([
-                    "-NoProfile",
-                    "-File",
-                    "packaging/windows/distribute.ps1",
-                    "-Candidate",
-                ])
-                .arg(candidate)
-                .arg("-OutputDirectory")
-                .arg(destination)
-                .args(["-Distribution", "unverified"]),
-        )?;
-        return Ok(());
-    } else {
-        prepare_linux(&data, candidate, destination, Distribution::Unverified)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".final-")
+        .tempdir_in(destination)?;
+    assemble(staging.path())?;
+    let data = verify(staging.path())?;
+    let [ready] = data.as_slice() else {
+        return Err("expected one final package manifest".into());
+    };
+    let candidate_hash = &candidate.unsigned_archive()?.sha256;
+    if ready.target != candidate.target
+        || ready.version != candidate.version
+        || ready.revision != candidate.revision
+        || ready.distribution != Some(distribution)
+        || ready.candidate_sha256.as_deref() != Some(candidate_hash.as_str())
+    {
+        return Err("final package does not match the candidate and distribution".into());
     }
-    finalize(candidate, destination, Distribution::Unverified)
+
+    // Next to the staged files, moves do not cross a filesystem boundary.
+    // Put the manifest in place last, once every file it refers to is available.
+    let mut moved = Vec::new();
+    for name in filenames {
+        let path = destination.join(&name);
+        let result = tempfile::TempPath::try_from_path(staging.path().join(&name))
+            .and_then(|file| file.persist_noclobber(&path).map_err(|error| error.error));
+        if let Err(error) = result {
+            let cleanup = moved.iter().try_for_each(fs::remove_file);
+            cleanup.map_err(|cleanup| {
+                format!("could not move {name}: {error}; cleanup failed: {cleanup}")
+            })?;
+            return Err(format!("could not move {name}: {error}").into());
+        }
+        moved.push(path);
+    }
+    Ok(())
 }
 
 pub fn create_dmg(app: &Path, destination: &Path) -> Result {
@@ -646,41 +717,31 @@ pub fn create_dmg(app: &Path, destination: &Path) -> Result {
     Ok(())
 }
 
-pub fn prepare_linux(
+fn write_linux_packages(
     data: &Manifest,
     candidate: &Path,
     destination: &Path,
     distribution: Distribution,
 ) -> Result {
-    native_host(&data.target)?;
     let archive = destination.join(artifact_filename(
         &data.version,
         &data.target,
         Some(distribution),
         Format::TarGz,
     ));
-    if archive.exists() {
-        return Err("refusing to replace an archive".into());
-    }
     fs::copy(
         candidate.join(&data.artifact(Format::TarGz)?.file),
         &archive,
     )?;
-    let unpacked = PathBuf::from(".build/debian").join(&data.target);
-    if unpacked.exists() {
-        fs::remove_dir_all(&unpacked)?;
-    }
-    fs::create_dir_all(&unpacked)?;
+    let unpacked = tempfile::tempdir()?;
     execute(
         Command::new("tar")
             .arg("-xzf")
             .arg(&archive)
             .arg("-C")
-            .arg(&unpacked),
+            .arg(unpacked.path()),
     )?;
-    crate::installers::debian(&unpacked, destination, data, distribution)?;
-    fs::remove_dir_all(unpacked)?;
-    Ok(())
+    crate::installers::debian(unpacked.path(), destination, data, distribution)
 }
 
 fn native_host(target: &str) -> Result {
@@ -689,6 +750,45 @@ fn native_host(target: &str) -> Result {
         return Err("package checks require a supported native runner".into());
     }
     Ok(())
+}
+
+pub(crate) fn verify_license_notices(directory: &Path) -> Result {
+    for file in ["LICENSE", "THIRD_PARTY_NOTICES.txt"] {
+        let path = directory.join(file);
+        let metadata = fs::symlink_metadata(&path)?;
+        if !metadata.is_file() || metadata.len() == 0 {
+            return Err(format!("package notice must be a nonempty regular file: {file}").into());
+        }
+    }
+    Ok(())
+}
+
+fn verify_help_link(binary: &Path, resources: &Path, revision: &str) -> Result {
+    let guide = guide_url(revision);
+    let readme = resources.join("README.txt");
+    if !fs::symlink_metadata(&readme)?.is_file()
+        || !fs::read_to_string(readme)?
+            .lines()
+            .any(|line| line == guide)
+    {
+        return Err("packaged README is missing the source revision's help link".into());
+    }
+    if !fs::read(binary)?
+        .windows(guide.len())
+        .any(|bytes| bytes == guide.as_bytes())
+    {
+        return Err("packaged executable is missing the source revision's help link".into());
+    }
+    Ok(())
+}
+
+fn verify_native_payload(binary: &Path, resources: &Path, manifest: &Manifest) -> Result {
+    verify_license_notices(resources)?;
+    if !manifest.target.contains("apple") {
+        crate::ocr::verify(&resources.join(crate::ocr::DIRECTORY))?;
+    }
+    verify_help_link(binary, resources, &manifest.revision)?;
+    verify_version(binary, &manifest.version)
 }
 
 pub fn verify_native(directory: &Path, target: &str, distribution: Distribution) -> Result {
@@ -703,25 +803,13 @@ pub fn verify_native(directory: &Path, target: &str, distribution: Distribution)
         return Err("final package source differs from the selected commit".into());
     }
     native_host(target)?;
-    let unpacked = PathBuf::from(".build/verification").join(target);
-    if unpacked.exists() {
-        fs::remove_dir_all(&unpacked)?;
-    }
+    let verification = tempfile::tempdir()?;
+    let unpacked = verification.path().join("unpacked");
     if !target.contains("windows") {
         fs::create_dir_all(&unpacked)?;
     }
     let archive = directory
-        .join(
-            &data
-                .artifact(if target.contains("apple") {
-                    Format::Dmg
-                } else if target.contains("windows") {
-                    Format::Zip
-                } else {
-                    Format::TarGz
-                })?
-                .file,
-        )
+        .join(&data.artifact(formats(target, true)[0])?.file)
         .canonicalize()?;
     let mut mounted = None;
     if target.contains("apple") {
@@ -746,7 +834,13 @@ pub fn verify_native(directory: &Path, target: &str, distribution: Distribution)
         }
         execute(
             Command::new("hdiutil")
-                .args(["attach", "-readonly", "-nobrowse", "-mountpoint"])
+                .args([
+                    "attach",
+                    "-readonly",
+                    "-nobrowse",
+                    "-noautoopen",
+                    "-mountpoint",
+                ])
                 .arg(&unpacked)
                 .arg(&archive),
         )?;
@@ -789,12 +883,7 @@ pub fn verify_native(directory: &Path, target: &str, distribution: Distribution)
         if !app.join("Contents/Resources/DockMenu.nib").exists() {
             return Err("macOS package is missing its native Dock menu".into());
         }
-        for file in ["LICENSE", "THIRD_PARTY_NOTICES.txt"] {
-            let metadata = fs::symlink_metadata(app.join("Contents/Resources").join(file))?;
-            if !metadata.is_file() || metadata.len() == 0 {
-                return Err("macOS package is missing its license notices".into());
-            }
-        }
+        let resources = app.join("Contents/Resources");
         for locale in ["en", "zh-Hans"] {
             let strings = app.join(format!(
                 "Contents/Resources/{locale}.lproj/InfoPlist.strings"
@@ -811,7 +900,7 @@ pub fn verify_native(directory: &Path, target: &str, distribution: Distribution)
                 .args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"])
                 .arg(&plist),
         )?;
-        if id != "io.github.Snip2Pin.Snip2Pin" || version != data.version {
+        if id != "io.github.Snip2Pin.Snip2Pin" || version != version_core(&data.version) {
             return Err("bundle metadata mismatch".into());
         }
         let binary = app.join("Contents/MacOS/snip2pin");
@@ -825,7 +914,8 @@ pub fn verify_native(directory: &Path, target: &str, distribution: Distribution)
                 .arg(&binary)
                 .args(["-verify_arch", architecture]),
         )?;
-        verify_version(&binary, &data.version)?;
+        verify_native_payload(&binary, &resources, &data)?;
+        crate::sizes::verified_payload(target, "DMG", &binary, &app)?;
     } else if target.contains("windows") {
         execute(
             Command::new("pwsh")
@@ -847,7 +937,9 @@ pub fn verify_native(directory: &Path, target: &str, distribution: Distribution)
                     "unverified"
                 }),
         )?;
-        verify_version(&unpacked.join("snip2pin.exe"), &data.version)?;
+        let binary = unpacked.join("snip2pin.exe");
+        verify_native_payload(&binary, &unpacked, &data)?;
+        crate::sizes::verified_payload(target, "ZIP", &binary, &unpacked)?;
     } else {
         execute(
             Command::new("tar")
@@ -856,17 +948,21 @@ pub fn verify_native(directory: &Path, target: &str, distribution: Distribution)
                 .arg("-C")
                 .arg(&unpacked),
         )?;
-        verify_version(&unpacked.join("snip2pin"), &data.version)?;
-        let dependencies = output(Command::new("ldd").arg(unpacked.join("snip2pin")))?;
+        let binary = unpacked.join("snip2pin");
+        verify_native_payload(&binary, &unpacked, &data)?;
+        let dependencies = output(Command::new("ldd").arg(&binary))?;
         if dependencies.contains("not found") {
             return Err("unresolved Linux runtime dependency".into());
         }
-        crate::installers::verify_debian(directory, &unpacked, &data)?;
+        let deb = verification.path().join("debian");
+        crate::installers::verify_debian(directory, &unpacked, &deb, &data)?;
+        crate::sizes::verified_payload(target, "tar.gz", &binary, &unpacked)?;
+        crate::sizes::verified_payload(target, "deb", &deb.join("usr/bin/snip2pin"), &deb)?;
     }
     if let Some(image) = mounted {
         image.detach()?;
     }
-    fs::remove_dir_all(unpacked)?;
+    verification.close()?;
     Ok(())
 }
 
@@ -874,16 +970,28 @@ struct MountedImage(PathBuf);
 
 impl MountedImage {
     fn detach(mut self) -> Result {
-        execute(Command::new("hdiutil").arg("detach").arg(&self.0))?;
+        self.unmount()?;
         self.0.clear();
         Ok(())
+    }
+
+    fn unmount(&self) -> Result {
+        execute(Command::new("hdiutil").arg("detach").arg(&self.0)).or_else(|_| {
+            // Verification owns this temporary read-only volume. macOS can
+            // briefly hold it open after the executable exits.
+            execute(
+                Command::new("hdiutil")
+                    .args(["detach", "-force"])
+                    .arg(&self.0),
+            )
+        })
     }
 }
 
 impl Drop for MountedImage {
     fn drop(&mut self) {
         if !self.0.as_os_str().is_empty() {
-            let _ = Command::new("hdiutil").arg("detach").arg(&self.0).status();
+            let _ = self.unmount();
         }
     }
 }
@@ -945,7 +1053,8 @@ mod tests {
     #[test]
     fn linux_desktop_resources_export_the_icon_at_its_installed_theme_size() {
         let directory = tempfile::tempdir().expect("Linux resource fixture");
-        linux_resources(directory.path()).expect("export Linux desktop resources");
+        linux_resources(&crate::root().expect("workspace"), directory.path())
+            .expect("export Linux desktop resources");
         let pixels = image::open(directory.path().join("io.github.Snip2Pin.Snip2Pin.png"))
             .expect("valid PNG");
         assert_eq!(
@@ -960,52 +1069,6 @@ mod tests {
                 .lines()
                 .any(|line| line == "Icon=io.github.Snip2Pin.Snip2Pin")
         );
-    }
-
-    #[test]
-    fn cargo_metadata_resolves_custom_target_directories_without_global_env_changes() {
-        let directory = tempfile::tempdir().expect("temporary Cargo target");
-        let custom = directory
-            .path()
-            .canonicalize()
-            .expect("canonical temporary directory")
-            .join("custom target with spaces");
-        let metadata = output(
-            Command::new("cargo")
-                .current_dir(crate::root().expect("runtime workspace"))
-                .env("CARGO_TARGET_DIR", &custom)
-                .args(["metadata", "--locked", "--no-deps", "--format-version", "1"]),
-        )
-        .expect("Cargo metadata with configured output directory");
-        assert_eq!(
-            target_directory(&metadata).expect("resolved output"),
-            custom
-        );
-        assert!(target_directory("{}").is_err());
-    }
-
-    #[test]
-    fn release_size_builds_only_the_locked_application_binary() {
-        for target in TARGETS {
-            let command = binary_build_command(target, "release").expect("native build command");
-            assert_eq!(command.get_program(), "cargo");
-            assert_eq!(
-                command.get_args().collect::<Vec<_>>(),
-                [
-                    "build",
-                    "--locked",
-                    "--package",
-                    "snip2pin",
-                    "--bin",
-                    "snip2pin",
-                    "--target",
-                    target,
-                    "--release"
-                ]
-            );
-        }
-        assert!(binary_build_command("unknown", "release").is_err());
-        assert!(binary_build_command(TARGETS[0], "custom").is_err());
     }
 
     fn final_fixture(target: &str) -> Manifest {
@@ -1047,7 +1110,13 @@ mod tests {
         fs::create_dir(&mount).expect("mount directory");
         execute(
             Command::new("hdiutil")
-                .args(["attach", "-readonly", "-nobrowse", "-mountpoint"])
+                .args([
+                    "attach",
+                    "-readonly",
+                    "-nobrowse",
+                    "-noautoopen",
+                    "-mountpoint",
+                ])
                 .arg(&mount)
                 .arg(&image),
         )
@@ -1144,56 +1213,17 @@ mod tests {
 
     #[test]
     fn manifest_rejects_path_traversal_and_unknown_targets() {
-        let mut data = Manifest {
-            schema: 3,
-            version: "0.2.0".into(),
-            revision: "a".repeat(40),
-            target: TARGETS[0].into(),
-            final_package: true,
-            distribution: Some(Distribution::Signed),
-            artifacts: vec![Artifact {
-                format: Format::Dmg,
-                file: artifact_filename(
-                    "0.2.0",
-                    TARGETS[0],
-                    Some(Distribution::Signed),
-                    Format::Dmg,
-                ),
-                sha256: "b".repeat(64),
-            }],
-            candidate_sha256: Some("c".repeat(64)),
-        };
-        assert!(data.validate().is_ok());
+        let mut data = final_fixture(TARGETS[0]);
         data.artifacts[0].file = "../secret.key".into();
         assert!(data.validate().is_err());
-        data.artifacts[0].file =
-            artifact_filename("0.2.0", TARGETS[0], Some(Distribution::Signed), Format::Dmg);
+        let mut data = final_fixture(TARGETS[0]);
         data.target = "unknown".into();
         assert!(data.validate().is_err());
     }
 
     #[test]
     fn distribution_state_and_filename_cannot_be_silently_relabelled() {
-        let mut data = Manifest {
-            schema: 3,
-            version: "0.2.0".into(),
-            revision: "a".repeat(40),
-            target: TARGETS[0].into(),
-            final_package: true,
-            distribution: Some(Distribution::Unverified),
-            artifacts: vec![Artifact {
-                format: Format::Dmg,
-                file: artifact_filename(
-                    "0.2.0",
-                    TARGETS[0],
-                    Some(Distribution::Unverified),
-                    Format::Dmg,
-                ),
-                sha256: "b".repeat(64),
-            }],
-            candidate_sha256: Some("c".repeat(64)),
-        };
-        assert!(data.validate().is_ok());
+        let mut data = final_fixture(TARGETS[0]);
         data.distribution = Some(Distribution::Signed);
         assert!(data.validate().is_err());
         data.distribution = None;
@@ -1205,7 +1235,7 @@ mod tests {
     }
 
     #[test]
-    fn verify_detects_mutated_payload_and_finalize_preserves_original_digest() {
+    fn final_packages_can_retry_without_overwriting_existing_files() {
         let directory = tempfile::tempdir().expect("fixture");
         let candidate = directory.path().join("candidate");
         let final_dir = directory.path().join("final");
@@ -1229,24 +1259,49 @@ mod tests {
         };
         write_manifest(&candidate, &data).expect("manifest");
         assert_eq!(verify(&candidate).expect("valid").len(), 1);
-        assert!(finalize(&candidate, &final_dir, Distribution::Signed).is_err());
-        assert!(!final_dir.join(format!("{}.json", TARGETS[3])).exists());
-        for format in formats(TARGETS[3], true) {
-            let archive = final_dir.join(artifact_filename(
-                "0.2.0",
-                TARGETS[3],
-                Some(Distribution::Signed),
-                *format,
-            ));
-            fs::write(&archive, b"signed bytes").expect("final payload");
-        }
-        finalize(&candidate, &final_dir, Distribution::Signed).expect("finalize");
+        let mode = Distribution::Signed;
+        let filename = |format| artifact_filename(&data.version, &data.target, Some(mode), format);
+        let portable = filename(Format::TarGz);
+        let deb = filename(Format::Deb);
+        let unrelated = final_dir.join("other-target.txt");
+        fs::write(&unrelated, b"untouched").expect("other output");
+        let assemble = |staging: &Path| -> Result {
+            fs::write(staging.join(&portable), b"portable payload")?;
+            fs::write(staging.join(&deb), b"installer payload")?;
+            finalize(&candidate, staging, mode)
+        };
+
+        assert!(
+            assemble_final(&data, &final_dir, mode, |staging| {
+                fs::write(staging.join(&portable), b"portable payload")?;
+                Err("Debian package build failed".into())
+            })
+            .is_err()
+        );
+        assert_eq!(fs::read_dir(&final_dir).unwrap().count(), 1);
+
+        assert!(
+            assemble_final(&data, &final_dir, mode, |staging| {
+                assemble(staging)?;
+                fs::write(final_dir.join(&deb), b"concurrent file")?;
+                Ok(())
+            })
+            .is_err()
+        );
+        assert!(!final_dir.join(&portable).exists());
+        assert_eq!(fs::read(final_dir.join(&deb)).unwrap(), b"concurrent file");
+        assert!(verify(&final_dir).is_err());
+
+        fs::remove_file(final_dir.join(&deb)).expect("remove conflict");
+        assemble_final(&data, &final_dir, mode, assemble).expect("retry");
+        assert_eq!(fs::read(unrelated).unwrap(), b"untouched");
         let final_data = verify(&final_dir).expect("final manifest");
         assert_eq!(
             final_data[0].candidate_sha256.as_deref(),
             Some(data.artifacts[0].sha256.as_str())
         );
         assert_ne!(final_data[0].artifacts[0].sha256, data.artifacts[0].sha256);
+        assert!(verify_unsigned_candidate(&final_dir).is_err());
         fs::write(candidate.join(&data.artifacts[0].file), b"tampered").expect("tamper");
         assert!(verify(&candidate).is_err());
     }

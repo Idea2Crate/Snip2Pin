@@ -1,0 +1,13 @@
+source = "https://huggingface.co/byrizki/rusto-models/resolve/34812c324fa258436fbcf1959eaf4ace7af6e5d4/ppocrv6-tiny-fp16"
+
+[detection]
+sha256 = "5100ad4adffc406385fcb7478b01a3fa11fb9fd417e9a39789c355fc15e949e8"
+size = 901888
+
+[recognition]
+sha256 = "e825329be1c21c5d22b9eb4afc946d8bc70545297476b76938efbe9dfd4ec500"
+size = 2279644
+
+[dictionary]
+sha256 = "c5cbe34ef40c29c4df07ed012bf96569cb69a2d2a01a07027e9f13cb832bd9cd"
+size = 27156

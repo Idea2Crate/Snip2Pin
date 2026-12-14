@@ -11,7 +11,7 @@ cargo xtask verify-candidate $Candidate x86_64-pc-windows-msvc
 if ($LASTEXITCODE -ne 0) { throw 'Candidate validation failed' }
 $manifest = Get-Content (Join-Path $Candidate 'x86_64-pc-windows-msvc.json') -Raw | ConvertFrom-Json
 $candidateArchive = @($manifest.artifacts | Where-Object format -eq 'zip')
-if ($candidateArchive.Count -ne 1 -or $manifest.version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid Windows candidate' }
+if ($candidateArchive.Count -ne 1) { throw 'Invalid Windows candidate' }
 if ($Distribution -eq 'signed' -and ($CertificateThumbprint -notmatch '^[a-fA-F0-9]{40}$' -or $TimestampUrl -notmatch '^https://')) {
     throw 'Signed mode requires a certificate fingerprint and HTTPS timestamp URL'
 }
@@ -21,8 +21,11 @@ $previousTimestamp = $env:SNIP2PIN_SIGN_TIMESTAMP
 New-Item -ItemType Directory -Path $temporary | Out-Null
 try {
     Expand-Archive -LiteralPath (Join-Path $Candidate $candidateArchive[0].file) -DestinationPath $temporary
-    $expectedFiles = @('LICENSE', 'README.txt', 'snip2pin.exe', 'THIRD_PARTY_NOTICES.txt') | Sort-Object
-    $actualFiles = @(Get-ChildItem -LiteralPath $temporary -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($temporary, $_.FullName) }) | Sort-Object
+    . "$PSScriptRoot/payload.ps1"
+    $expectedFiles = $payloadFiles | Sort-Object
+    $actualFiles = @(Get-ChildItem -LiteralPath $temporary -Recurse -File | ForEach-Object {
+        [IO.Path]::GetRelativePath($temporary, $_.FullName).Replace('\', '/')
+    }) | Sort-Object
     if (Compare-Object $expectedFiles $actualFiles) { throw 'Unexpected Windows candidate payload' }
     $binary = Join-Path $temporary 'snip2pin.exe'
     if ((Get-AuthenticodeSignature -LiteralPath $binary).Status -ne 'NotSigned') { throw 'Candidate must contain an unsigned executable' }
@@ -38,7 +41,8 @@ try {
     $installer = Join-Path ([IO.Path]::GetFullPath($OutputDirectory)) "$stem-Setup.exe"
     if ((Test-Path -LiteralPath $archive) -or (Test-Path -LiteralPath $installer)) { throw 'Refusing to overwrite final packages' }
     & "$PSScriptRoot/archive.ps1" $temporary $archive
-    $definitions = @("/DPAYLOAD=$temporary", "/DOUTPUT=$installer", "/DVERSION=$($manifest.version)")
+    $versionCore = ($manifest.version -split '-', 2)[0]
+    $definitions = @("/DPAYLOAD=$temporary", "/DOUTPUT=$installer", "/DVERSION=$($manifest.version)", "/DVERSION_CORE=$versionCore")
     if ($Distribution -eq 'signed') { $definitions += "/DSIGN_SCRIPT=$PSScriptRoot/sign-file.ps1" }
     & makensis /V2 @definitions "$PSScriptRoot/installer.nsi"
     if ($LASTEXITCODE -ne 0) { throw 'NSIS installer build failed' }

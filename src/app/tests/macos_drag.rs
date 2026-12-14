@@ -31,32 +31,16 @@ impl Fixture {
         let ctx = egui::Context::default();
         ctx.set_embed_viewports(false);
         let mut app = tiny_pin_app(&ctx);
-        let pin = &app.pins[&1];
-        let second = Pin {
-            zoom: platform::pin_zoom::PinZoom::new(2),
-            lock_limits: None,
-            name: String::new(),
-            texture: pin.texture.clone(),
-            pixels: pin.pixels.clone(),
-            initial: pin.initial,
-            display_scale: pin.display_scale,
-            screen: pin.screen,
-            screen_areas: pin.screen_areas.clone(),
-            session: pin.session,
-            first_frame_drawn: Arc::new(AtomicBool::new(false)),
-            locked: Arc::new(AtomicBool::new(false)),
-            show_requested: Cell::new(false),
-        };
-        app.pins.insert(2, second);
+        duplicate_first_test_pin(&mut app);
         let area = egui::Rect::from_min_max(egui::pos2(0.0, 30.0), egui::pos2(2560.0, 1440.0));
-        for pin in app.pins.values_mut() {
-            pin.screen = area;
-            pin.screen_areas = Arc::new(vec![area]);
+        for (_, pin) in app.session.pins.iter_mut() {
+            pin.window.work_areas = Arc::from([area]);
         }
-        app.demo = false;
+        app.test_fixtures = false;
         let mut setup = ctx.run_ui(egui::RawInput::default(), |ui| app.show_pins(ui.ctx()));
         setup.textures_delta.clear();
         let paint = app
+            .session
             .pins
             .keys()
             .map(|&id| {
@@ -187,67 +171,6 @@ fn first_press_keeps_its_native_event_across_multiple_ui_passes() {
 }
 
 #[test]
-fn queued_body_drag_cannot_consume_a_later_copy_or_close_press() {
-    for size in [
-        egui::vec2(196.0, 137.0),
-        egui::vec2(62.0, 120.0),
-        egui::vec2(32.0, 120.0),
-    ] {
-        let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-        let row = pin::toolbar_geometry(bounds, &[], bounds, 1.0).expect("toolbar");
-        for index in 0..row.count {
-            let fixture = Fixture::with_size(size);
-            let body = egui::pos2(size.x / 2.0, size.y - 20.0);
-            fixture.paint(1, body, None, false).textures_delta.clear();
-            fixture.observe(NSEventType::LeftMouseDown, 22, 1, body);
-            fixture
-                .paint(1, body, Some(true), false)
-                .textures_delta
-                .clear();
-            let queued = fixture.requests();
-            assert_eq!(queued.len(), 1);
-            fixture.observe(NSEventType::LeftMouseUp, 22, 1, body);
-            fixture
-                .paint(1, body, Some(false), false)
-                .textures_delta
-                .clear();
-
-            let step = pin::METRICS.button + pin::METRICS.button_gap;
-            let button = row.bounds.min
-                + egui::Vec2::splat(pin::METRICS.button / 2.0)
-                + egui::vec2(index as f32 * step, 0.0);
-            fixture.paint(1, button, None, false).textures_delta.clear();
-            fixture.observe(NSEventType::LeftMouseDown, 22, 2, button);
-            fixture
-                .paint(1, button, Some(true), false)
-                .textures_delta
-                .clear();
-            let current = fixture
-                .app
-                .pin_drag
-                .requests()
-                .current()
-                .expect("button press");
-            assert_ne!(queued[0].1, current);
-            assert!(
-                fixture.requests().is_empty(),
-                "controls must not initiate a drag"
-            );
-            assert!(
-                fixture
-                    .app
-                    .pin_drag
-                    .take_for_test(queued[0].1, 22, true)
-                    .is_none()
-            );
-            assert_eq!(fixture.app.pin_drag.requests().current(), Some(current));
-            fixture.observe(NSEventType::LeftMouseUp, 22, 2, button);
-            assert!(fixture.app.pin_drag.requests().current().is_none());
-        }
-    }
-}
-
-#[test]
 fn an_old_pin_request_preserves_another_pins_current_drag() {
     let fixture = Fixture::new();
     let body = egui::pos2(90.0, 80.0);
@@ -310,27 +233,6 @@ fn missing_or_released_native_press_never_falls_back_to_current_event() {
                 .all(|viewport| !viewport.commands.contains(&ViewportCommand::StartDrag))
         );
     }
-}
-
-#[test]
-fn older_ui_input_cannot_adopt_a_newer_native_button_press() {
-    let fixture = Fixture::new();
-    let body = egui::pos2(90.0, 80.0);
-    fixture.paint(1, body, None, false).textures_delta.clear();
-    fixture.observe(NSEventType::LeftMouseDown, 22, 1, body);
-    fixture.observe(NSEventType::LeftMouseUp, 22, 1, body);
-    let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, fixture.size);
-    let controls = pin::toolbar_geometry(bounds, &[], bounds, 1.0).expect("controls");
-    let button = controls.bounds.center();
-    fixture.observe(NSEventType::LeftMouseDown, 22, 2, button);
-    let current = fixture.app.pin_drag.requests().current().expect("new down");
-    // Replay an older RawInput while AppKit has already observed the next click.
-    fixture
-        .paint(1, body, Some(true), false)
-        .textures_delta
-        .clear();
-    assert!(fixture.requests().is_empty());
-    assert_eq!(fixture.app.pin_drag.requests().current(), Some(current));
 }
 
 #[test]

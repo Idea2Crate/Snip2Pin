@@ -12,8 +12,8 @@ on:
       validation_profile:
         description: Build profile for retained test packages
         type: choice
-        options: [debug, release]
-        default: debug
+        options: [release, debug]
+        default: release
 permissions:
   contents: read
 concurrency:
@@ -65,7 +65,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '13.0'
       CARGO_BUILD_TARGET: ${{ matrix.target }}
       CARGO_TERM_COLOR: always
-      PACKAGE_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.validation_artifacts && inputs.validation_profile == 'release' && 'release' || 'debug' }}
+      PACKAGE_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.validation_artifacts && inputs.validation_profile == 'debug' && 'debug' || 'release' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -75,8 +75,11 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Repository checks
         run: cargo xtask check
-      - name: Release-profile application size (no packages/upload)
+      - name: Check the release size when retaining a debug package
+        if: env.PACKAGE_PROFILE == 'debug'
         run: cargo xtask check-release-size ${{ matrix.target }}
+      - name: Package structure, application size and CLI smoke check (no credentials/upload)
+        run: cargo xtask package ${{ matrix.target }} ${{ env.PACKAGE_PROFILE }}
       - name: Windows runtime dependency check
         if: runner.os == 'Windows'
         shell: pwsh
@@ -85,15 +88,15 @@ jobs:
           $tool = Get-Command llvm-readobj.exe -ErrorAction SilentlyContinue
           $reader = if ($tool) { $tool.Source } else { Join-Path $env:ProgramFiles 'LLVM/bin/llvm-readobj.exe' }
           if (!(Test-Path $reader -PathType Leaf)) { throw 'LLVM object reader is unavailable' }
-          $imports = & $reader --coff-imports "target/$env:CARGO_BUILD_TARGET/release/snip2pin.exe"
+          $binary = cargo xtask binary-path $env:CARGO_BUILD_TARGET release
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot locate the Windows release executable' }
+          $imports = & $reader --coff-imports $binary
           if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect Windows runtime imports' }
           $imports
           if ($imports -match '(?i)^\s*Name:\s*(vcruntime|msvcp|msvcr|concrt|vcomp)[^\r\n]*\.dll\s*$') {
             throw 'Windows packages must not require a separately installed Visual C++ runtime'
           }
-          ./packaging/windows/check-resources.ps1 -Executable "target/$env:CARGO_BUILD_TARGET/release/snip2pin.exe"
-      - name: Package structure and CLI smoke check (no credentials/upload)
-        run: cargo xtask package ${{ matrix.target }} ${{ env.PACKAGE_PROFILE }}
+          ./packaging/windows/check-resources.ps1 -Executable $binary
       - name: macOS packaging storage
         if: runner.os == 'macOS'
         shell: bash
@@ -118,7 +121,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Minimum supported Rust
-        run: cargo xtask check-msrv
+        run: cargo xtask check-msrv --install
+      - name: Minimum supported Rust for WebAssembly
+        if: runner.os == 'Linux'
+        run: cargo xtask check-msrv --web --install
       - name: Windows installer fixture and uninstall checks
         if: runner.os == 'Windows'
         shell: pwsh
@@ -126,19 +132,39 @@ jobs:
       - name: Debian package fixture and payload checks
         if: runner.os == 'Linux'
         run: cargo test --locked -p xtask debian_fixture -- --ignored
-      - name: Debian install and removal on a clean Ubuntu baseline
+      - name: Debian install, upgrade and removal on Ubuntu 24.04
         if: runner.os == 'Linux'
         shell: bash
         run: |
+          baseline=$(mktemp "$RUNNER_TEMP/snip2pin-upgrade.XXXXXXXX")
+          trap 'rm -f -- "$baseline"' EXIT
+          curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 60 \
+            --output "$baseline" \
+            https://github.com/Idea2Crate/Snip2Pin/releases/download/v0.9.0/Snip2Pin-0.9.0-x86_64-unknown-linux-gnu-unverified.deb
+          printf '%s  %s\n' '08fed660c1992bd57117bb81883b3158c000beecde20ef6e0414776350bf979b' "$baseline" | sha256sum --check --strict
+          chmod 644 "$baseline"
           docker run --rm --env DEBIAN_FRONTEND=noninteractive --volume "$PWD/.build/unverified-final/${{ matrix.target }}:/packages:ro" \
+            --volume "$baseline:/baseline.deb:ro" \
             ubuntu:24.04@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac \
             bash -eu -c '
+              set -- /packages/*.deb
+              test "$#" -eq 1
+              candidate=$1
+              baseline_version=$(dpkg-deb --field /baseline.deb Version)
+              candidate_version=$(dpkg-deb --field "$candidate" Version)
+              app_version=${candidate_version/\~/-}
+              dpkg --compare-versions "$baseline_version" lt "$candidate_version"
               apt-get update
-              apt-get install --yes /packages/*.deb
+              apt-get install --yes "$candidate"
               test -r /usr/share/fonts/truetype/wqy/wqy-microhei.ttc
-              snip2pin --version
-              apt-get install --yes --reinstall /packages/*.deb
-              snip2pin --version
+              test "$(snip2pin --version)" = "Snip2Pin $app_version"
+              apt-get install --yes --reinstall "$candidate"
+              test "$(snip2pin --version)" = "Snip2Pin $app_version"
+              apt-get remove --yes snip2pin
+              apt-get install --yes /baseline.deb
+              test "$(snip2pin --version)" = "Snip2Pin $baseline_version"
+              apt-get install --yes "$candidate"
+              test "$(snip2pin --version)" = "Snip2Pin $app_version"
               apt-get remove --yes snip2pin
               hash -r
               test ! -e /usr/bin/snip2pin
@@ -153,7 +179,7 @@ jobs:
           persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2
         with:
-          arguments: --locked
+          arguments: --workspace --locked
   preview:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -168,4 +194,4 @@ jobs:
       - name: Check shared Rust UI for WebAssembly (no desktop or system services)
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo clippy --locked --package snip2pin-preview --target wasm32-unknown-unknown -- -D warnings
+          cargo clippy --locked --package snip2pin --bin snip2pin --target wasm32-unknown-unknown -- -D warnings

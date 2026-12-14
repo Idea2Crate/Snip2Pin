@@ -1,10 +1,15 @@
 //! Source-backed notices from the pinned cargo-about collector, plus font assets.
-use crate::{Result, output};
+use crate::{Result, execute, output};
 use serde::Deserialize;
 use serde_json::Value;
-use std::{collections::BTreeSet, fs, path::Path, process::Command};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::Path,
+    process::{Command, Stdio},
+};
 
-const VERSION: &str = "cargo-about 0.9.2";
+const VERSION: &str = "0.9.2";
 const REVIEWED: &str = include_str!("../../packaging/licenses/reviewed.json");
 const FONTS: &[(&str, &str)] = &[
     (
@@ -37,35 +42,40 @@ struct Reviewed {
 }
 
 pub fn write(destination: &Path) -> Result {
-    write_for(destination, false)
+    write_for(Path::new("."), destination, false)
 }
 
 pub fn write_web(destination: &Path) -> Result {
-    write_for(destination, true)
+    write_for(Path::new("."), destination, true)
 }
 
-fn write_for(destination: &Path, web: bool) -> Result {
-    if output(
-        Command::new("cargo-about")
-            .arg("--version")
-            .current_dir(crate::root()?),
-    )? != VERSION
-    {
-        return Err(format!("license generation requires {VERSION}").into());
+fn write_for(workspace: &Path, destination: &Path, web: bool) -> Result {
+    let install = format!("cargo install cargo-about --version {VERSION} --locked --features cli");
+    let installed = output(Command::new("cargo-about").arg("--version")).map_err(|error| {
+        format!("could not run cargo-about on PATH ({error}). Run `{install}`.")
+    })?;
+    if installed != format!("cargo-about {VERSION}") {
+        return Err(
+            format!("found {installed}, expected cargo-about {VERSION}. Run `{install}`.").into(),
+        );
     }
+    // Resolve all locked crate sources even on a runner building only one target.
+    // The collector then reads only those sources and the checked-in notices.
+    execute(
+        crate::cargo()
+            .args(["metadata", "--locked", "--format-version", "1"])
+            .stdout(Stdio::null())
+            .current_dir(workspace),
+    )?;
     let directory = tempfile::tempdir()?;
     let collected = directory.path().join("licenses.json");
     let mut command = Command::new("cargo-about");
     command
         .args([
             "generate",
-            "--locked",
+            "--frozen",
             "--manifest-path",
-            if web {
-                "preview/Cargo.toml"
-            } else {
-                "Cargo.toml"
-            },
+            "Cargo.toml",
             "--config",
             "about.toml",
             "--format",
@@ -74,23 +84,25 @@ fn write_for(destination: &Path, web: bool) -> Result {
         ])
         .arg("--output-file")
         .arg(&collected)
-        .current_dir(crate::root()?);
+        .current_dir(workspace);
     if web {
-        command.args(["--target", "wasm32-unknown-unknown"]);
+        command.args(["--target", crate::WASM_TARGET]);
     }
     output(&mut command)?;
     let data: Value = serde_json::from_slice(&fs::read(collected)?)?;
     let reviewed: Vec<Reviewed> = serde_json::from_str(REVIEWED)?;
-    fs::write(destination, render(&data, &reviewed, web)?)?;
+    fs::write(destination, render(workspace, &data, &reviewed, web)?)?;
     Ok(())
 }
 
-fn checked_text(path: &Path, checksum: &str) -> Result<String> {
+pub(crate) fn checked_text(path: &Path, checksum: &str) -> Result<String> {
     let bytes = fs::read(path)?;
-    if crate::package::digest(path)? != checksum {
-        return Err(
-            "reviewed license source changed; review its attribution before packaging".into(),
-        );
+    if crate::package::sha256(&bytes) != checksum {
+        return Err(format!(
+            "reviewed license checksum changed for {}; review its attribution before packaging",
+            path.display()
+        )
+        .into());
     }
     let text = String::from_utf8(bytes)?;
     if text.trim().is_empty() {
@@ -132,7 +144,11 @@ fn append_declared_license(package: &Value, text: &mut String) -> Result {
     Ok(())
 }
 
-fn reviewed_declaration(package: &Value, reviewed: &[Reviewed]) -> Result<String> {
+fn reviewed_declaration(
+    workspace: &Path,
+    package: &Value,
+    reviewed: &[Reviewed],
+) -> Result<String> {
     let name = package_name(package)?;
     let entry = reviewed.iter().find(|entry| package["name"] == entry.name && package["version"] == entry.version)
         .ok_or_else(|| format!("missing source-backed license text for {name}; review the published upstream sources"))?;
@@ -153,7 +169,7 @@ fn reviewed_declaration(package: &Value, reviewed: &[Reviewed]) -> Result<String
     );
     if let Some(statement) = &entry.statement {
         text.push_str(&checked_text(
-            &crate::root()?.join(statement),
+            &workspace.join(statement),
             entry
                 .statement_sha256
                 .as_deref()
@@ -163,7 +179,7 @@ fn reviewed_declaration(package: &Value, reviewed: &[Reviewed]) -> Result<String
     Ok(text)
 }
 
-fn render(data: &Value, reviewed: &[Reviewed], web: bool) -> Result<String> {
+fn render(workspace: &Path, data: &Value, reviewed: &[Reviewed], web: bool) -> Result<String> {
     let scope = if web {
         "browser demo's normal dependencies for WebAssembly"
     } else {
@@ -187,7 +203,7 @@ fn render(data: &Value, reviewed: &[Reviewed], web: bool) -> Result<String> {
             covered.insert(name.clone());
             names.push(name);
             if license["source_path"].is_null() {
-                text.push_str(&reviewed_declaration(package, reviewed)?);
+                text.push_str(&reviewed_declaration(workspace, package, reviewed)?);
             }
         }
         let label = if license["source_path"].is_null() {
@@ -228,7 +244,7 @@ fn render(data: &Value, reviewed: &[Reviewed], web: bool) -> Result<String> {
     }
     if !web {
         let nsis = checked_text(
-            &crate::root()?.join("packaging/licenses/NSIS-3.13-COPYING.txt"),
+            &workspace.join("packaging/licenses/NSIS-3.13-COPYING.txt"),
             "9afab55b28917f993049218d52d5ed9ec56498bc6d53fe422aea5b60c867ee4b",
         )?;
         text.push_str(&format!("\n\n=== NSIS 3.13: Windows installer runtime only ===\nOfficial distribution copyright and license information:\n{nsis}\n"));
@@ -243,7 +259,7 @@ mod tests {
     #[test]
     fn unknown_canonical_fallbacks_are_rejected() {
         let package = serde_json::json!({"name":"unknown", "version":"1.0.0"});
-        assert!(reviewed_declaration(&package, &[]).is_err());
+        assert!(reviewed_declaration(Path::new("."), &package, &[]).is_err());
     }
 
     #[test]
@@ -274,11 +290,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires pinned cargo-about and upstream license downloads; packaging also runs this collection"]
+    #[ignore = "requires pinned cargo-about and cached workspace dependencies; packaging also runs this collection"]
     fn notices_keep_all_four_embedded_font_attributions() {
         let directory = tempfile::tempdir().expect("temporary notices");
         let path = directory.path().join("notices.txt");
-        let result = write(&path);
+        let result = write_for(&crate::root().expect("workspace"), &path, false);
         result.expect("source-backed notices");
         let text = fs::read_to_string(path).expect("generated notices");
         eprintln!("Generated source-backed notices: {} bytes", text.len());
@@ -289,6 +305,7 @@ mod tests {
             "Copyright (c) 2014 John Slegers",
             "NSIS 3.13: Windows installer runtime only",
             "miow\nCopyright (c) 2014 Alex Crichton",
+            "Copyright (c) 2024 RustO Contributors",
         ] {
             assert!(text.contains(marker), "missing {marker}");
         }
