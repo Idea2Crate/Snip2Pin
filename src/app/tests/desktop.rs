@@ -562,6 +562,7 @@ fn background_bootstrap_keeps_capture_layers_available_without_painting_home() {
             .contains(&ViewportCommand::Visible(false))
     );
     let layer = &output.viewport_output[&layer_id(display_id)];
+    assert_eq!(layer.builder.transparent, Some(true));
     assert_eq!(layer.builder.mouse_passthrough, Some(true));
     assert_eq!(layer.builder.active, Some(false));
     assert_ne!(layer.builder.fullscreen, Some(true));
@@ -593,6 +594,13 @@ fn opening_home_restores_a_minimized_window_before_requesting_focus() {
         app.tray_action(crate::tray::Action::Home, ctx);
     });
     let commands = &output.viewport_commands[&ViewportId::ROOT];
+    #[cfg(target_os = "macos")]
+    assert!(
+        commands
+            .iter()
+            .take_while(|command| **command != ViewportCommand::Visible(true))
+            .any(|command| *command == ViewportCommand::Transparent(false))
+    );
     let restored = commands
         .iter()
         .position(|command| *command == ViewportCommand::Minimized(false))

@@ -386,6 +386,16 @@ pub fn show_startup_error(error: &str) {
     }
 }
 
+pub fn prepare_home_window(ctx: &egui::Context) {
+    use egui::{ViewportCommand, ViewportId};
+    // The shared GL config needs alpha for capture layers. Restore AppKit's
+    // window background only on Home once it leaves transparent bootstrap.
+    #[cfg(target_os = "macos")]
+    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Transparent(false));
+    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Decorations(true));
+    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::MousePassthrough(false));
+}
+
 pub fn window_options(options: eframe::NativeOptions) -> eframe::NativeOptions {
     #[cfg(target_os = "macos")]
     if std::env::args().any(|arg| arg == "--background") {

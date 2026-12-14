@@ -440,14 +440,9 @@ impl Snip2Pin {
                 Ok(tray) => Some(tray),
                 Err(error) => {
                     message = Some(Text::TrayError.context(error));
+                    platform::prepare_home_window(&cc.egui_ctx);
                     cc.egui_ctx
                         .send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
-                    cc.egui_ctx
-                        .send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Decorations(true));
-                    cc.egui_ctx.send_viewport_cmd_to(
-                        ViewportId::ROOT,
-                        ViewportCommand::MousePassthrough(false),
-                    );
                     None
                 }
             }
@@ -839,11 +834,7 @@ impl Snip2Pin {
                         egui::WindowLevel::Normal
                     }),
                 );
-                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Decorations(true));
-                ctx.send_viewport_cmd_to(
-                    ViewportId::ROOT,
-                    ViewportCommand::MousePassthrough(false),
-                );
+                platform::prepare_home_window(ctx);
                 ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
                 ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Minimized(false));
                 // Visible(true) can make Home key before egui-winit handles
@@ -939,11 +930,7 @@ impl Snip2Pin {
             false
         } else {
             if self.booting {
-                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Decorations(true));
-                ctx.send_viewport_cmd_to(
-                    ViewportId::ROOT,
-                    ViewportCommand::MousePassthrough(false),
-                );
+                platform::prepare_home_window(ctx);
             }
             self.booting = false;
             true
