@@ -84,6 +84,39 @@ fn main() {
             platform::prepare_floating_windows().expect("prepare native windows");
             let thread = objc2::MainThreadMarker::new().expect("main thread");
             let app = objc2_app_kit::NSApplication::sharedApplication(thread);
+            for background in [false, true] {
+                let ctx = egui::Context::default();
+                let title = format!("Snip2Pin Home {background}");
+                let home = event_loop
+                    .create_window(
+                        Window::default_attributes()
+                            .with_title(&title)
+                            .with_transparent(true)
+                            .with_decorations(!background)
+                            .with_visible(false),
+                    )
+                    .expect("hidden home window");
+                let native = app
+                    .windows()
+                    .iter()
+                    .find(|window| window.title().to_string() == title)
+                    .expect("home");
+                let output =
+                    ctx.run_logic(&egui::RawInput::default(), platform::home_window::prepare);
+                egui_winit::process_viewport_commands(
+                    &ctx,
+                    &mut Default::default(),
+                    output.viewport_commands[&egui::ViewportId::ROOT].clone(),
+                    &home,
+                    &mut Vec::new(),
+                );
+                assert!(
+                    native.isOpaque(),
+                    "transparent Home, background={background}"
+                );
+                assert!(!native.titlebarAppearsTransparent());
+                assert!(!native.isVisible());
+            }
             let windows = app.windows();
             assert_eq!(
                 windows

@@ -29,6 +29,7 @@ use super::editor::route_toolbar_focus;
 use super::editor_host::EditorHost;
 use super::session::AppSession;
 use super::window::{ImageTransfer, PinWindow, pin_builder, pin_id};
+use crate::platform::home_window::{self, HomeWindowBackend, Native};
 use crate::platform::{self, Shortcut};
 
 const SHORTCUT_SUPPRESSION: Duration = Duration::from_millis(200);
@@ -440,14 +441,9 @@ impl Snip2Pin {
                 Ok(tray) => Some(tray),
                 Err(error) => {
                     message = Some(Text::TrayError.context(error));
+                    home_window::prepare(&cc.egui_ctx);
                     cc.egui_ctx
                         .send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
-                    cc.egui_ctx
-                        .send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Decorations(true));
-                    cc.egui_ctx.send_viewport_cmd_to(
-                        ViewportId::ROOT,
-                        ViewportCommand::MousePassthrough(false),
-                    );
                     None
                 }
             }
@@ -839,18 +835,11 @@ impl Snip2Pin {
                         egui::WindowLevel::Normal
                     }),
                 );
-                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Decorations(true));
-                ctx.send_viewport_cmd_to(
-                    ViewportId::ROOT,
-                    ViewportCommand::MousePassthrough(false),
-                );
+                home_window::prepare(ctx);
                 ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
                 ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Minimized(false));
-                // Visible(true) can make Home key before egui-winit handles
-                // Focus, causing its key-window guard to skip app activation.
-                #[cfg(target_os = "macos")]
                 if !self.uses_test_fixtures()
-                    && let Err(error) = platform::activate_application()
+                    && let Err(error) = Native::activate()
                 {
                     self.session.message = Some(error);
                 }
@@ -939,11 +928,7 @@ impl Snip2Pin {
             false
         } else {
             if self.booting {
-                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Decorations(true));
-                ctx.send_viewport_cmd_to(
-                    ViewportId::ROOT,
-                    ViewportCommand::MousePassthrough(false),
-                );
+                home_window::prepare(ctx);
             }
             self.booting = false;
             true

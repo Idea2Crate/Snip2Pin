@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui::{Context, Id};
 
-use crate::platform;
+use crate::platform::home_window::{HomeWindowBackend, Native};
 use snip2pin::ui;
 
 pub(super) type Relaunch = Arc<Mutex<Option<std::process::Command>>>;
@@ -16,8 +16,7 @@ pub(super) fn take_relaunch(ctx: &Context) -> Relaunch {
 pub(crate) fn run() {
     if let Err(error) = launch() {
         eprintln!("{}: {error}", snip2pin::APP_NAME);
-        #[cfg(target_os = "windows")]
-        platform::show_startup_error(&error.to_string());
+        Native::show_startup_error(&error.to_string());
         std::process::exit(1);
     }
 }
@@ -33,32 +32,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    #[cfg(target_os = "macos")]
-    if action.as_deref() == Some("--check-installation") {
-        platform::macos_access::check_installation()?;
-        println!(
-            "Installation identity and registration verified: {}",
-            snip2pin::APP_ID
-        );
-        return Ok(());
-    }
-    #[cfg(target_os = "macos")]
-    if action.as_deref() == Some("--check-identity-migration") {
-        let target = arguments
-            .next()
-            .ok_or("--check-identity-migration needs an application path")?;
-        platform::macos_access::check_identity_migration(std::path::Path::new(&target))?;
-        return Ok(());
-    }
-    #[cfg(target_os = "macos")]
-    if action.as_deref() == Some("--selected-icon") {
-        println!(
-            "{}",
-            match platform::macos_icon::selected_variant()? {
-                snip2pin::icon::Variant::Line => "line",
-                snip2pin::icon::Variant::Metal => "metal",
-            }
-        );
+    if Native::handle_command(action.as_deref(), &mut arguments)? {
         return Ok(());
     }
     let background = action.as_deref() == Some("--background");
@@ -68,7 +42,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
     let create_app = super::super::create_app();
     eframe::run_native(
         snip2pin::APP_NAME,
-        platform::window_options(options),
+        options,
         Box::new(move |cc| {
             cc.egui_ctx
                 .data_mut(|data| data.insert_temp(Id::unique(RELAUNCH), relaunch_request));
@@ -86,7 +60,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn startup_options(background: bool) -> Result<eframe::NativeOptions, snip2pin::i18n::Message> {
-    Ok(eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title(snip2pin::APP_NAME)
             .with_app_id(snip2pin::APP_ID)
@@ -99,28 +73,13 @@ fn startup_options(background: bool) -> Result<eframe::NativeOptions, snip2pin::
             .with_has_shadow(!background)
             .with_active(!background)
             .with_mouse_passthrough(background)
-            .with_icon(startup_window_icon()?)
+            .with_icon(Native::startup_window_icon()?)
             .with_resizable(true),
         centered: true,
         ..Default::default()
-    })
-}
-
-#[cfg(target_os = "macos")]
-fn startup_window_icon() -> Result<eframe::egui::IconData, snip2pin::i18n::Message> {
-    // eframe treats Some(empty) as "keep the bundle icon". None would install
-    // its own fallback. Runtime choices use our owned-buffer AppKit adapter.
-    Ok(eframe::egui::IconData::default())
-}
-
-#[cfg(not(target_os = "macos"))]
-fn startup_window_icon() -> Result<eframe::egui::IconData, snip2pin::i18n::Message> {
-    Ok(eframe::egui::IconData {
-        rgba: snip2pin::icon::render(snip2pin::icon::Variant::Line, snip2pin::icon::WINDOW_SIZE)?
-            .into_raw(),
-        width: snip2pin::icon::WINDOW_SIZE,
-        height: snip2pin::icon::WINDOW_SIZE,
-    })
+    };
+    Native::configure(&mut options, background);
+    Ok(options)
 }
 
 #[cfg(test)]
@@ -135,16 +94,5 @@ mod tests {
                 Some(eframe::egui::WindowLevel::Normal)
             );
         }
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn macos_startup_preserves_the_bundle_icon_until_the_native_preference_update() {
-        let icon = super::startup_window_icon().expect("startup icon");
-        assert_eq!(
-            icon,
-            eframe::egui::IconData::default(),
-            "a nonempty startup icon schedules an eframe Dock override before preferences apply"
-        );
     }
 }
