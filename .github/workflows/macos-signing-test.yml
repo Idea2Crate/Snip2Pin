@@ -1,0 +1,84 @@
+name: Test macOS screen permission across upgrades
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: macos-signing-test
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Idea2Crate/Snip2Pin'
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          lfs: true
+      - uses: ./.github/actions/setup
+      - name: Build and validate the replacement from this exact main revision
+        run: |
+          cargo xtask package aarch64-apple-darwin release
+          cargo xtask verify-candidate .build/packages/release/aarch64-apple-darwin aarch64-apple-darwin
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-replacement
+          path: .build/packages/release/aarch64-apple-darwin/*-unsigned.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: macos-15
+    environment: release
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unsigned-replacement
+          path: replacement
+      - name: Prepare two different production bundles without running either
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir A B mounted
+          ditto -x -k replacement/*-unsigned.zip B
+          curl -fsSL --retry 3 -o baseline.dmg https://github.com/Idea2Crate/Snip2Pin/releases/download/v1.0.0-alpha.1/Snip2Pin-1.0.0-alpha.1-aarch64-apple-darwin-unverified.dmg
+          echo '1cd2f48220c278cd1dd64757629ae303a6fe94bede49d6cb47ceec41adc92e31  baseline.dmg' | shasum -a 256 -c -
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$PWD/mounted" baseline.dmg
+          trap 'hdiutil detach "$PWD/mounted"' EXIT
+          ditto mounted/Snip2Pin.app A/Snip2Pin.app
+          for app in A/Snip2Pin.app B/Snip2Pin.app; do
+            test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = io.github.Snip2Pin.Snip2Pin
+            lipo "$app/Contents/MacOS/snip2pin" -verify_arch arm64
+          done
+          test "$(shasum -a 256 {A,B}/Snip2Pin.app/Contents/MacOS/snip2pin | awk '{print $1}' | sort -u | wc -l)" -eq 2
+      - name: Sign with the dedicated distribution certificate
+        env:
+          MACOS_SELF_SIGNED_P12_BASE64: ${{ secrets.MACOS_SELF_SIGNED_P12_BASE64 }}
+          MACOS_SELF_SIGNED_P12_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_P12_PASSWORD }}
+        run: bash packaging/macos/ci-sign-upgrade.sh
+      - name: Verify both directions after removing the keychain
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash packaging/macos/signing.sh --verify-update B/Snip2Pin.app A/Snip2Pin.app
+          bash packaging/macos/signing.sh --verify-update A/Snip2Pin.app B/Snip2Pin.app
+          mkdir validation
+          for build in A B; do
+            codesign -d -r- -vv "$build/Snip2Pin.app"
+            ditto -c -k --keepParent "$build/Snip2Pin.app" "validation/$build.zip"
+          done
+          cd validation
+          shasum -a 256 A.zip B.zip > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-arm64-self-signed-upgrade-test
+          path: validation/
+          if-no-files-found: error
+          retention-days: 1
