@@ -280,7 +280,7 @@ fn help_menu_requests_the_user_guide_without_showing_home_or_capturing() {
 }
 
 #[test]
-fn language_changes_preserve_pins_preferences_and_retranslate_existing_messages() {
+fn language_changes_preserve_pins_preferences_and_existing_messages() {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);
     let mut app = tiny_pin_app(&ctx);
@@ -291,7 +291,8 @@ fn language_changes_preserve_pins_preferences_and_retranslate_existing_messages(
     let original = app.session.launcher.preferences;
     let pixels = app.session.pins[&1].content.bitmap().pixels.clone();
     let initial = app.session.pins[&1].window.initial;
-    app.session.message = Some(Text::ShortcutError.context(Text::ShortcutModifiers.into()));
+    let message = Text::ShortcutError.context(Text::ShortcutModifiers.into());
+    app.session.message = Some(message.clone());
     for (language, locale) in [
         (Language::English, Locale::English),
         (Language::Chinese, Locale::Chinese),
@@ -321,13 +322,7 @@ fn language_changes_preserve_pins_preferences_and_retranslate_existing_messages(
             &app.session.pins[&1].content.bitmap().pixels
         ));
         assert_eq!(app.session.pins[&1].window.initial, initial);
-        let message = app
-            .session
-            .message
-            .as_ref()
-            .expect("existing message")
-            .render(locale);
-        assert!(message.contains(locale.text(Text::ShortcutModifiers)));
+        assert_eq!(app.session.message.as_ref(), Some(&message));
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.show_pins(ui.ctx()));
         output.textures_delta.clear();
         assert!(

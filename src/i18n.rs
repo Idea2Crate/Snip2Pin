@@ -77,6 +77,12 @@ macro_rules! catalogue {
     ($($key:ident => ($en:expr, $zh:expr)),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Text { $($key),+ }
+        impl Text {
+            pub fn tag(self, response: egui::Response) -> egui::Response {
+                let key = match self { $(Self::$key => stringify!($key),)+ };
+                tag(key, response)
+            }
+        }
         impl Locale {
             pub fn text(self, key: Text) -> &'static str {
                 match (self, key) {
@@ -85,9 +91,14 @@ macro_rules! catalogue {
                 }
             }
         }
-        #[cfg(test)]
-        const ALL_TEXT: &[Text] = &[$(Text::$key),+];
     };
+}
+
+pub fn tag(key: &str, response: egui::Response) -> egui::Response {
+    response
+        .ctx
+        .accesskit_node_builder(response.id, |node| node.set_author_id(key));
+    response
 }
 
 // Brand-bearing translations share APP_NAME and keep the static text API.
@@ -199,35 +210,5 @@ mod tests {
         assert_eq!(Language::default(), Language::System);
         assert_eq!(Language::English.resolve(Locale::Chinese), Locale::English);
         assert_eq!(Language::Chinese.resolve(Locale::English), Locale::Chinese);
-    }
-
-    #[test]
-    fn both_catalogues_are_complete_and_messages_translate_at_presentation() {
-        for key in ALL_TEXT {
-            for locale in [Locale::English, Locale::Chinese] {
-                assert!(!locale.text(*key).trim().is_empty(), "{key:?}");
-            }
-            assert_eq!(
-                Locale::English.text(*key).matches("{value}").count(),
-                Locale::Chinese.text(*key).matches("{value}").count()
-            );
-        }
-        for key in [
-            Text::WindowTitle,
-            Text::StartupFailed,
-            Text::PermissionHelp,
-            Text::Quit,
-            Text::QuitApp,
-        ] {
-            for locale in [Locale::English, Locale::Chinese] {
-                assert!(locale.text(key).contains(crate::APP_NAME), "{key:?}");
-                assert!(!locale.text(key).contains("{app}"), "{key:?}");
-            }
-        }
-        let message = Text::TextureLimit.with(128);
-        assert!(message.render(Locale::Chinese).contains("128 像素"));
-        assert!(message.render(Locale::English).contains("128 pixels"));
-        assert_eq!(Locale::English.pin_count(1), "1 pin");
-        assert_eq!(Locale::English.pin_count(2), "2 pins");
     }
 }

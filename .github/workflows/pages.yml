@@ -43,10 +43,10 @@ jobs:
       - name: Verify and extract the Virtual Desktop release
         shell: bash
         run: |
-          archive="$RUNNER_TEMP/i2app-v1.0.0-alpha.1-x86_64-unknown-linux-gnu.tar.gz"
+          archive="$RUNNER_TEMP/i2app-v1.0.0-alpha.2-x86_64-unknown-linux-gnu.tar.gz"
           curl --fail --location --silent --show-error --retry 3 --output "$archive" \
-            "https://github.com/Idea2Crate/Idea2Crate/releases/download/v1.0.0-alpha.1/${archive##*/}"
-          printf '%s  %s\n' '3c4f57c907583b9af82256fb07e0c5d03b4279cfe1734a422b1c99fe54278d3b' "$archive" | sha256sum --check --strict
+            "https://github.com/Idea2Crate/Idea2Crate/releases/download/v1.0.0-alpha.2/${archive##*/}"
+          printf '%s  %s\n' '4ed3b5704296767663e6162caa421e1250039aa96cf1e4466f17ca8282774460' "$archive" | sha256sum --check --strict
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           echo "VIRTUAL_DESKTOP_CLI=$RUNNER_TEMP/virtual-desktop/bin/i2app" >> "$GITHUB_ENV"
       - name: Build optimized demo and license notices
@@ -76,7 +76,7 @@ jobs:
         run: |
           cargo xtask preview-package
           wasm=$(cargo xtask binary-path wasm32-unknown-unknown web)
-          "$VIRTUAL_DESKTOP_CLI" run "${wasm%.wasm}.i2app" --port 8768 --bind 127.0.0.1 &
+          "$VIRTUAL_DESKTOP_CLI" run "${wasm%.wasm}.i2app" --no-system-clipboard --port 8768 --bind 127.0.0.1 &
           desktop_server=$!
           trap 'kill "$desktop_server"' EXIT
           preview_url=http://127.0.0.1:8768/

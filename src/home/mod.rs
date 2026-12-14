@@ -197,10 +197,12 @@ pub fn show(ui: &mut egui::Ui, state: &State, model: Model<'_>) -> Option<Action
                     );
                 });
                 ui.add_space(LAUNCHER.section_gap);
-                ui.label(
-                    RichText::new(text(Text::Heading))
-                        .size(LAUNCHER.heading)
-                        .strong(),
+                Text::Heading.tag(
+                    ui.label(
+                        RichText::new(text(Text::Heading))
+                            .size(LAUNCHER.heading)
+                            .strong(),
+                    ),
                 );
                 ui.weak(text(Text::Subtitle));
                 ui.add_space(LAUNCHER.section_gap);
@@ -217,13 +219,20 @@ pub fn show(ui: &mut egui::Ui, state: &State, model: Model<'_>) -> Option<Action
                 .fill(LAUNCHER.capture_fill)
                 .stroke(egui::Stroke::NONE)
                 .corner_radius(LAUNCHER.button_radius);
-                if ui
-                    .add_enabled_ui(
-                        model.capture.button_enabled(state.recording.active()),
-                        |ui| ui.add_sized([ui.available_width(), LAUNCHER.capture_height], capture),
+                if Text::Capture
+                    .tag(
+                        ui.add_enabled_ui(
+                            model.capture.button_enabled(state.recording.active()),
+                            |ui| {
+                                ui.add_sized(
+                                    [ui.available_width(), LAUNCHER.capture_height],
+                                    capture,
+                                )
+                            },
+                        )
+                        .inner
+                        .on_hover_ui(|ui| super::tooltip(ui, text(Text::CaptureHelp))),
                     )
-                    .inner
-                    .on_hover_ui(|ui| super::tooltip(ui, text(Text::CaptureHelp)))
                     .clicked()
                 {
                     action = Some(Action::Capture);
@@ -262,22 +271,19 @@ pub fn show(ui: &mut egui::Ui, state: &State, model: Model<'_>) -> Option<Action
                     } else {
                         Text::LocalShortcut.with(binding).render(locale)
                     };
-                    if action_row(
-                        ui,
-                        &label,
-                        if state.recording.active() {
-                            text(Text::CancelEdit)
-                        } else {
-                            text(Text::ChangeShortcut)
-                        },
-                        idle,
-                    )
-                    .clicked()
+                    let shortcut_action = if state.recording.active() {
+                        Text::CancelEdit
+                    } else {
+                        Text::ChangeShortcut
+                    };
+                    if shortcut_action
+                        .tag(action_row(ui, &label, text(shortcut_action), idle))
+                        .clicked()
                     {
                         action = Some(Action::RecordShortcut);
                     }
                     if state.recording.active() {
-                        ui.weak(text(Text::RecordShortcut));
+                        Text::RecordShortcut.tag(ui.weak(text(Text::RecordShortcut)));
                     }
                     if let Some(feedback) = state.recording.feedback() {
                         let (message, color) = match feedback {
@@ -375,21 +381,23 @@ pub fn show(ui: &mut egui::Ui, state: &State, model: Model<'_>) -> Option<Action
                         },
                     );
                     setting_row(ui, text(Text::Icon), LAUNCHER.control_width, |ui, label| {
-                        egui::ComboBox::from_id_salt("icon")
-                            .width(LAUNCHER.control_width.min(ui.available_width()))
-                            .truncate()
-                            .selected_text(preferences.icon.label(locale))
-                            .show_ui(ui, |ui| {
-                                for choice in [Icon::Auto, Icon::Line, Icon::Metal] {
-                                    ui.selectable_value(
-                                        &mut preferences.icon,
-                                        choice,
-                                        choice.label(locale),
-                                    );
-                                }
-                            })
-                            .response
-                            .labelled_by(label);
+                        Text::Icon.tag(
+                            egui::ComboBox::from_id_salt("icon")
+                                .width(LAUNCHER.control_width.min(ui.available_width()))
+                                .truncate()
+                                .selected_text(preferences.icon.label(locale))
+                                .show_ui(ui, |ui| {
+                                    for choice in [Icon::Auto, Icon::Line, Icon::Metal] {
+                                        choice.text().tag(ui.selectable_value(
+                                            &mut preferences.icon,
+                                            choice,
+                                            choice.label(locale),
+                                        ));
+                                    }
+                                })
+                                .response
+                                .labelled_by(label),
+                        );
                     });
                     setting_row(
                         ui,

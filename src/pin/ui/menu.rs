@@ -1,5 +1,6 @@
 //! Present pin commands as a compact page or an adjacent submenu.
 use super::{Action, MenuInput, PIN};
+use crate::i18n::{Text, tag};
 use eframe::egui::{self, Pos2, Rect, containers::menu::SubMenuButton};
 use snip2pin::pin::{MenuCommand, TextRecognition};
 
@@ -53,14 +54,17 @@ pub fn fallback_menu(
             egui::vec2(bounds.width(), height),
         );
         if row[0].is_none() {
+            let caption = if more { Text::Back } else { Text::MoreActions };
             let button = if more {
-                egui::Button::new(locale.text(crate::i18n::Text::Back))
+                egui::Button::new(locale.text(caption))
             } else {
-                egui::Button::new(locale.text(crate::i18n::Text::MoreActions))
-                    .right_text(SubMenuButton::arrow_atom(None))
+                egui::Button::new(locale.text(caption)).right_text(SubMenuButton::arrow_atom(None))
             };
             // Both pages use the same navigation control, at different positions.
-            if menu_button(ui, buttons.with("page"), rect, button, true).clicked() {
+            if caption
+                .tag(menu_button(ui, buttons.with("page"), rect, button, true))
+                .clicked()
+            {
                 MenuInput::set_more_actions(ui.ctx(), id, !more);
             }
             continue;
@@ -80,12 +84,15 @@ pub fn fallback_menu(
             } else {
                 command.text(locked, recognition)
             };
-            if menu_button(
-                ui,
-                buttons.with(command.key()),
-                rect,
-                command_button(locale.text(label), command, os),
-                command.enabled_in_menu(locked, editing, recognition),
+            if tag(
+                command.key(),
+                menu_button(
+                    ui,
+                    buttons.with(command.key()),
+                    rect,
+                    command_button(locale.text(label), command, os),
+                    command.enabled_in_menu(locked, editing, recognition),
+                ),
             )
             .clicked()
             {
@@ -119,12 +126,14 @@ pub fn floating_menu(
             command,
             ctx.os(),
         );
-        if ui
-            .add_enabled(
+        if tag(
+            command.key(),
+            ui.add_enabled(
                 command.enabled_in_menu(locked, editing, recognition),
                 button,
-            )
-            .clicked()
+            ),
+        )
+        .clicked()
         {
             selected = Some(Action::from_menu(id, command));
             ui.close();
@@ -146,12 +155,13 @@ pub fn floating_menu(
         for command in MenuCommand::PRIMARY {
             show_command(ui, command);
         }
-        SubMenuButton::new(locale.text(crate::i18n::Text::MoreActions)).ui(ui, |ui| {
+        let (submenu, _) = SubMenuButton::new(locale.text(Text::MoreActions)).ui(ui, |ui| {
             ui.set_width(width);
             for command in MenuCommand::secondary(recognition) {
                 show_command(ui, command);
             }
         });
+        Text::MoreActions.tag(submenu);
         show_command(ui, MenuCommand::Close);
     });
     if !open || selected.is_some() {

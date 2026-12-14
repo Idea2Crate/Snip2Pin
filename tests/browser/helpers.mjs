@@ -21,44 +21,59 @@ export function launchBrowser(args = []) {
   });
 }
 
-const clientFor = frame => new VirtualDesktopPage(frame.page?.() ?? frame, {frame});
+const clientFor = surface => surface instanceof VirtualDesktopPage ? surface : new VirtualDesktopPage(surface);
 export const control = (frame, role, label, options) => clientFor(frame).control(role, label, options);
 export const inspect = frame => clientFor(frame).snapshot();
 export const settle = frame => clientFor(frame).settle();
+export const canvas = frame => clientFor(frame).surface();
 export const resetDemo = ({frame}) => clientFor(frame).reset();
+
+export async function waitForKey(frame, key) {
+  const app = clientFor(frame);
+  await app.waitForSnapshot((state, key) =>
+    state.controls.some(control => control.key === key && !control.disabled), key);
+  return app.byKey(key);
+}
 
 export async function waitForControl(frame, label, {role, enabled = false, timeout} = {}) {
   assert.equal(typeof label, 'string', 'Expected a control label from the translation catalogue');
-  const handle = await frame.waitForFunction(
-    ({label, role, enabled}) => window.idea2crateVirtualDesktop?.snapshot().controls.some(control =>
+  await clientFor(frame).waitForSnapshot(
+    (state, {label, role, enabled}) => state.controls.some(control =>
       control.label === label && (!role || control.role === role) && (!enabled || !control.disabled)),
     {label, role, enabled}, {timeout},
   );
-  await handle.dispose();
 }
 
 export async function waitForPin(frame, id, {present = true, focused = false} = {}) {
-  const handle = await frame.waitForFunction(
-    ({title, present, focused}) => {
-      const state = window.idea2crateVirtualDesktop.snapshot();
+  await clientFor(frame).waitForSnapshot(
+    (state, {title, present, focused}) => {
       const pin = state.windows.find(window => window.title === title);
       return present ? pin && (!focused || pin.id === state.focused_window) : !pin;
     },
     {title: `pin-${id}`, present, focused},
   );
-  await handle.dispose();
 }
 
 export async function assertClipboardIsolated(frame) {
-  assert.deepEqual(await frame.evaluate(() => window.clipboardAttempts), [],
+  assert.deepEqual(await clientFor(frame).page.evaluate(() => window.clipboardAttempts), [],
     'the demo must intercept clipboard shortcuts without using the browser clipboard');
 }
 
-export async function waitForDemo(page, frame) {
-  const app = new VirtualDesktopPage(page, {frame});
+export async function waitForDemo(page) {
+  const app = clientFor(page);
   await app.ready();
   await app.settle();
-  return app.frame;
+  return page;
+}
+
+export async function openDesktopApp(page, id) {
+  await page.locator(`#dock button[data-app-id="${id}"]`).click();
+  const frame = new VirtualDesktopPage(page, {canvas: `canvas.app-surface[data-app-id="${id}"]`});
+  await frame.ready();
+  await page.waitForFunction(selector =>
+    document.querySelector(selector)?.style.clipPath.startsWith('path'), frame.canvas);
+  await frame.settle();
+  return {page, frame};
 }
 
 export async function openVirtualDesktopPage(page, url) {
@@ -112,7 +127,7 @@ export async function click({page, frame, touch = false}, label, role = 'Button'
   const controls = snapshot.controls.filter(control => control.label === label && control.role === role && !control.disabled
     && (!within || control.bounds.every((edge, index) => index < 2 ? edge >= within[index] : edge <= within[index])));
   assert.equal(controls.length, 1, `${label}: ${JSON.stringify(snapshot.controls)}`);
-  const box = await frame.locator('canvas').boundingBox();
+  const box = await canvas(frame).boundingBox();
   const [left, top, right, bottom] = controls[0].bounds;
   const x = box.x + (left + right) / 2 * snapshot.zoom_factor;
   const y = box.y + (top + bottom) / 2 * snapshot.zoom_factor;
@@ -121,12 +136,14 @@ export async function click({page, frame, touch = false}, label, role = 'Button'
   await settle(frame);
 }
 
-export async function startCapture(target, label, {grantDesktop = false} = {}) {
+export async function startCapture(target, label) {
   await click(target, label);
-  if (grantDesktop) {
-    await target.page.locator('#capture-permission button[value="allow"]').click();
-  }
-  await target.frame.waitForFunction(() => getComputedStyle(document.querySelector('canvas')).cursor === 'crosshair');
+  await waitForCapture(target);
+}
+
+export async function waitForCapture(target) {
+  await target.page.waitForFunction(selector =>
+    getComputedStyle(document.querySelector(selector)).cursor === 'crosshair', clientFor(target.frame).canvas);
 }
 
 export async function drag(page, from, to) {

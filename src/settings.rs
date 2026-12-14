@@ -178,11 +178,15 @@ pub enum Icon {
 
 impl Icon {
     pub fn label(self, locale: Locale) -> &'static str {
-        locale.text(match self {
+        locale.text(self.text())
+    }
+
+    pub fn text(self) -> Text {
+        match self {
             Self::Auto => Text::AutoIcon,
             Self::Line => Text::LineIcon,
             Self::Metal => Text::MetalIcon,
-        })
+        }
     }
 
     pub fn resolve(self, theme: egui::Theme) -> Variant {

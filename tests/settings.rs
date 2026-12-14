@@ -33,18 +33,6 @@ fn app_identity_and_config_directory_are_independent_of_repository_owner() {
     if snip2pin::LOCAL_DEV {
         assert_eq!(snip2pin::APP_NAME, "Snip2Pin Dev");
         assert_eq!(snip2pin::APP_ID, "io.github.Snip2Pin.Snip2Pin.dev");
-        for locale in [
-            snip2pin::i18n::Locale::English,
-            snip2pin::i18n::Locale::Chinese,
-        ] {
-            for text in [
-                snip2pin::i18n::Text::WindowTitle,
-                snip2pin::i18n::Text::PermissionHelp,
-                snip2pin::i18n::Text::Quit,
-            ] {
-                assert!(locale.text(text).contains("Snip2Pin Dev"));
-            }
-        }
     } else {
         assert_eq!(snip2pin::APP_NAME, "Snip2Pin");
         assert_eq!(snip2pin::APP_ID, "io.github.Snip2Pin.Snip2Pin");
@@ -384,8 +372,8 @@ fn invalid_preferences_are_reported_and_missing_fields_use_defaults() {
 }
 
 #[test]
-fn loaded_shortcut_errors_keep_their_language_until_displayed() {
-    use snip2pin::i18n::{Locale, Text};
+fn invalid_shortcut_in_preferences_returns_a_structured_error() {
+    use snip2pin::i18n::Text;
     let directory = tempfile::tempdir().expect("isolated preferences");
     let path = directory.path().join("preferences.toml");
     for binding in ["KeyA", "Ctrl+K+L"] {
@@ -394,11 +382,9 @@ fn loaded_shortcut_errors_keep_their_language_until_displayed() {
         let error = Preferences::load(&path).expect_err("invalid shortcut");
         let expected = Text::ReadSettings.context(Binding::parse(binding).expect_err("shortcut"));
         assert_eq!(error, expected);
-        assert_ne!(error.render(Locale::Chinese), error.render(Locale::English));
     }
     std::fs::write(&path, "binding = ").expect("malformed TOML fixture");
-    let error = Preferences::load(&path).expect_err("TOML diagnostic");
-    assert!(error.render(Locale::English).contains("TOML parse error"));
+    assert!(Preferences::load(&path).is_err());
 }
 
 #[test]

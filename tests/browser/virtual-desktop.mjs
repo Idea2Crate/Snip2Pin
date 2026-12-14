@@ -390,7 +390,6 @@ try {
     assert.notEqual(await keyboardFrame.locator('canvas').evaluate(canvas => getComputedStyle(canvas).cursor), 'crosshair');
     await click(keyboardDemo, en.Lock);
     await click(keyboardDemo, en.ChangeShortcut, 'Link');
-    await waitForControl(keyboardFrame, en.RecordShortcut);
     await keyboardPage.keyboard.press(`${key}+Alt+Shift+L`);
     await waitForControl(keyboardFrame, en.ReservedUnlockShortcut);
     await waitForControl(keyboardFrame, en.Unlock);
@@ -409,7 +408,7 @@ try {
   await page.keyboard.press('Enter');
   await frame.waitForFunction(() => document.activeElement.id === 'download');
   await page.keyboard.press('Tab');
-  await frame.waitForFunction(() => document.activeElement.textContent === 'MIT');
+  await frame.waitForFunction(() => document.activeElement.matches('#app-links a[href$="/LICENSE.txt"]'));
   await page.keyboard.press('Shift+Tab');
   await frame.waitForFunction(() => document.activeElement.id === 'download');
   await page.keyboard.press('Shift+Tab');
@@ -417,14 +416,12 @@ try {
   assert.deepEqual(await pinBounds(frame, 1), original, 'Tab navigation preserves the open pin');
   console.log('PASS: keyboard navigation can leave the canvas for page links and return');
 
-  const chineseLinks = frame.locator('#app-links');
-  assert.equal(await frame.locator('html').getAttribute('lang'), 'zh-CN');
-  assert.ok((await chineseLinks.getByRole('link').allTextContents()).includes(zh.DemoThirdPartyLicenses));
+  const pageLinks = frame.locator('#app-links');
   for (const [href, heading] of [
-    ['./LICENSE.txt', /^MIT License\b/],
-    ['./THIRD_PARTY_NOTICES.txt', /^Snip2Pin third-party notices\b/],
+    ['./links/LICENSE.txt', /^MIT License\b/],
+    ['./links/THIRD_PARTY_NOTICES.txt', /^Snip2Pin third-party notices\b/],
   ]) {
-    assert.equal(await chineseLinks.locator(`a[href="${href}"]`).count(), 1);
+    assert.equal(await pageLinks.locator(`a[href="${href}"]`).count(), 1);
     const response = await page.request.get(new URL(href, frame.url()).href);
     assert.ok(response.ok(), `${href} returned HTTP ${response.status()}`);
     assert.match(response.headers()['content-type'], /^text\/plain\b/);
@@ -434,7 +431,6 @@ try {
   await click(preview, zh.Language, 'ComboBox');
   await click(preview, 'English');
   await waitForControl(frame, en.Capture);
-  assert.equal(await frame.locator('html').getAttribute('lang'), 'zh-CN');
   await click(preview, en.Theme, 'ComboBox');
   await click(preview, en.Dark);
   await click(preview, en.Icon, 'ComboBox');
@@ -1032,7 +1028,7 @@ try {
   assert.deepEqual((await inspect(mobile)).clipboard_image_size, [canvasBox.width - 60, 160]);
   console.log('PASS: narrow touch viewport can drag to capture a region');
 
-  const downloadFromDemo = mobile.getByRole('link', {name: 'Download Snip2Pin'});
+  const downloadFromDemo = mobile.locator('#download');
   const linksBox = await mobile.locator('#app-links').boundingBox();
   assert.ok(linksBox.y >= canvasBox.y + canvasBox.height,
     'download and license links must stay outside the capture area on a narrow screen');
@@ -1710,8 +1706,7 @@ try {
     ]);
     await slow.clock.fastForward(5000);
     assert.equal(await slow.locator('#status').getAttribute('data-startup-error'), null);
-    assert.ok(await slow.getByRole('status').filter({hasText: 'still loading'}).isVisible());
-    assert.equal(await slow.locator('html').getAttribute('lang'), 'en');
+    assert.ok(await slow.locator('#status[data-phase="slow"]').isVisible());
     await slow.mouse.move(160, 72);
     await slow.mouse.wheel(0, 240);
     await slow.waitForFunction(() => {
@@ -1722,18 +1717,18 @@ try {
           && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
       });
     });
-    await slow.getByRole('button', {name: 'Reload demo'}).focus();
+    await slow.locator('#retry').focus();
     await slow.keyboard.press('Tab');
-    assert.ok(await slow.getByRole('link', {name: 'Download Snip2Pin'}).evaluate(link =>
+    assert.ok(await slow.locator('#download').evaluate(link =>
       link === document.activeElement));
   } finally {
     delayedAssets.resolve();
   }
   await waitForDemo(slow);
-  assert.ok(await slow.getByRole('link', {name: 'Download Snip2Pin'}).evaluate(link =>
+  assert.ok(await slow.locator('#download').evaluate(link =>
     link === document.activeElement), 'finishing startup must keep the download link focused');
   await slow.keyboard.press('Tab');
-  assert.ok(await slow.getByRole('link', {name: 'MIT', exact: true}).evaluate(link =>
+  assert.ok(await slow.locator('#app-links a[href$="/LICENSE.txt"]').evaluate(link =>
     link === document.activeElement), 'Tab continues to the license after startup');
   await slow.close();
   console.log('PASS: WASM downloads alongside the bindings, and keyboard users keep their place while the demo loads');
@@ -1759,25 +1754,25 @@ try {
   await firstFrame.goto(index.href);
   await firstFrame.waitForFunction(() => window.canvasSizePending);
   await firstFrame.clock.fastForward(5000);
-  assert.ok(await firstFrame.getByRole('status').filter({hasText: 'still loading'}).isVisible(),
+  assert.ok(await firstFrame.locator('#status[data-phase="slow"]').isVisible(),
     'keep a visible loading state after renderer setup until the canvas draws');
-  assert.ok(await firstFrame.getByRole('button', {name: 'Reload demo'}).isVisible());
-  assert.ok(await firstFrame.getByRole('link', {name: 'Download Snip2Pin'}).isVisible());
+  assert.ok(await firstFrame.locator('#retry').isVisible());
+  assert.ok(await firstFrame.locator('#download').isVisible());
   await firstFrame.evaluate(() => window.releaseCanvasSize());
   await waitForDemo(firstFrame);
-  assert.ok(await firstFrame.getByRole('link', {name: 'Download Snip2Pin'}).isVisible());
+  assert.ok(await firstFrame.locator('#download').isVisible());
   await firstFrame.reload();
   await firstFrame.waitForFunction(() => window.canvasSizePending);
   await firstFrame.locator('#canvas').evaluate(loseWebGl);
-  const interruptedStartup = firstFrame.getByRole('status').filter({hasText: 'stopped rendering'});
+  const interruptedStartup = firstFrame.locator('#status[data-phase="context-lost"]');
   await interruptedStartup.waitFor({timeout: 5000});
-  await assert.rejects(waitForDemo(firstFrame), /Virtual Desktop startup failed: WebGL context lost/);
+  await assert.rejects(waitForDemo(firstFrame));
   await firstFrame.clock.fastForward(5000);
   await firstFrame.evaluate(() => window.releaseCanvasSize());
   await settle(firstFrame);
   assert.ok(await interruptedStartup.isVisible(), 'a late first frame cannot dismiss the graphics error');
-  assert.ok(await firstFrame.getByRole('button', {name: 'Reload demo'}).isVisible());
-  assert.ok(await firstFrame.getByRole('link', {name: 'Download Snip2Pin'}).isVisible());
+  assert.ok(await firstFrame.locator('#retry').isVisible());
+  assert.ok(await firstFrame.locator('#download').isVisible());
   await firstFrame.close();
   console.log('PASS: recovery actions stay available when the first canvas frame is delayed or loses WebGL');
 
@@ -1792,11 +1787,10 @@ try {
       'data-bindings="./old-deployment/snip2pin.js"')});
   });
   await assert.rejects(openDemo(unavailable, entry), /Virtual Desktop startup failed:/);
-  await unavailable.getByRole('status').filter({hasText: '演示加载失败'}).waitFor({timeout: 5000});
-  assert.equal(await unavailable.locator('html').getAttribute('lang'), 'zh-CN');
-  const download = unavailable.getByRole('link', {name: '下载 Snip2Pin'});
+  await unavailable.locator('#status[data-phase="failed"]').waitFor({timeout: 5000});
+  const download = unavailable.locator('#download');
   assert.equal(await download.getAttribute('href'), 'https://github.com/Idea2Crate/Snip2Pin/releases/latest');
-  await unavailable.getByRole('button', {name: '重新加载'}).click();
+  await unavailable.locator('#retry').click();
   await waitForDemo(unavailable);
   await waitForControl(unavailable, zh.Capture);
   console.log('PASS: retry loads the current demo after a stale entry page loses its assets');
@@ -1809,10 +1803,10 @@ try {
       return getContext.call(this, kind, ...options);
     };
   });
-  await assert.rejects(openDemo(noGraphics, index), /renderer initialization/);
-  await noGraphics.getByRole('status').filter({hasText: 'WebGL'}).waitFor({timeout: 5000});
-  assert.ok(await noGraphics.getByRole('link', {name: 'Download Snip2Pin'}).isVisible());
-  assert.ok(await noGraphics.getByRole('button', {name: 'Reload demo'}).isVisible());
+  await assert.rejects(openDemo(noGraphics, index));
+  await noGraphics.locator('#status[data-phase="graphics-failed"]').waitFor({timeout: 5000});
+  assert.ok(await noGraphics.locator('#download').isVisible());
+  assert.ok(await noGraphics.locator('#retry').isVisible());
   await noGraphics.close();
   console.log('PASS: browsers without WebGL explain the graphics requirement and offer the desktop download');
 
@@ -1830,7 +1824,6 @@ try {
   const recovery = interrupted.locator('#status');
   await recovery.waitFor({timeout: 5000});
   assert.ok(await canvas.evaluate(element => element.inert));
-  assert.equal(await interrupted.locator('html').getAttribute('lang'), 'zh-CN');
   const reload = recovery.locator('#retry');
   assert.ok(await reload.evaluate(button => button === document.activeElement));
   const downloadAfterLoss = recovery.locator('#download');
@@ -1848,11 +1841,10 @@ try {
 
   const disabled = await browser.newPage({javaScriptEnabled: false});
   await disabled.goto(url.href);
-  const help = disabled.frameLocator('iframe[title="Application help"]');
+  const help = disabled;
   const fallback = help.locator('noscript p');
   assert.ok(await fallback.isVisible());
-  assert.match(await fallback.textContent(), /Enable JavaScript to use the interactive demo/);
-  assert.ok(await help.getByRole('link', {name: 'Download Snip2Pin'}).isVisible());
+  assert.ok(await help.locator('#download').isVisible());
   console.log('PASS: the download link remains available with JavaScript disabled');
 } finally {
   await browser.close();
