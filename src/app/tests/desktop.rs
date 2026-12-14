@@ -594,13 +594,15 @@ fn opening_home_restores_a_minimized_window_before_requesting_focus() {
         app.tray_action(crate::tray::Action::Home, ctx);
     });
     let commands = &output.viewport_commands[&ViewportId::ROOT];
-    #[cfg(target_os = "macos")]
-    assert!(
-        commands
-            .iter()
-            .take_while(|command| **command != ViewportCommand::Visible(true))
-            .any(|command| *command == ViewportCommand::Transparent(false))
-    );
+    let prepared = commands
+        .iter()
+        .position(|command| *command == ViewportCommand::Decorations(true))
+        .expect("prepare Home before showing it");
+    let shown = commands
+        .iter()
+        .position(|command| *command == ViewportCommand::Visible(true))
+        .expect("show Home");
+    assert!(prepared < shown);
     let restored = commands
         .iter()
         .position(|command| *command == ViewportCommand::Minimized(false))

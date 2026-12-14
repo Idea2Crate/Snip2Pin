@@ -56,10 +56,7 @@ mod work_area;
 #[path = "../macos/window.rs"]
 mod macos;
 
-#[cfg(target_os = "macos")]
-pub fn activate_application() -> Result<(), Message> {
-    macos::activate_application()
-}
+pub mod home_window;
 
 #[cfg(target_os = "macos")]
 pub use macos::PinLock;
@@ -354,69 +351,6 @@ pub fn finish_capture(ctx: &egui::Context) {
     // when focus-stealing prevention rejects that unsolicited activation.
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = ctx;
-}
-
-/// A GUI-subsystem executable has no visible stderr when opened from Explorer.
-#[cfg(target_os = "windows")]
-pub fn show_startup_error(error: &str) {
-    use snip2pin::{i18n::Text, settings::Preferences};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
-
-    let language = snip2pin::settings::path()
-        .and_then(|path| Preferences::load(&path).ok())
-        .unwrap_or_default()
-        .language;
-    let locale = language.resolve(snip2pin::i18n::Locale::system());
-    let title: Vec<u16> = locale
-        .text(Text::StartupFailed)
-        .encode_utf16()
-        .chain([0])
-        .collect();
-    let body: Vec<u16> = error.encode_utf16().chain([0]).collect();
-    // SAFETY: This ownerless native dialog can run even when graphics setup
-    // failed. Both null-terminated buffers remain owned until it returns.
-    #[allow(unsafe_code)]
-    unsafe {
-        MessageBoxW(
-            std::ptr::null_mut(),
-            body.as_ptr(),
-            title.as_ptr(),
-            MB_OK | MB_ICONERROR,
-        );
-    }
-}
-
-pub fn prepare_home_window(ctx: &egui::Context) {
-    use egui::{ViewportCommand, ViewportId};
-    // The shared GL config needs alpha for capture layers. Restore AppKit's
-    // window background only on Home once it leaves transparent bootstrap.
-    #[cfg(target_os = "macos")]
-    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Transparent(false));
-    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Decorations(true));
-    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::MousePassthrough(false));
-}
-
-pub fn window_options(options: eframe::NativeOptions) -> eframe::NativeOptions {
-    #[cfg(target_os = "macos")]
-    if std::env::args().any(|arg| arg == "--background") {
-        use winit::platform::macos::EventLoopBuilderExtMacOS;
-        let mut options = options;
-        options.event_loop_builder = Some(Box::new(|builder| {
-            builder.with_activate_ignoring_other_apps(false);
-        }));
-        return options;
-    }
-    // XWayland preserves window-level requests that native Wayland cannot make.
-    #[cfg(target_os = "linux")]
-    if std::env::var_os("DISPLAY").is_some() {
-        use winit::platform::x11::EventLoopBuilderExtX11;
-        let mut options = options;
-        options.event_loop_builder = Some(Box::new(|builder| {
-            builder.with_x11();
-        }));
-        return options;
-    }
-    options
 }
 
 pub struct Shortcut {

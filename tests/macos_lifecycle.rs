@@ -102,7 +102,7 @@ fn main() {
                     .find(|window| window.title().to_string() == title)
                     .expect("home");
                 let output =
-                    ctx.run_logic(&egui::RawInput::default(), platform::prepare_home_window);
+                    ctx.run_logic(&egui::RawInput::default(), platform::home_window::prepare);
                 egui_winit::process_viewport_commands(
                     &ctx,
                     &mut Default::default(),
