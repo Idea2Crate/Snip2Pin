@@ -11,6 +11,9 @@ mod backend;
 #[path = "model_path.rs"]
 mod model_path;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use backend::warm_up;
+
 #[derive(Default)]
 pub(super) struct Worker {
     #[cfg(test)]

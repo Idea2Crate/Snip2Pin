@@ -197,7 +197,8 @@ GitHub Pages 部署 `.build/site/`，部署入口默认打开 Snip2Pin。应用�
 网页与 Windows、Linux 共用 `assets/ocr/` 中由 Git LFS 管理的模型，以及同一套推理代码。
 打包时按 `assets/ocr-model.toml` 核对文件大小和 SHA-256，并附上 PaddleOCR 许可证。
 Windows 和 Linux 打包时附带 `ocr/` 模型目录。便携包和 Windows 安装版将它放在可执行文件旁，
-Linux 系统包安装到 `/usr/share/snip2pin/ocr/`。首次识别才读取文件并初始化模型。macOS 使用系统 Vision。
+Linux 系统包安装到 `/usr/share/snip2pin/ocr/`。桌面应用启动后在独立线程预加载模型。
+macOS 用内置中英文样图预热系统 Vision，不读取屏幕或剪贴板。预热失败后首次贴图仍可正常发起识别。
 网页导出把同一套模型放在 `files/ocr/`。Virtual Desktop 挂载到应用的文件系统，后台线程首次识别时通过 `std::fs` 读取模型。
 原生和网页共用 `std::thread` 调度和结果处理。启动识别后，界面在等待结果期间安排重绘，线程本身只发送结果。
 关闭贴图后，识别任务不会延长位图生命周期，旧结果也不会写入替代的位图。网页、Windows 和 Linux 会跳过检测器无法处理的极小贴图。

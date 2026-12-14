@@ -14,13 +14,24 @@ use super::model_path::model_directory;
 
 static ENGINE: Mutex<Option<ocr::Engine>> = Mutex::new(None);
 
-pub fn recognize(source: &Weak<ColorImage>) -> Result<ImageText, OcrError> {
-    recognize_with_model(source, &ENGINE, || {
-        ocr::Engine::read(&model_directory()).map_err(|error| match error.kind() {
-            ErrorKind::NotFound => OcrError::ModelMissing,
-            _ => OcrError::ModelUnavailable,
-        })
+fn load_model() -> Result<ocr::Engine, OcrError> {
+    ocr::Engine::read(&model_directory()).map_err(|error| match error.kind() {
+        ErrorKind::NotFound => OcrError::ModelMissing,
+        _ => OcrError::ModelUnavailable,
     })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn warm_up() {
+    if let Ok(mut model) = ENGINE.lock()
+        && model.is_none()
+    {
+        *model = load_model().ok();
+    }
+}
+
+pub fn recognize(source: &Weak<ColorImage>) -> Result<ImageText, OcrError> {
+    recognize_with_model(source, &ENGINE, load_model)
 }
 
 fn recognize_with_model(
