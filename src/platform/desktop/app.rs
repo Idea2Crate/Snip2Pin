@@ -1790,6 +1790,15 @@ impl Snip2Pin {
                         orientation,
                         focused,
                         space,
+                        tooltip_area: space.origin.and_then(|origin| {
+                            let point = ctx.input(|input| input.pointer.hover_pos())?;
+                            Some(pin::popup_work_area(
+                                origin + point.to_vec2(),
+                                &work_areas,
+                                fallback_area,
+                                space.scale,
+                            ))
+                        }),
                     },
                     &dispatch,
                     |command| {

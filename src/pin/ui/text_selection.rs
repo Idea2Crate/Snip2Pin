@@ -1,4 +1,4 @@
-use egui::{Context, Id, Pos2, Rect, Response, Tooltip, Ui, emath::RectTransform};
+use egui::{Context, Id, Pos2, Rect, Response, Ui, emath::RectTransform};
 use std::sync::{Arc, Weak};
 
 use super::Interaction;
@@ -158,8 +158,8 @@ pub(super) fn interact(
         Some(PinText::ModelMissing)
             if hover.is_some() && !ctx.input(|input| input.pointer.any_down()) =>
         {
-            Tooltip::for_enabled(response).at_pointer().show(|ui| {
-                super::super::tooltip(ui, i18n::locale(ctx).text(Text::ImageTextModelMissing));
+            super::tooltip::show(response, interaction, || {
+                i18n::locale(ctx).text(Text::ImageTextModelMissing).into()
             });
             return false;
         }
@@ -174,12 +174,11 @@ pub(super) fn interact(
         if !interaction.locked
             && !ctx.input(|input| input.modifiers.alt || input.pointer.any_down())
         {
-            Tooltip::for_enabled(response).at_pointer().show(|ui| {
+            super::tooltip::show(response, interaction, || {
                 let modifier = if ctx.os().is_mac() { "Option" } else { "Alt" };
-                let message = Text::SelectImageTextHint
+                Text::SelectImageTextHint
                     .with(modifier)
-                    .render(i18n::locale(ctx));
-                super::super::tooltip(ui, &message);
+                    .render(i18n::locale(ctx))
             });
         }
     }

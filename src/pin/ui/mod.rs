@@ -14,6 +14,7 @@ mod menu;
 mod menu_input;
 mod session;
 mod text_selection;
+mod tooltip;
 pub use clipboard::{editor_clipboard_action, route_clipboard};
 pub use menu::{MENU_SIZE, fallback_menu, floating_menu};
 pub use menu_input::{MenuInput, MenuTarget};
@@ -135,6 +136,8 @@ pub struct Interaction {
     /// Focus reported by the current window host.
     pub focused: bool,
     pub space: InputSpace,
+    /// Usable bounds in desktop points for a non-interactive pointer tooltip.
+    pub tooltip_area: Option<Rect>,
 }
 
 #[derive(Clone, Copy, Debug)]

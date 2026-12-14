@@ -449,6 +449,7 @@ impl BrowserHost {
     }
 
     fn show_pins(&self, ctx: &egui::Context, enabled: bool) {
+        let tooltip_area = self.desktop_layout.bounds;
         let binding = self.session.launcher.preferences.binding;
         for (&id, pin) in self.session.pins.iter() {
             pin_view::publish_image_text(ctx, id, pin.content.bitmap());
@@ -505,6 +506,7 @@ impl BrowserHost {
                         locked,
                         orientation,
                         focused,
+                        tooltip_area: Some(tooltip_area),
                         space: pin_view::InputSpace {
                             origin,
                             scale: ctx.pixels_per_point(),
