@@ -252,7 +252,7 @@ fn help_menu_requests_the_user_guide_without_showing_home_or_capturing() {
     let mut app = app();
     app.home_visible = false;
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        app.handle_event(Event::Tray(crate::tray::Action::Help), ui.ctx());
+        app.handle_event(Event::Tray(tray::Action::Help), ui.ctx());
     });
     output.textures_delta.clear();
     assert!(!app.home_visible);
@@ -564,12 +564,12 @@ fn tray_home_and_quit_dispatch_root_commands() {
     let mut app = app();
     app.home_visible = false;
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Home, ctx)
+        app.tray_action(tray::Action::Home, ctx)
     });
     assert!(app.home_visible);
     assert!(output.viewport_commands[&ViewportId::ROOT].contains(&ViewportCommand::Visible(true)));
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Quit, ctx)
+        app.tray_action(tray::Action::Quit, ctx)
     });
     assert!(app.exiting);
     assert!(output.viewport_commands[&ViewportId::ROOT].contains(&ViewportCommand::Close));
@@ -581,7 +581,7 @@ fn opening_home_restores_a_minimized_window_before_requesting_focus() {
     let mut app = app();
     app.home_visible = false;
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Home, ctx);
+        app.tray_action(tray::Action::Home, ctx);
     });
     let commands = &output.viewport_commands[&ViewportId::ROOT];
     let prepared = commands
@@ -609,7 +609,7 @@ fn opening_home_without_a_confirmation_restores_normal_window_level() {
     let ctx = egui::Context::default();
     let mut app = tiny_pin_app(&ctx);
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Home, ctx)
+        app.tray_action(tray::Action::Home, ctx)
     });
     let commands = &output.viewport_commands[&ViewportId::ROOT];
     assert!(commands.contains(&ViewportCommand::WindowLevel(egui::WindowLevel::Normal)));
@@ -2495,9 +2495,7 @@ fn tray_capture_can_start_from_logic_after_an_idle_escape() {
         eframe::App::logic(&mut app, ui.ctx(), &mut eframe::Frame::_new_kittest());
     });
     output.textures_delta.clear();
-    app.sender
-        .send(Event::Tray(crate::tray::Action::Capture))
-        .unwrap();
+    app.sender.send(Event::Tray(tray::Action::Capture)).unwrap();
     for _ in 0..2 {
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
             eframe::App::logic(&mut app, ctx, &mut eframe::Frame::_new_kittest());
@@ -3866,8 +3864,8 @@ fn unlock_all_is_idempotent_and_preserves_images_and_geometry() {
     app.toggle_pin_lock(1, &ctx);
     app.toggle_pin_lock(2, &ctx);
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::UnlockPins, ctx);
-        app.tray_action(crate::tray::Action::UnlockPins, ctx);
+        app.tray_action(tray::Action::UnlockPins, ctx);
+        app.tray_action(tray::Action::UnlockPins, ctx);
     });
     assert_eq!(app.session.pins.len(), 2);
     assert!(app.session.pins.values().all(|pin| !pin.locked()));
@@ -3949,14 +3947,14 @@ fn lock_state_guards_queued_close_events_and_close_all_until_explicit_unlock() {
     let guarded = ctx.run_logic(&egui::RawInput::default(), |ctx| {
         eframe::App::logic(&mut app, ctx, &mut eframe::Frame::_new_kittest());
         app.tray_action(
-            crate::tray::Action::Pin {
+            tray::Action::Pin {
                 id: 1,
                 command: snip2pin::pin::MenuCommand::Close,
             },
             ctx,
         );
         app.close_pin(1, ctx);
-        app.tray_action(crate::tray::Action::ClosePins, ctx);
+        app.tray_action(tray::Action::ClosePins, ctx);
     });
     assert_eq!(app.session.pins.keys().copied().collect::<Vec<_>>(), [1]);
     assert!(Arc::ptr_eq(
@@ -4162,7 +4160,7 @@ fn explicit_zoom_uses_observed_dpi_and_preserves_source_and_initial_geometry() {
     let locked = ctx.run_logic(&input, |ctx| {
         eframe::App::logic(&mut app, ctx, &mut eframe::Frame::_new_kittest());
         app.tray_action(
-            crate::tray::Action::Pin {
+            tray::Action::Pin {
                 id: 1,
                 command: snip2pin::pin::MenuCommand::RestoreSize,
             },
@@ -4904,7 +4902,7 @@ fn quitting_with_locked_pins_requires_confirmation_and_cancel_preserves_every_pi
                 );
                 app.close_home(ctx);
             } else {
-                app.tray_action(crate::tray::Action::Quit, ctx);
+                app.tray_action(tray::Action::Quit, ctx);
             }
         });
         assert!(app.quit_confirmation.is_some());
@@ -5042,7 +5040,7 @@ fn asynchronous_quit_results_confirm_or_cancel_only_the_current_request() {
         *app.relaunch.lock().expect("pending relaunch") =
             Some(std::process::Command::new("generated-relaunch-fixture"));
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-            app.tray_action(crate::tray::Action::Quit, ctx);
+            app.tray_action(tray::Action::Quit, ctx);
         });
         let id = app.quit_confirmation.as_ref().expect("pending quit").id;
         app.sender
@@ -5108,7 +5106,7 @@ fn repeated_quit_reuses_its_request_and_late_results_cannot_resolve_a_new_prompt
     app.toggle_pin_lock(1, &ctx);
     let original = app.session.pins[&1].content.bitmap().pixels.clone();
     let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Quit, ctx)
+        app.tray_action(tray::Action::Quit, ctx)
     });
     let first = app.quit_confirmation.as_ref().expect("first prompt").id;
     let cancelled = ctx.run_logic(&egui::RawInput::default(), |ctx| {
@@ -5123,14 +5121,14 @@ fn repeated_quit_reuses_its_request_and_late_results_cannot_resolve_a_new_prompt
             .all(|command| *command != ViewportCommand::Close)
     );
     let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Quit, ctx)
+        app.tray_action(tray::Action::Quit, ctx)
     });
     let second = app.quit_confirmation.as_ref().expect("second prompt").id;
     assert_ne!(first, second);
     let next_request = app.next_quit_request;
     let repeated = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Quit, ctx);
-        app.tray_action(crate::tray::Action::Quit, ctx);
+        app.tray_action(tray::Action::Quit, ctx);
+        app.tray_action(tray::Action::Quit, ctx);
     });
     assert_eq!(
         app.quit_confirmation.as_ref().expect("same prompt").id,
@@ -5181,7 +5179,7 @@ fn pending_quit_keeps_its_host_after_the_last_pin_is_unlocked() {
         app.toggle_pin_lock(1, &ctx);
         let original = Arc::downgrade(&app.session.pins[&1].content.bitmap().pixels);
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-            app.tray_action(crate::tray::Action::Quit, ctx);
+            app.tray_action(tray::Action::Quit, ctx);
             app.toggle_pin_lock(1, ctx);
         });
         let id = app.quit_confirmation.as_ref().expect("pending quit").id;
@@ -5214,7 +5212,7 @@ fn english_quit_fallback_ignores_enter_and_escape_preserves_pins() {
     let original = app.session.pins[&1].content.bitmap().pixels.clone();
     *app.relaunch.lock().expect("pending relaunch") =
         Some(std::process::Command::new("generated-relaunch-fixture"));
-    app.tray_action(crate::tray::Action::Quit, &ctx);
+    app.tray_action(tray::Action::Quit, &ctx);
     let _ = home_frame(&mut app, &ctx, vec![]);
     let output = home_frame(&mut app, &ctx, vec![]);
     for key in [
@@ -5254,7 +5252,7 @@ fn confirmed_quit_ignores_a_later_capture_event_in_the_same_batch() {
     let ctx = egui::Context::default();
     let mut app = tiny_pin_app(&ctx);
     app.toggle_pin_lock(1, &ctx);
-    app.tray_action(crate::tray::Action::Quit, &ctx);
+    app.tray_action(tray::Action::Quit, &ctx);
     let id = app.quit_confirmation.as_ref().expect("pending quit").id;
     app.sender
         .send(Event::QuitDecision {
@@ -5287,7 +5285,7 @@ fn quitting_during_capture_discards_late_results_and_can_resume_after_cancel() {
     let original = app.session.pins[&1].content.bitmap().pixels.clone();
     let capture = app.start_capture_request();
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Quit, ctx);
+        app.tray_action(tray::Action::Quit, ctx);
         app.accept_capture(capture, Ok(vec![fixtures::snapshot()]), None, ctx);
         app.capture_command(ctx);
     });
@@ -5328,7 +5326,7 @@ fn native_quit_without_a_host_handle_waits_one_step_then_uses_gui_fallback() {
         "the test must never be able to open a native dialog"
     );
     let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Quit, ctx)
+        app.tray_action(tray::Action::Quit, ctx)
     });
     let id = app.quit_confirmation.as_ref().expect("pending quit").id;
     assert!(matches!(
@@ -5372,7 +5370,7 @@ fn native_quit_waits_for_a_new_host_frame_after_a_discarded_ui_pass() {
     assert!(frame.window_handle().is_err());
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
         if ui.ctx().current_pass_index() == 0 {
-            app.tray_action(crate::tray::Action::Quit, ui.ctx());
+            app.tray_action(tray::Action::Quit, ui.ctx());
             ui.ctx()
                 .request_discard("exercise native prompt host ordering");
         }
@@ -5411,7 +5409,7 @@ fn failed_native_quit_presentation_falls_back_without_losing_pins() {
     let mut app = tiny_pin_app(&ctx);
     app.toggle_pin_lock(1, &ctx);
     let original = app.session.pins[&1].content.bitmap().pixels.clone();
-    app.tray_action(crate::tray::Action::Quit, &ctx);
+    app.tray_action(tray::Action::Quit, &ctx);
     let id = app.quit_confirmation.as_ref().expect("pending").id;
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
         app.quit_decision(id, Err(Text::QuitDialogUnavailable.into()), ctx);
@@ -6075,7 +6073,7 @@ fn native_menu_commands_keep_queue_order_and_share_copy_cleanup() {
     assert!(app.pin_menu.is_some());
     for command in [pin::MenuCommand::Copy, pin::MenuCommand::ToggleLock] {
         app.sender
-            .send(Event::Tray(crate::tray::Action::Pin { id: 1, command }))
+            .send(Event::Tray(tray::Action::Pin { id: 1, command }))
             .expect("native menu command");
     }
     app.sender
@@ -6096,7 +6094,7 @@ fn native_menu_commands_keep_queue_order_and_share_copy_cleanup() {
     assert!(output.viewport_commands[&pin_menu_id()].contains(&ViewportCommand::Close));
 
     app.sender
-        .send(Event::Tray(crate::tray::Action::Pin {
+        .send(Event::Tray(tray::Action::Pin {
             id: 1,
             command: pin::MenuCommand::ToggleLock,
         }))

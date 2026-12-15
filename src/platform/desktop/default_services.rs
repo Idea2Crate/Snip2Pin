@@ -16,7 +16,7 @@ impl Services {
         Self::default()
     }
 
-    pub(crate) fn update_menu(&mut self, _: crate::tray::MenuState) {}
+    pub(crate) fn update_menu(&mut self, _: tray::MenuState) {}
 
     pub(crate) fn resolve_quit(&self, _: bool) {}
 

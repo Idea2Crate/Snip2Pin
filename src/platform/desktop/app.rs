@@ -41,13 +41,12 @@ mod layer_window;
 mod layers;
 mod pin_actions;
 mod pin_views;
+mod startup;
+mod tray;
 
 pub(crate) use launch::run;
 
-fn menu_callback(
-    ctx: &egui::Context,
-    sender: &Sender<Event>,
-) -> impl Fn(crate::tray::Action) + use<> {
+fn menu_callback(ctx: &egui::Context, sender: &Sender<Event>) -> impl Fn(tray::Action) + use<> {
     let ctx = ctx.clone();
     let sender = sender.clone();
     move |action| {
@@ -192,7 +191,7 @@ pub enum Event {
         generation: u64,
         action: PinMenuEvent,
     },
-    Tray(crate::tray::Action),
+    Tray(tray::Action),
     QuitDecision {
         request_id: u64,
         outcome: Result<bool, Message>,
@@ -329,8 +328,8 @@ pub struct Snip2Pin {
     suppress_shortcut_until: Instant,
     #[cfg(test)]
     test_fixtures: bool,
-    tray: Option<crate::tray::Tray>,
-    startup: Option<crate::startup::Startup>,
+    tray: Option<tray::Tray>,
+    startup: Option<startup::Startup>,
     startup_enabled: bool,
     exiting: bool,
     home_visible: bool,
@@ -417,7 +416,7 @@ impl Snip2Pin {
             .into_iter()
             .map(|display| (display.id, Layer::idle(display, 0)))
             .collect();
-        let tray = crate::tray::Tray::new(locale, menu_callback(&cc.egui_ctx, &sender))
+        let tray = tray::Tray::new(locale, menu_callback(&cc.egui_ctx, &sender))
             .map_err(|error| {
                 message = Some(Text::TrayError.context(error));
                 home_window::prepare(&cc.egui_ctx);
@@ -425,7 +424,7 @@ impl Snip2Pin {
                     .send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
             })
             .ok();
-        let (startup, startup_enabled) = match crate::startup::Startup::new()
+        let (startup, startup_enabled) = match startup::Startup::new()
             .and_then(|startup| startup.enabled().map(|enabled| (startup, enabled)))
         {
             Ok((startup, enabled)) => (Some(startup), enabled),
@@ -582,8 +581,8 @@ impl Snip2Pin {
         }
     }
 
-    fn tray_action(&mut self, action: crate::tray::Action, ctx: &egui::Context) {
-        use crate::tray::Action;
+    fn tray_action(&mut self, action: tray::Action, ctx: &egui::Context) {
+        use tray::Action;
         match action {
             Action::Home => self.show_home(ctx),
             Action::Capture => self.capture_command(ctx),

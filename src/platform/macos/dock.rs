@@ -16,7 +16,7 @@ use objc2_foundation::{
 };
 use snip2pin::i18n::{Message, Text};
 
-use crate::tray::{Action, MenuState};
+use super::tray::{Action, MenuState};
 
 const NIB_NAME: &str = "DockMenu";
 // Stable resource identities; titles are translated only after loading.

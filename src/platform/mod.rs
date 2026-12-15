@@ -9,12 +9,6 @@ mod desktop;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "desktop/app.rs"]
 mod native;
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "desktop/startup.rs"]
-pub(crate) mod startup;
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "desktop/tray.rs"]
-pub(crate) mod tray;
 
 #[cfg(target_arch = "wasm32")]
 use browser::BrowserHost as AppHost;

@@ -5,4 +5,6 @@ mod app;
 mod platform;
 
 #[cfg(not(target_arch = "wasm32"))]
-use platform::{run as main, startup, tray};
+fn main() {
+    platform::run();
+}

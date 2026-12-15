@@ -50,7 +50,7 @@ impl Services {
         }
     }
 
-    pub(crate) fn update_menu(&mut self, state: crate::tray::MenuState) {
+    pub(crate) fn update_menu(&mut self, state: tray::MenuState) {
         if let Some(dock) = &mut self.dock {
             dock.update(state);
         }

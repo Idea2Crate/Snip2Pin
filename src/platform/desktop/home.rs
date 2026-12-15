@@ -137,9 +137,9 @@ impl Snip2Pin {
         }
     }
 
-    pub(super) fn menu_state(&self) -> crate::tray::MenuState {
+    pub(super) fn menu_state(&self) -> tray::MenuState {
         let capture = self.phase.controls();
-        crate::tray::MenuState {
+        tray::MenuState {
             locale: self.session.launcher.locale(),
             capture_enabled: self.quit_confirmation.is_none()
                 && capture.button_enabled(self.session.launcher.recording.active()),
