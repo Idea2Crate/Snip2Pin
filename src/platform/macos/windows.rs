@@ -48,7 +48,7 @@ fn describe(info: &CFDictionary) -> Option<WindowBounds> {
     })
 }
 
-pub(in crate::capture) fn visible(cancelled: &AtomicBool) -> Vec<WindowBounds> {
+pub(in super::super) fn visible(cancelled: &AtomicBool) -> Vec<WindowBounds> {
     let Some(windows) = CGWindowListCopyWindowInfo(
         CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
         0,

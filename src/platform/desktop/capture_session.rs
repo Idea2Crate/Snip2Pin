@@ -182,7 +182,7 @@ impl Snip2Pin {
         if work_areas.is_empty() {
             return;
         }
-        for (&id, pin) in self.session.pins.iter_mut() {
+        for (&id, pin) in &mut self.session.pins {
             pin.window.work_areas = work_areas.clone();
             pin.window.fallback_area = 0;
             ctx.request_repaint_of(pin_id(id));

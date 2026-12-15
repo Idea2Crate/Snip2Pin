@@ -20,7 +20,7 @@ impl WorkAreas {
         ctx.data_mut(|data| data.insert_temp(Self::key(), self));
     }
 
-    pub(super) fn pointer(ctx: &Context) -> Option<(Pos2, Rect)> {
+    pub(crate) fn pointer(ctx: &Context) -> Option<(Pos2, Rect)> {
         let host = ctx.data(|data| data.get_temp::<Self>(Self::key()))?;
         let (pointer, origin) = ctx.input(|input| {
             (

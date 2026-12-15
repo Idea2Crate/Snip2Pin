@@ -96,7 +96,7 @@ unsafe extern "system" fn visit(window: HWND, state: LPARAM) -> BOOL {
     1
 }
 
-pub(in crate::capture) fn visible(cancelled: &AtomicBool) -> Vec<WindowBounds> {
+pub(in super::super) fn visible(cancelled: &AtomicBool) -> Vec<WindowBounds> {
     let mut state = Enumeration {
         cancelled,
         windows: Vec::new(),

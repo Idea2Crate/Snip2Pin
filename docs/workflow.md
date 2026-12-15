@@ -95,14 +95,15 @@ WASM 检查编译共享 UI 和网页入口。`cargo test --workspace` 直接驱�
 通用观察与内存测试环境由 [Idea2Crate Virtual Desktop](https://github.com/Idea2Crate/Idea2Crate)
 提供。本地联调从同级 `Idea2Crate` 工作区加载 crate。公开构建使用经过审核的 Git 提交，
 更新 `Cargo.toml` 和 `Cargo.lock` 后，从 Snip2Pin 仓库单独验证 WASM 构建。
-两个平台均构建 `snip2pin` 二进制目标，并使用 `src/app/mod.rs` 中的 `create_app`。
+两个平台均构建 `snip2pin` 二进制目标，并使用 [`src/platform/mod.rs`](../src/platform/mod.rs) 中的 `create_app`。
 原生启动器在创建应用时提供重启通道。Virtual Desktop 的宏为同一个工厂导出 WASM 入口。
 浏览器宿主与原生共用主页会话、界面组件和数据模型。网页端通过 egui 的窗口命令和剪贴板事件管理窗口、
 复制与粘贴。Virtual Desktop 提供窗口装饰、实例内剪贴板、整屏截图和测试会话重置。
 
 | 目录 | 职责 |
 | --- | --- |
-| [`src/app/`](../src/app/) | 选择宿主，持有共用的应用会话。原生与浏览器在消费贴图命令时共用输入归属检查。 |
+| [`src/app/`](../src/app/) | 管理截图、贴图、编辑和 OCR 会话。原生与浏览器共用输入归属检查和窗口生命周期。 |
+| [`src/platform/`](../src/platform/) | `mod.rs` 选择可执行程序的宿主。`library.rs` 组合共享库接口和原生扩展。 |
 | [`src/home/`](../src/home/)、[`src/capture/`](../src/capture/)、[`src/pin/`](../src/pin/)、[`src/editor/`](../src/editor/)、[`src/ocr/`](../src/ocr/) | 按功能放置共享状态、规则和界面。通用样式、图标和输入辅助代码放在 `src/ui/`。 |
 | [`src/platform/desktop/`](../src/platform/desktop/) | 原生宿主和共用适配。`capture_session.rs` 管理采集会话及显示配置变化，`layers.rs` 管理原生截图和提示层。 |
 | [`src/platform/macos/`](../src/platform/macos/)、[`src/platform/windows/`](../src/platform/windows/)、[`src/platform/linux/`](../src/platform/linux/) | 各操作系统的窗口、采集和其他系统接口。新增系统能力时在这里放置专属实现。 |

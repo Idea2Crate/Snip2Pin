@@ -34,17 +34,6 @@ pub mod pin_window;
 
 pub mod clipboard;
 
-#[cfg(target_os = "macos")]
-#[path = "../macos/ocr.rs"]
-pub mod ocr;
-
-#[cfg(all(
-    test,
-    any(target_os = "macos", target_os = "windows", target_os = "linux")
-))]
-#[path = "../../app/tests/ocr.rs"]
-pub(crate) mod ocr_tests;
-
 pub mod pin_zoom;
 
 #[cfg_attr(target_os = "macos", path = "../macos/quit_prompt.rs")]

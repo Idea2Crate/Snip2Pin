@@ -1,3 +1,4 @@
+//! Open pins, per-window input and clipboard state for one application.
 use std::{
     collections::{BTreeMap, btree_map::Entry},
     ops::Deref,
@@ -124,7 +125,7 @@ impl PinFrame {
 pub(crate) struct PinSession<W> {
     pins: BTreeMap<u64, PinWindow<W>>,
     last_id: u64,
-    clipboard: PinClipboard,
+    pub(crate) clipboard: PinClipboard,
 }
 
 impl<W> Default for PinSession<W> {
@@ -285,28 +286,20 @@ impl<W> PinSession<W> {
     }
 }
 
-// Only the desktop host manages independent native windows.
-#[cfg(not(target_arch = "wasm32"))]
-impl<W> PinSession<W> {
-    pub(crate) fn iter_mut(
-        &mut self,
-    ) -> std::collections::btree_map::IterMut<'_, u64, PinWindow<W>> {
+impl<'a, W> IntoIterator for &'a mut PinSession<W> {
+    type Item = (&'a u64, &'a mut PinWindow<W>);
+    type IntoIter = std::collections::btree_map::IterMut<'a, u64, PinWindow<W>>;
+
+    fn into_iter(self) -> Self::IntoIter {
         self.pins.iter_mut()
-    }
-
-    pub(crate) fn clipboard_target(&self, focused: Option<u64>) -> Option<(u64, bool)> {
-        let id = focused?;
-        self.pins.get(&id).map(|pin| (id, pin.locked()))
-    }
-
-    pub(crate) fn take_all(&mut self) -> BTreeMap<u64, PinWindow<W>> {
-        std::mem::take(&mut self.pins)
     }
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
-impl<W> PinSession<W> {
-    pub(crate) fn clear_clipboard(&mut self) {
-        self.clipboard.clear();
+impl<W> IntoIterator for PinSession<W> {
+    type Item = (u64, PinWindow<W>);
+    type IntoIter = std::collections::btree_map::IntoIter<u64, PinWindow<W>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.pins.into_iter()
     }
 }

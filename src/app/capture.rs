@@ -1,3 +1,4 @@
+//! Shared capture requests, cancellation and selection results.
 use egui::Context;
 use snip2pin::{
     geometry::PixelRect,

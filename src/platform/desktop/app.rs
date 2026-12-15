@@ -20,11 +20,11 @@ use snip2pin::{
     ui::{self, launcher, overlay, pin::Action as PinAction},
 };
 
-use super::capture::{
+use crate::app::capture::{
     CaptureHost, CaptureIntent, CapturePhase, SelectionOutcome, consume_escape, resolve_selection,
 };
-use super::session::{AppSession, EditExit, EditorHost, PinHost};
-use super::window::{PinWindow, pin_builder, pin_id};
+use crate::app::pins::{PinWindow, pin_builder, pin_id};
+use crate::app::session::{AppSession, EditExit, EditorHost, PinHost};
 use crate::platform::home_window::{self, HomeWindowBackend, Native};
 use crate::platform::{self, shortcuts::Shortcut};
 
@@ -384,8 +384,11 @@ impl Snip2Pin {
             .map(Preferences::load)
             .unwrap_or(Ok(defaults));
         let mut message = loaded.as_ref().err().cloned();
-        let mut launcher =
-            super::initialize_launcher(&cc.egui_ctx, loaded.unwrap_or(defaults), Locale::system());
+        let mut launcher = crate::app::initialize_launcher(
+            &cc.egui_ctx,
+            loaded.unwrap_or(defaults),
+            Locale::system(),
+        );
         let locale = launcher.locale();
         cc.egui_ctx.send_viewport_cmd_to(
             ViewportId::ROOT,
@@ -693,19 +696,17 @@ impl eframe::App for Snip2Pin {
         let ctx = ui.ctx().clone();
         route_pin_menu_input(&ctx, &self.sender);
         self.paint_pending_layers(&ctx);
-        let focused = ctx.input(focused_viewport).and_then(|viewport| {
+        let target = ctx.input(focused_viewport).and_then(|viewport| {
             self.session
                 .pins
-                .keys()
-                .copied()
-                .find(|&id| pin_id(id) == viewport)
+                .iter()
+                .find_map(|(&id, pin)| (pin_id(id) == viewport).then(|| (id, pin.locked())))
         });
         if !self.session.launcher.recording.blocks_input(&ctx)
             && !ui::pin::MenuInput::blocks_input(&ctx)
         {
             ui::pin::route_gesture(ui, &|action| dispatch_pin(action, &self.sender, &ctx));
             if !self.phase.blocks_input() {
-                let target = self.session.pins.clipboard_target(focused);
                 ui::pin::route_clipboard(ui, target, None, &|action| {
                     dispatch_pin(action, &self.sender, &ctx)
                 });
@@ -723,7 +724,7 @@ impl eframe::App for Snip2Pin {
         }
         let capture = self.phase.controls();
         let locale = self.session.launcher.locale();
-        let pins = self.session.pins.entries(focused, |pin| {
+        let pins = self.session.pins.entries(target.map(|(id, _)| id), |pin| {
             pin.window.first_frame_drawn.load(Ordering::Acquire)
         });
         let action = ui

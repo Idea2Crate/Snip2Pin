@@ -4,9 +4,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use xcap::Monitor;
 
-use super::{CaptureSurface, WindowBounds};
+use crate::capture::{CaptureSurface, WindowBounds};
 use crate::i18n::{Message, Text};
 use crate::pin::DesktopUnits;
+
+#[path = "../../capture/worker.rs"]
+mod worker;
+pub use worker::Worker;
 
 #[cfg_attr(target_os = "linux", path = "../linux/capture.rs")]
 #[cfg_attr(target_os = "macos", path = "../macos/capture.rs")]

@@ -2,8 +2,6 @@
 use super::*;
 use snip2pin::editor::EditorPlacement;
 
-pub(super) use crate::app::editor::observed_content_size;
-
 impl EditorHost for Snip2Pin {
     type Window = NativeWindow;
 

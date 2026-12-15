@@ -8,7 +8,7 @@ use x11rb::{
 
 use super::{WindowBounds, x11::existing_atom};
 
-pub(in crate::capture) fn visible(cancelled: &AtomicBool) -> Vec<WindowBounds> {
+pub(in super::super) fn visible(cancelled: &AtomicBool) -> Vec<WindowBounds> {
     // An XWayland-only list cannot tell when a native Wayland window covers it.
     if std::env::var_os("WAYLAND_DISPLAY").is_some()
         || std::env::var("XDG_SESSION_TYPE").is_ok_and(|session| session == "wayland")

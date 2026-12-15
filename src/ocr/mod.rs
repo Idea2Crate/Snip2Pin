@@ -1,4 +1,4 @@
-//! Local PP-OCR inference shared by the portable recognition backends.
+//! Local PP-OCR inference for the portable recognition backends.
 
 use std::{io, path::PathBuf, sync::Arc};
 

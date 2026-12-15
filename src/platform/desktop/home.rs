@@ -112,7 +112,7 @@ impl Snip2Pin {
 
     pub(super) fn quit(&mut self, ctx: &egui::Context) {
         self.end_editor(EditExit::Close, ctx);
-        let closing = self.session.pins.take_all();
+        let closing = std::mem::take(&mut self.session.pins);
         self.exiting = true;
         let _ = self.quit_confirmation.take();
         self.services.resolve_quit(true);

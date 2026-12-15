@@ -1,8 +1,8 @@
 use std::{convert::Infallible, sync::Arc};
 
-use super::capture::CaptureHost;
-use super::session::{AppSession, EditExit, EditorHost, PinHost};
-use super::window::{PinWindow, pin_builder, pin_id};
+use crate::app::capture::CaptureHost;
+use crate::app::pins::{PinWindow, pin_builder, pin_id};
+use crate::app::session::{AppSession, EditExit, EditorHost, PinHost};
 use eframe::egui::{self, Pos2, Rect, ViewportCommand, ViewportId};
 use snip2pin::{
     i18n::{Locale, Text},
@@ -101,8 +101,11 @@ impl BrowserHost {
                 }
             }),
         );
-        let launcher =
-            super::initialize_launcher(ctx, Preferences::defaults_for(ctx.os()), system_locale);
+        let launcher = crate::app::initialize_launcher(
+            ctx,
+            Preferences::defaults_for(ctx.os()),
+            system_locale,
+        );
         Self {
             session: AppSession::new(launcher, None),
             capture_phase: CapturePhase::Idle,
@@ -231,7 +234,7 @@ impl BrowserHost {
             data.remove_temp::<bool>(egui::Id::unique(CLIPBOARD_TEXT_CHANGED))
                 .unwrap_or(false)
         }) {
-            self.session.pins.clear_clipboard();
+            self.session.pins.clipboard.clear();
         }
         self.capture_phase.begin_frame(ui.ctx());
         let pending = std::mem::take(&mut *self.window_actions.lock());

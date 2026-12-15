@@ -2,7 +2,7 @@
 use super::{
     editor::Panels,
     ocr,
-    window::{PinSession, PinWindow, pin_id},
+    pins::{PinSession, PinWindow, pin_id},
 };
 use egui::{ColorImage, Context, Pos2, ViewportCommand, ViewportId};
 use snip2pin::{

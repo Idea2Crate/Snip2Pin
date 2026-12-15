@@ -3,9 +3,7 @@ use egui::{
     Frame, Rect, Response, TextStyle, Tooltip, ViewportBuilder, ViewportId, emath::RectAlign,
 };
 
-#[path = "../platform/tooltip.rs"]
-mod placement;
-pub use placement::WorkAreas;
+pub use crate::platform::tooltip::WorkAreas;
 
 pub const WINDOW_TITLE: &str = "Snip2Pin · Tooltip";
 

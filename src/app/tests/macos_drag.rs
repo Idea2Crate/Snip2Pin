@@ -33,7 +33,7 @@ impl Fixture {
         let mut app = tiny_pin_app(&ctx);
         duplicate_first_test_pin(&mut app);
         let area = egui::Rect::from_min_max(egui::pos2(0.0, 30.0), egui::pos2(2560.0, 1440.0));
-        for (_, pin) in app.session.pins.iter_mut() {
+        for (_, pin) in &mut app.session.pins {
             pin.window.work_areas = Arc::from([area]);
         }
         app.test_fixtures = false;

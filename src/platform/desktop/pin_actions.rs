@@ -157,7 +157,7 @@ impl Snip2Pin {
                 }
                 // A host without global coordinates can still resize to the crop.
                 (None, pin::Zoom::Crop { .. }) => (
-                    editor::observed_content_size(ctx, viewport)?,
+                    crate::app::editor::ViewportObservation::read(ctx, viewport)?.content_size,
                     native_scale.unwrap_or(pin.window.display_scale),
                 ),
                 (None, _) => return None,

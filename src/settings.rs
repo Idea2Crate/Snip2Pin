@@ -4,12 +4,6 @@ use eframe::egui::{self, os::OperatingSystem};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use serde::{Deserialize, Serialize};
 
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "platform/desktop/settings.rs"]
-mod native;
-#[cfg(not(target_arch = "wasm32"))]
-pub use native::path;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Binding(pub HotKey);

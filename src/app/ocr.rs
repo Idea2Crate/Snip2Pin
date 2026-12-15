@@ -1,17 +1,12 @@
+use crate::platform::ocr as backend;
 use egui::ColorImage;
 use snip2pin::pin::{RecognitionBackend, RecognitionCompletion};
 use std::sync::Arc;
 
-#[path = "../platform/ocr/mod.rs"]
-mod backend;
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) use backend::warm_up;
-
 #[derive(Default)]
-pub(super) struct Worker {
+pub(crate) struct Worker {
     #[cfg(test)]
-    pub(super) fixture: Option<std::sync::mpsc::Sender<RecognitionCompletion>>,
+    pub(crate) fixture: Option<std::sync::mpsc::Sender<RecognitionCompletion>>,
 }
 
 impl RecognitionBackend for Worker {

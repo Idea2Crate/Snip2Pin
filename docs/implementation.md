@@ -24,17 +24,17 @@
 
 ## Structure
 
-- `src/capture.rs`, `src/capture/windows.rs`: shared in-memory cropping and source-pixel window region mapping.
+- `src/capture/mod.rs` crops images in memory. `src/capture/windows.rs` maps window regions to source pixels.
 - `src/platform/desktop/capture.rs`, `src/platform/{macos,windows,linux}/windows.rs`, and `src/capture/worker.rs`: monitor capture, visible-window enumeration, and cancellable worker scheduling. Generated scenes for native tests live in `src/app/tests/desktop_fixtures.rs`.
 - `src/geometry.rs`: validated pixel selection and original-position pin placement.
 - `src/pin.rs`: initial proportional fitting, display coordinate conversion, immutable image orientation and clipboard placement.
-- `src/capture/session.rs`, `src/editor/panels.rs`: capture commands and selection results, editor viewports, and their common presentation rules.
+- `src/app/capture.rs` handles capture commands and selection results. `src/app/editor.rs` presents the toolbar and style panel as egui viewports.
 - `src/app/session.rs` owns the active editor and dispatches pin commands for both hosts. Closing ends the edit before releasing the pin, so late toolbar callbacks cannot draw. A successful cut uses the same close path. Locking rolls back the crop before taking over the editor's resize constraint.
-- `src/pin/session.rs` owns capture placement, clipboard metadata and the open pins. `PinFrame` checks that the pin and its bitmap are still live before routing input. The host supplies focus, window constraints and crop geometry.
+- `src/app/pins.rs` owns capture placement, clipboard metadata and the open pins. `PinFrame` checks that the pin and its bitmap are still live before routing input. The host supplies focus, window constraints and crop geometry.
 - `src/home/`, `src/capture/overlay.rs`, `src/pin/ui/`, and `src/editor/ui/`: shared feature views. `src/ui/` exposes these views and contains the shared style, input, and icon helpers.
 - `src/ui/tooltip.rs` uses egui tooltip timing, popup frames and deferred viewports for Home, OCR and editor controls. Native hosts supply screen work areas. Virtual Desktop handles the same non-activating, pointer-transparent viewport on its canvas.
-- `src/ocr/` schedules recognition and implements portable OCR. `src/platform/ocr/` selects the same engine for warm-up and recognition and locates model files. `src/platform/macos/ocr.rs` integrates Vision.
-- `src/main.rs`, `src/app/mod.rs`: the `snip2pin` binary and shared app factory. Virtual Desktop owns the browser desktop and sample documents. eframe handles browser system font fallback.
+- `src/app/ocr.rs` schedules recognition. `src/platform/ocr/` selects the same engine for warm-up and recognition and locates model files. `src/platform/macos/ocr.rs` integrates Vision. `src/ocr/` implements portable inference.
+- `src/platform/mod.rs` selects the executable host for `src/main.rs` and exports the app factory on WASM. `src/platform/library.rs` exposes the shared library API and its native extensions. Virtual Desktop manages the browser desktop. eframe handles browser system font fallback.
 - `idea2crate-virtual-desktop`: browser observation and in-memory test environment maintained in `Idea2Crate/Idea2Crate`, consumed through an immutable Git revision. Keep the semantic protocol versioned. Virtual Desktop owns desktop and protocol tests. Snip2Pin owns its Web adapter and `tests/browser/` integration tests, which use real browser input in isolated contexts without native services or system clipboard access.
 - `src/app/tests/`, `src/pin/ui/tests.rs`, `src/home/tests.rs`: lifecycle and view regressions.
 - `src/platform/desktop/` contains shared native adapters. Each OS directory owns its system APIs. `src/platform/browser/` uses egui for window and clipboard operations. Its capture adapter asks Virtual Desktop to composite wallpaper, other applications and window bounds after permission is granted.
