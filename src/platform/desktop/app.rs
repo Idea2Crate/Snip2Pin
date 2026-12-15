@@ -23,9 +23,8 @@ use snip2pin::{
 use super::capture::{
     CaptureHost, CaptureIntent, CapturePhase, SelectionOutcome, consume_escape, resolve_selection,
 };
-use super::editor_host::{EditExit, EditorHost};
-use super::session::{AppSession, PinHost};
-use super::window::{ImageTransfer, PinWindow, pin_builder, pin_id};
+use super::session::{AppSession, EditExit, EditorHost, PinHost};
+use super::window::{PinWindow, pin_builder, pin_id};
 use crate::platform::home_window::{self, HomeWindowBackend, Native};
 use crate::platform::{self, shortcuts::Shortcut};
 

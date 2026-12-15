@@ -1,9 +1,8 @@
 use std::{convert::Infallible, sync::Arc};
 
 use super::capture::CaptureHost;
-use super::editor_host::{EditExit, EditorHost};
-use super::session::{AppSession, PinHost};
-use super::window::{ImageTransfer, PinWindow, pin_builder, pin_id};
+use super::session::{AppSession, EditExit, EditorHost, PinHost};
+use super::window::{PinWindow, pin_builder, pin_id};
 use eframe::egui::{self, Pos2, Rect, ViewportCommand, ViewportId};
 use snip2pin::{
     i18n::{Locale, Text},
@@ -163,8 +162,8 @@ impl PinHost for BrowserHost {
         });
     }
 
-    fn transfer_pin_image(&mut self, id: u64, cut: bool, ctx: &egui::Context) {
-        if let Ok(ImageTransfer::Cut(pin)) = self.session.pins.transfer_image(
+    fn transfer_pin_image(&mut self, id: u64, cut: bool, ctx: &egui::Context) -> bool {
+        let Ok(written) = self.session.pins.transfer_image(
             id,
             |pin| Some(pin.bounds(ctx, id)),
             cut,
@@ -172,9 +171,8 @@ impl PinHost for BrowserHost {
                 ctx.copy_image(Arc::unwrap_or_clone(pixels));
                 Ok::<_, Infallible>(())
             },
-        ) {
-            self.finish_pin_close(id, pin, ctx);
-        }
+        );
+        written
     }
 
     fn request_paste(&mut self, id: u64, ctx: &egui::Context) {

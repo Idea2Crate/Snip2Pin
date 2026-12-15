@@ -29,9 +29,8 @@
 - `src/geometry.rs`: validated pixel selection and original-position pin placement.
 - `src/pin.rs`: initial proportional fitting, display coordinate conversion, immutable image orientation and clipboard placement.
 - `src/capture/session.rs`, `src/editor/panels.rs`: capture commands and selection results, editor viewports, and their common presentation rules.
-- `src/app/session.rs` dispatches pin commands once for both hosts. It checks input ownership and coordinates locking, editing, and closing. An editor hands its resize constraint to a new lock without briefly enabling resize.
-- `src/editor/host.rs`: editor entry, cancellation, completion, and toolbar commands shared by both hosts. Platform adapters apply focus, window constraints, and crop geometry.
-- `src/pin/session.rs` owns capture placement, clipboard metadata, OCR order and pin removal. `PinFrame` checks the live pin and its bitmap before routing gestures, editor focus and clipboard input in a deferred viewport.
+- `src/app/session.rs` owns the active editor and dispatches pin commands for both hosts. Closing ends the edit before releasing the pin, so late toolbar callbacks cannot draw. A successful cut uses the same close path. Locking rolls back the crop before taking over the editor's resize constraint.
+- `src/pin/session.rs` owns capture placement, clipboard metadata and the open pins. `PinFrame` checks that the pin and its bitmap are still live before routing input. The host supplies focus, window constraints and crop geometry.
 - `src/home/`, `src/capture/overlay.rs`, `src/pin/ui/`, and `src/editor/ui/`: shared feature views. `src/ui/` exposes these views and contains the shared style, input, and icon helpers.
 - `src/ui/tooltip.rs` uses egui tooltip timing, popup frames and deferred viewports for Home, OCR and editor controls. Native hosts supply screen work areas. Virtual Desktop handles the same non-activating, pointer-transparent viewport on its canvas.
 - `src/ocr/` schedules recognition and implements portable OCR. `src/platform/ocr/` selects the same engine for warm-up and recognition and locates model files. `src/platform/macos/ocr.rs` integrates Vision.

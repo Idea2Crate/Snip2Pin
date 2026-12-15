@@ -108,7 +108,8 @@ WASM 检查编译共享 UI 和网页入口。`cargo test --workspace` 直接驱�
 | [`src/platform/macos/`](../src/platform/macos/)、[`src/platform/windows/`](../src/platform/windows/)、[`src/platform/linux/`](../src/platform/linux/) | 各操作系统的窗口、采集和其他系统接口。新增系统能力时在这里放置专属实现。 |
 | [`src/platform/browser/`](../src/platform/browser/) | Web 宿主接线。窗口和编辑工具条沿用 egui viewport，窗口装饰和层级由 Virtual Desktop 管理。 |
 
-[`src/editor/host.rs`](../src/editor/host.rs) 统一进入、切换、提交和取消编辑，处理当前会话的工具条命令。
+[`src/app/session.rs`](../src/app/session.rs) 管理当前编辑会话。关闭贴图前先结束编辑，使旧工具条回调失效。
+剪切成功后沿用同一关闭流程。编辑中锁定会先还原裁剪，再把缩放约束交给锁定状态。
 宿主负责焦点、窗口约束和裁剪后的几何更新。原生贴图定位和缩放从 `src/platform/desktop/` 进入，
 具体的 AppKit、Win32 和 X11 实现放在对应的系统目录。
 

@@ -22,19 +22,16 @@ mod work_area;
 
 fn app() -> Snip2Pin {
     let (sender, events) = mpsc::channel();
+    let launcher = launcher::State::new(
+        Preferences::default(),
+        Locale::Chinese,
+        egui::os::OperatingSystem::from_target_os(),
+    );
+    let mut session = AppSession::new(launcher, None);
+    session.recognition = Default::default();
     Snip2Pin {
         services: Default::default(),
-        session: AppSession {
-            editing: None,
-            launcher: launcher::State::new(
-                Preferences::default(),
-                Locale::Chinese,
-                egui::os::OperatingSystem::from_target_os(),
-            ),
-            message: None,
-            pins: Default::default(),
-            recognition: Default::default(),
-        },
+        session,
         clipboard: platform::clipboard::Clipboard::Demo,
         sender,
         events,

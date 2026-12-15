@@ -256,31 +256,28 @@ impl PinHost for Snip2Pin {
         }
     }
 
-    fn transfer_pin_image(&mut self, id: u64, cut: bool, ctx: &egui::Context) {
+    fn transfer_pin_image(&mut self, id: u64, cut: bool, ctx: &egui::Context) -> bool {
         let bounds = observed_pin_bounds(ctx, id);
-        let removed = match self.session.pins.transfer_image(
+        match self.session.pins.transfer_image(
             id,
             |_| bounds,
             cut,
             |pixels| self.clipboard.write(ctx, pixels),
         ) {
-            Ok(ImageTransfer::Copied) => None,
-            Ok(ImageTransfer::Cut(pin)) => Some(pin),
-            Ok(ImageTransfer::Skipped) => return,
+            Ok(true) => {}
+            Ok(false) => return false,
             Err(error) => {
                 self.show_error(error, ctx);
-                return;
+                return false;
             }
-        };
+        }
         if matches!(
             self.session.message,
             Some(Message::Text(Text::ClipboardError, _))
         ) {
             self.session.message = None;
         }
-        if let Some(pin) = removed {
-            self.finish_pin_close(id, pin, ctx);
-        }
+        true
     }
 
     fn paste(&mut self, image: Option<Arc<ColorImage>>, ctx: &egui::Context) {

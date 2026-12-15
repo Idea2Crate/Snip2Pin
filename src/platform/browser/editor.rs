@@ -28,21 +28,10 @@ impl EditorHost for BrowserHost {
 
 impl BrowserHost {
     pub(super) fn show_editor(&mut self, ctx: &egui::Context, bounds: Rect) {
-        let Some(panels) = &mut self.session.editing else {
-            return;
-        };
-        let Some(pin) = self.session.pins.get(&panels.id) else {
-            return;
-        };
-        let placement = EditorPlacement::new(pin.bounds(ctx, panels.id), &[bounds], 1.0);
-        let observed_toolbar =
-            ctx.input(|input| input.raw.viewports.get(&panels.viewport())?.inner_rect);
         let events = self.window_actions.clone();
-        panels.show(
+        self.session.show_editor(
             ctx,
-            placement,
-            observed_toolbar,
-            &mut self.session.message,
+            |panels, pin| EditorPlacement::new(pin.bounds(ctx, panels.id), &[bounds], 1.0),
             move |action, ctx| {
                 events.lock().push(WindowAction::Pin(action));
                 ctx.request_repaint_of(ViewportId::ROOT);

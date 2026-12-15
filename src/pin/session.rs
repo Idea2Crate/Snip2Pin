@@ -7,10 +7,7 @@ use std::{
 use egui::{ColorImage, Context, Rect, ViewportBuilder, ViewportId};
 use snip2pin::{
     i18n::Message,
-    pin::{
-        CaptureCrop, ImageTextSelection, PinBitmap, PinClipboard, PinContent, PreparedPaste,
-        RecognitionBackend, RecognitionWorker, Zoom,
-    },
+    pin::{CaptureCrop, ImageTextSelection, PinBitmap, PinClipboard, PinContent, PreparedPaste},
     ui::{editor, launcher, launcher::PinEntry, pin as pin_view},
 };
 
@@ -130,17 +127,6 @@ pub(crate) struct PinSession<W> {
     clipboard: PinClipboard,
 }
 
-pub(crate) enum ImageTransfer<W> {
-    Skipped,
-    Copied,
-    Cut(PinWindow<W>),
-}
-
-pub(crate) enum EditEntry {
-    Focus,
-    Start,
-}
-
 impl<W> Default for PinSession<W> {
     fn default() -> Self {
         Self {
@@ -186,56 +172,8 @@ impl<W> PinSession<W> {
         }
     }
 
-    pub(crate) fn update_recognition<B: RecognitionBackend>(
-        &self,
-        ctx: &Context,
-        worker: &mut RecognitionWorker<B>,
-        can_start: bool,
-    ) {
-        worker.update(
-            ctx,
-            self.pins
-                .iter()
-                .rev()
-                .map(|(&id, pin)| (id, pin.content.bitmap())),
-            editor::active_pin(ctx),
-            can_start,
-        );
-    }
-
-    pub(crate) fn edit_entry(&self, ctx: &Context, id: u64) -> Option<EditEntry> {
-        let pin = self.pins.get(&id)?;
-        if pin.locked() {
-            return None;
-        }
-        Some(if editor::active(ctx, id) {
-            EditEntry::Focus
-        } else {
-            EditEntry::Start
-        })
-    }
-
-    pub(crate) fn begin_edit(&mut self, ctx: &Context, id: u64) -> Option<u64> {
-        let pin = self.pins.get_mut(&id)?;
-        editor::begin(ctx, id, &mut pin.content)
-    }
-
-    pub(crate) fn finish_edit(&mut self, ctx: &Context, id: u64, apply: bool) -> Option<Zoom> {
-        let pin = self.pins.get_mut(&id)?;
-        editor::finish(ctx, id, &mut pin.content, apply)
-    }
-
-    pub(crate) fn edit_command(
-        &self,
-        ctx: &Context,
-        id: u64,
-        generation: u64,
-        command: editor::Command,
-    ) -> Option<editor::CommandEffect> {
-        let pin = self.pins.get(&id)?;
-        let effect = editor::handle_command(ctx, id, &pin.content, generation, command)?;
-        ctx.request_repaint_of(ViewportId::ROOT);
-        Some(effect)
+    pub(crate) fn get_mut(&mut self, id: &u64) -> Option<&mut PinWindow<W>> {
+        self.pins.get_mut(id)
     }
 
     fn insert(&mut self, id: u64, pin: PinWindow<W>) {
@@ -298,25 +236,17 @@ impl<W> PinSession<W> {
         }
     }
 
-    /// A cut removes the pin only after the clipboard accepts the image.
     pub(crate) fn transfer_image<E>(
         &mut self,
         id: u64,
         bounds: impl FnOnce(&PinWindow<W>) -> Option<Rect>,
         cut: bool,
         write: impl FnOnce(Arc<ColorImage>) -> Result<(), E>,
-    ) -> Result<ImageTransfer<W>, E> {
+    ) -> Result<bool, E> {
         let Some(pin) = self.pins.get(&id) else {
-            return Ok(ImageTransfer::Skipped);
+            return Ok(false);
         };
-        if !self.clipboard.copy(bounds(pin), cut, &pin.content, write)? {
-            return Ok(ImageTransfer::Skipped);
-        }
-        Ok(if cut && let Some(pin) = self.take_unlocked(id) {
-            ImageTransfer::Cut(pin)
-        } else {
-            ImageTransfer::Copied
-        })
+        self.clipboard.copy(bounds(pin), cut, &pin.content, write)
     }
 
     pub(crate) fn copy_text<E>(
@@ -358,10 +288,6 @@ impl<W> PinSession<W> {
 // Only the desktop host manages independent native windows.
 #[cfg(not(target_arch = "wasm32"))]
 impl<W> PinSession<W> {
-    pub(crate) fn get_mut(&mut self, id: &u64) -> Option<&mut PinWindow<W>> {
-        self.pins.get_mut(id)
-    }
-
     pub(crate) fn iter_mut(
         &mut self,
     ) -> std::collections::btree_map::IterMut<'_, u64, PinWindow<W>> {

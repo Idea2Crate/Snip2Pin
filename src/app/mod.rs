@@ -14,8 +14,6 @@ mod browser;
 mod capture;
 #[path = "../editor/panels.rs"]
 mod editor;
-#[path = "../editor/host.rs"]
-mod editor_host;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "../platform/desktop/app.rs"]
 mod native;
