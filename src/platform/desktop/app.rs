@@ -1098,12 +1098,7 @@ fn observed_pin_bounds(ctx: &egui::Context, id: u64) -> Option<egui::Rect> {
     let zoom = ctx.zoom_factor();
     ctx.input(|input| {
         let viewport = input.raw.viewports.get(&pin_id(id))?;
-        let units = match DESKTOP_UNITS {
-            pin::DesktopUnits::Points => zoom,
-            pin::DesktopUnits::Pixels => zoom * viewport.native_pixels_per_point?,
-        };
-        let rect = viewport.inner_rect? * units;
-        (rect.is_finite() && rect.is_positive()).then_some(rect)
+        DESKTOP_UNITS.viewport_bounds(viewport, zoom)
     })
 }
 

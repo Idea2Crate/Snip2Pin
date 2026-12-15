@@ -36,10 +36,7 @@ pub mod pin_window;
 pub fn pin_input_space(ui: &egui::Ui) -> snip2pin::ui::pin::InputSpace {
     snip2pin::ui::pin::InputSpace {
         origin: ui.input(|input| input.viewport().inner_rect.map(|rect| rect.min)),
-        scale: match DESKTOP_UNITS {
-            snip2pin::pin::DesktopUnits::Points => ui.ctx().zoom_factor(),
-            snip2pin::pin::DesktopUnits::Pixels => ui.ctx().pixels_per_point(),
-        },
+        scale: DESKTOP_UNITS.viewport_scale(ui.ctx()),
     }
 }
 

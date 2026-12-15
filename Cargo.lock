@@ -1780,7 +1780,7 @@ dependencies = [
 [[package]]
 name = "idea2crate-virtual-desktop"
 version = "1.0.0-alpha.2"
-source = "git+https://github.com/Idea2Crate/Idea2Crate?rev=ddaf9b651c10d4baf8f7ba6bfb9962497af76d4d#ddaf9b651c10d4baf8f7ba6bfb9962497af76d4d"
+source = "git+https://github.com/Idea2Crate/Idea2Crate?rev=bbce87b1255400f3dd062d4f3fcb87adbaa03d90#bbce87b1255400f3dd062d4f3fcb87adbaa03d90"
 dependencies = [
  "eframe",
  "egui",
@@ -1796,7 +1796,7 @@ dependencies = [
 [[package]]
 name = "idea2crate-virtual-desktop-macros"
 version = "1.0.0-alpha.2"
-source = "git+https://github.com/Idea2Crate/Idea2Crate?rev=ddaf9b651c10d4baf8f7ba6bfb9962497af76d4d#ddaf9b651c10d4baf8f7ba6bfb9962497af76d4d"
+source = "git+https://github.com/Idea2Crate/Idea2Crate?rev=bbce87b1255400f3dd062d4f3fcb87adbaa03d90#bbce87b1255400f3dd062d4f3fcb87adbaa03d90"
 dependencies = [
  "proc-macro-crate",
  "quote",

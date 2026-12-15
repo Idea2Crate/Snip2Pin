@@ -425,7 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn recording_cancels_or_rejects_reserved_and_unmodified_keys() {
+    fn recording_cancels_or_rejects_unmodified_keys() {
         assert_eq!(
             record(HOST_OS, &[press(Key::Escape, None, Modifiers::CTRL)]),
             Some(Recording::Cancel)
@@ -436,56 +436,59 @@ mod tests {
                 crate::i18n::Text::ShortcutModifiers.into()
             ))
         );
-        let modifiers = if cfg!(target_os = "macos") {
-            Modifiers::MAC_CMD | Modifiers::ALT | Modifiers::SHIFT
-        } else {
-            Modifiers::CTRL | Modifiers::ALT | Modifiers::SHIFT
-        };
-        let reserved = press(Key::L, None, modifiers);
-        assert_eq!(
-            record(HOST_OS, std::slice::from_ref(&reserved)),
-            Some(Recording::Invalid(
-                crate::i18n::Text::ReservedUnlockShortcut.into()
-            ))
-        );
-        let ctx = egui::Context::default();
-        ctx.set_os(HOST_OS);
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                events: vec![reserved.clone()],
-                ..Default::default()
-            },
-            |ui| {
-                assert!(!take_capture_request(
-                    ui.ctx(),
-                    Binding::unlock_all(HOST_OS)
-                ));
-                assert!(take_unlock_request(ui.ctx()));
-            },
-        );
-        output.textures_delta.clear();
-        let ctx = egui::Context::default();
-        ctx.set_os(HOST_OS);
-        let mut recorder = Recorder::default();
-        recorder.start();
-        for input in [
-            egui::RawInput {
-                events: vec![Event::ModifiersChanged(modifiers), reserved],
-                ..Default::default()
-            },
-            egui::RawInput {
-                events: vec![Event::ModifiersChanged(Modifiers::SHIFT)],
-                ..Default::default()
-            },
+    }
+
+    #[test]
+    fn reserved_unlock_shortcut_uses_the_host_keyboard() {
+        for (os, primary) in [
+            (OperatingSystem::Mac, Modifiers::MAC_CMD),
+            (OperatingSystem::Windows, Modifiers::CTRL),
+            (OperatingSystem::Nix, Modifiers::CTRL),
         ] {
-            let mut output = ctx.run_ui(input, |ui| {
-                assert_eq!(recorder.update(ui.ctx()), None);
-                assert_eq!(
-                    recorder.feedback(),
-                    Some(Err(&crate::i18n::Text::ReservedUnlockShortcut.into()))
-                );
-            });
+            let modifiers = primary | Modifiers::ALT | Modifiers::SHIFT;
+            let reserved = press(Key::L, None, modifiers);
+            assert_eq!(
+                record(os, std::slice::from_ref(&reserved)),
+                Some(Recording::Invalid(
+                    crate::i18n::Text::ReservedUnlockShortcut.into()
+                ))
+            );
+            let ctx = egui::Context::default();
+            ctx.set_os(os);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![reserved.clone()],
+                    ..Default::default()
+                },
+                |ui| {
+                    assert!(!take_capture_request(ui.ctx(), Binding::unlock_all(os)));
+                    assert!(take_unlock_request(ui.ctx()));
+                },
+            );
             output.textures_delta.clear();
+            let ctx = egui::Context::default();
+            ctx.set_os(os);
+            let mut recorder = Recorder::default();
+            recorder.start();
+            for input in [
+                egui::RawInput {
+                    events: vec![Event::ModifiersChanged(modifiers), reserved],
+                    ..Default::default()
+                },
+                egui::RawInput {
+                    events: vec![Event::ModifiersChanged(Modifiers::SHIFT)],
+                    ..Default::default()
+                },
+            ] {
+                let mut output = ctx.run_ui(input, |ui| {
+                    assert_eq!(recorder.update(ui.ctx()), None);
+                    assert_eq!(
+                        recorder.feedback(),
+                        Some(Err(&crate::i18n::Text::ReservedUnlockShortcut.into()))
+                    );
+                });
+                output.textures_delta.clear();
+            }
         }
     }
 

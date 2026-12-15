@@ -15,7 +15,7 @@ resolver = "3"
 
 [workspace.dependencies]
 # Virtual Desktop v1.0.0-alpha.2.
-idea2crate-virtual-desktop = { git = "https://github.com/Idea2Crate/Idea2Crate", rev = "ddaf9b651c10d4baf8f7ba6bfb9962497af76d4d", version = "=1.0.0-alpha.2", features = ["launcher"] }
+idea2crate-virtual-desktop = { git = "https://github.com/Idea2Crate/Idea2Crate", rev = "bbce87b1255400f3dd062d4f3fcb87adbaa03d90", version = "=1.0.0-alpha.2", features = ["launcher"] }
 
 [features]
 # Separate identity for local macOS installs; never enabled by release packaging.

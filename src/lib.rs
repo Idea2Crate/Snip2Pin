@@ -1,17 +1,10 @@
 //! Snip2Pin's shared application code.
 extern crate self as snip2pin;
 
-pub const LOCAL_DEV: bool = cfg!(all(target_os = "macos", feature = "local-dev"));
-pub const APP_NAME: &str = if LOCAL_DEV {
-    "Snip2Pin Dev"
-} else {
-    "Snip2Pin"
-};
-pub const APP_ID: &str = if LOCAL_DEV {
-    "io.github.Snip2Pin.Snip2Pin.dev"
-} else {
-    "io.github.Snip2Pin.Snip2Pin"
-};
+#[path = "platform/identity.rs"]
+mod identity;
+pub use identity::{APP_ID, APP_NAME, LOCAL_DEV};
+
 pub const HELP_URL: &str = match option_env!("SNIP2PIN_HELP_URL") {
     Some(url) => url,
     None => concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/HEAD/README.md"),
