@@ -43,7 +43,11 @@ try {
   assert.equal(await page.locator(`#icons button[data-app-id="${snipId}"]`)
     .locator('img').getAttribute('src'), await dockIcon.getAttribute('src'));
   await (await waitForKey(snip.frame, 'Capture')).click();
-  await page.locator(`#capture-permission[data-app-id="${snipId}"] button[value="allow"]`).click();
+  const allow = page.locator(`#capture-permission[data-app-id="${snipId}"] button[value="allow"]`);
+  await allow.waitFor();
+  // Reading the prompt can take longer than a single canvas readback.
+  await page.waitForTimeout(6000);
+  await allow.click();
   await waitForCapture(snip);
   const [noteLeft, noteTop, noteRight, noteBottom] = moved.bounds;
   await page.mouse.click(canvas.x + (noteLeft + noteRight) / 2, canvas.y + (noteTop + noteBottom) / 2);
