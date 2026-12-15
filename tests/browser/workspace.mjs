@@ -22,6 +22,9 @@ try {
   await settle(notes.frame);
   const moved = (await inspect(notes.frame)).windows.find(window => window.id === note.id);
   assert.ok(moved.bounds[0] < left - 100, 'Notes moves independently on the desktop');
+  const editor = await waitForKey(notes.frame, 'NoteText');
+  await editor.fill('HELLO NOTES');
+  const [noteX, noteY] = (await editor.read()).bounds;
 
   await page.locator('#package').setInputFiles(bundle);
   await page.locator('#install-confirm').click();
@@ -97,12 +100,43 @@ try {
   await settle(snip.frame);
   assert.deepEqual((await inspect(snip.frame)).clipboard_image_size, [100, 72]);
   assert.ok((await page.screenshot({clip})).equals(visible), 'The captured wallpaper matches the visible desktop.');
+
+  // A small crop of the first line leaves the rest of Notes directly under the OCR hint.
+  await (await waitForKey(snip.frame, 'Capture')).click();
+  await waitForCapture(snip);
+  const x = canvas.x + noteX;
+  const y = canvas.y + noteY;
+  await drag(page, [x - 4, y - 3], [x + 115, y + 30]);
+  await waitForPin(snip.frame, 2);
+  await settle(snip.frame);
+  const outside = {x: x + 36, y: y + 38, width: 110, height: 12};
+  const background = await page.screenshot({clip: outside});
+  async function waitForHint(expected) {
+    const deadline = performance.now() + 5000;
+    do {
+      const visible = !(await page.screenshot({clip: outside})).equals(background);
+      if (visible === expected) return;
+    } while (performance.now() < deadline);
+    assert.fail(`OCR hint should ${expected ? 'appear outside the pin' : 'disappear on leave'}`);
+  }
+  await page.mouse.move(x + 25, y + 9);
+  await waitForHint(true);
+  const point = [outside.x + 10, outside.y + 5];
+  // Check before moving the cursor, which may itself dismiss the hint.
+  assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.dataset.appId, point),
+    notesId, 'A visible hint passes pointer input to Notes');
+  await page.mouse.click(...point);
+  await notes.frame.waitForSnapshot(state => state.controls.some(c => c.key === 'NoteText' && c.focused));
+  await waitForHint(false);
+  await page.keyboard.insertText('!');
+  await notes.frame.waitForSnapshot(state => state.controls.some(c => c.key === 'NoteText' && c.value?.includes('!')));
+  await dockSnip.click();
   await assertClipboardIsolated(snip.frame);
   await activeName.click();
   await windowMenu.locator('#close-app').click();
   await snip.frame.surface().waitFor({state: 'detached'});
   await dockSnip.locator('img[src^="blob:"]').waitFor();
-  console.log('PASS: Snip2Pin updates its icon, captures Notes and the desktop wallpaper, and restores its package icon on close.');
+  console.log('PASS: package icons, delayed capture permission, Notes and wallpaper captures, and OCR hint click-through.');
 } finally {
   await browser.close();
 }

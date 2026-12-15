@@ -55,7 +55,9 @@ pub(crate) fn show(response: &Response, text: impl FnOnce() -> String) {
     let galley =
         ctx.fonts_mut(|fonts| fonts.layout(message, TextStyle::Body.resolve(&style), color, width));
     let size = (galley.size() + margin).ceil();
-    let pointer = Rect::from_center_size(anchor, egui::vec2(16.0, 12.0));
+    let pointer = Rect::from_pos(anchor);
+    // Leave one standard control height for the cursor above or below the text.
+    let gap = style.spacing.interact_size.y;
     let align = RectAlign::find_best_align(
         [
             RectAlign::BOTTOM_START,
@@ -66,12 +68,12 @@ pub(crate) fn show(response: &Response, text: impl FnOnce() -> String) {
         .into_iter(),
         area,
         pointer,
-        12.0,
+        gap,
         size,
     )
     .unwrap_or(RectAlign::BOTTOM_START);
     let position = align
-        .align_rect(&pointer, size, 12.0)
+        .align_rect(&pointer, size, gap)
         .min
         .clamp(area.min, (area.max - size).max(area.min));
 
