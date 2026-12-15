@@ -58,6 +58,9 @@ pub(crate) mod ocr_tests;
 
 pub mod pin_zoom;
 
+#[cfg_attr(target_os = "macos", path = "../macos/quit_prompt.rs")]
+#[cfg_attr(target_os = "linux", path = "../linux/quit_prompt.rs")]
+#[cfg_attr(target_os = "windows", path = "../windows/quit_prompt.rs")]
 pub mod quit_prompt;
 
 #[cfg(target_os = "macos")]

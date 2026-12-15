@@ -188,7 +188,7 @@ cargo install wasm-bindgen-cli --version "$(cargo xtask wasm-bindgen-version)" -
 
 `cargo xtask preview-site` 加载 `i2app cargo-config` 生成的 Cargo 配置，用 `web` 优化配置编译
 `snip2pin.wasm`，再由 `i2app export-site` 导出网页、模型和许可证。`VIRTUAL_DESKTOP_CLI` 可指定 CLI 路径。
-GitHub Pages 部署 `.build/site/`，部署入口默认打开 Snip2Pin。应用页面、WASM 和许可证在 `.build/site/site/`。
+GitHub Pages 部署 `.build/site/`，入口页默认打开 Snip2Pin。保留整个目录，确保入口页能找到应用资源和许可证。
 新站点生成并通过源码路径检查后才替换旧产物。构建中断后的下次构建会先恢复可用的旧站点。
 公开演示与原生 release 均会重映射编译器记录的工作区及 Cargo 依赖路径，避免在产物中保留本机路径。
 
@@ -238,25 +238,25 @@ npm exec --offline --prefix tests/browser -- playwright install chromium --only-
 ```
 
 已有兼容的 Chromium 或 Chrome 时，可设置 `CHROMIUM_EXECUTABLE` 为可执行文件的绝对路径，省去浏览器下载。
-完整回归还会验证发布页的下载和许可链接。将 `preview-site` 生成的应用页面打包后启动，再将 `VIRTUAL_DESKTOP_URL` 设为 CLI 打印的地址。
+完整回归会验证发布页的下载和许可链接。运行 `cargo xtask preview-site` 后，在本机提供整个站点目录。
 
 ```sh
-"$desktop_cli" pack --site .build/site/site -c assets/ocr:ocr -o .build/snip2pin-site.i2app
-"$desktop_cli" run .build/snip2pin-site.i2app -p 8767
+python3 -m http.server 8767 --bind 127.0.0.1 --directory .build/site
 ```
 
-测试使用 `.build/site/client.mjs` 读取界面状态、发送输入和等待重置完成。
+在另一终端运行测试。测试使用 `.build/site/client.mjs` 读取界面状态、发送输入和等待重置完成。
 测试预构建包时，可用 `VIRTUAL_DESKTOP_CLIENT` 指定同版本的本地客户端文件。
 
 ```sh
 VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ npm test --prefix tests/browser
 ```
 
-验证跨应用截图时，按上一节打包可安装版 Snip2Pin。Virtual Desktop 会加载 CLI 同目录下
+验证跨应用截图时，按上一节打包可安装版 Snip2Pin。停止上面的站点服务，在同一端口启动虚拟桌面。
+添加 `--no-system-clipboard` 将复制操作限定在测试页面内。Virtual Desktop 会加载 CLI 同目录下
 `apps/` 中的 Notes，也可把 Notes 包作为参数传给 `run`。
 
 ```sh
-"$desktop_cli" run -p 8767
+"$desktop_cli" run --no-system-clipboard --bind 127.0.0.1 -p 8767
 ```
 
 在另一个终端运行多应用回归。脚本会安装 Snip2Pin、截取 Notes 并复制识别文字。

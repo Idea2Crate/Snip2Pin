@@ -49,7 +49,7 @@
 - `src/pin/ui/session.rs`: continuous input ownership and fixed zoom anchors, without window geometry prediction.
 - `src/pin/ui/keyboard.rs`: system-repeat-driven arrow steps with bounded stride growth, without animation or geometry prediction.
 - `src/platform/macos/dock.rs`, `packaging/macos/DockMenu.xib`: native Dock menu, system Quit and Reopen routing, independent of optional menu resource loading; Xcode compiles the NIB at bundle time.
-- `src/platform/desktop/quit_prompt.rs`: asynchronous native quit confirmation with an application-UI fallback.
+- `src/platform/<os>/quit_prompt.rs`: asynchronous native quit confirmation with an application-UI fallback.
 - `src/settings.rs`: shared shortcut validation, appearance, and language preferences.
 - `src/platform/desktop/settings.rs`: local settings paths, reading, and atomic saves.
 - `src/i18n.rs`: typed Chinese/English catalogue, deferred messages and locale matching.
