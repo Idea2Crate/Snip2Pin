@@ -72,7 +72,8 @@ impl Snip2Pin {
                     return;
                 }
                 current.visible_ready.insert(display);
-                if current.visible_ready.len() != current.areas.len() {
+                // A late visible frame must not extend an already timed notice.
+                if current.visible_ready.len() != current.areas.len() || current.until.is_some() {
                     return;
                 }
                 if !isolated && let Err(error) = platform::reveal_screen_layers() {
