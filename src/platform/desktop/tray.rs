@@ -6,23 +6,20 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 
-#[cfg(target_os = "windows")]
-#[path = "../windows/tray.rs"]
-mod windows;
+#[cfg_attr(target_os = "windows", path = "../windows/tray.rs")]
+#[cfg_attr(target_os = "macos", path = "../macos/tray.rs")]
+#[cfg_attr(target_os = "linux", path = "../linux/tray.rs")]
+mod backend;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
-    #[cfg(target_os = "windows")]
     ShowMenu,
     Home,
     Help,
     Capture,
     ClosePins,
     UnlockPins,
-    Pin {
-        id: u64,
-        command: MenuCommand,
-    },
+    Pin { id: u64, command: MenuCommand },
     Quit,
 }
 
@@ -73,29 +70,6 @@ impl Tray {
                 emit(&menu_callback, action);
             }
         }));
-        #[cfg(target_os = "linux")]
-        {
-            // KSNI can register without a host. Check once before hiding Home,
-            // so desktops without a tray never leave the app inaccessible.
-            let connection = zbus::blocking::connection::Builder::session()
-                .and_then(|builder| {
-                    builder
-                        .method_timeout(std::time::Duration::from_secs(1))
-                        .build()
-                })
-                .map_err(|error| error.to_string())?;
-            let proxy = zbus::blocking::fdo::DBusProxy::new(&connection)
-                .map_err(|error| error.to_string())?;
-            let name = "org.kde.StatusNotifierWatcher"
-                .try_into()
-                .map_err(|error: zbus::names::Error| error.to_string())?;
-            if !proxy
-                .name_has_owner(name)
-                .map_err(|error| error.to_string())?
-            {
-                return Err(Text::NoTrayHost.into());
-            }
-        }
         let menu = Menu::new();
         let home = MenuItem::with_id("home", locale.text(Text::Home), true, None);
         let help = MenuItem::with_id("help", locale.text(Text::Help), true, None);
@@ -114,28 +88,11 @@ impl Tray {
             &quit,
         ])
         .map_err(|error| error.to_string())?;
-        let icon = icon()?;
         let builder = TrayIconBuilder::new()
             .with_menu(Box::new(menu.clone()))
             .with_tooltip(snip2pin::APP_NAME);
-        #[cfg(target_os = "macos")]
-        let builder = builder.with_icon_templated(icon);
-        #[cfg(not(target_os = "macos"))]
-        let builder = builder.with_icon(icon);
-        #[cfg(target_os = "windows")]
-        let builder = builder
-            .with_menu_on_left_click(false)
-            .with_menu_on_right_click(false);
-        #[cfg(target_os = "windows")]
-        {
-            let id = builder.id().clone();
-            let callback = callback.clone();
-            tray_icon::TrayIconEvent::set_event_handler(Some(move |event| {
-                if windows::requests_menu(&id, &event) {
-                    emit(&callback, Action::ShowMenu);
-                }
-            }));
-        }
+        let requests = callback.clone();
+        let builder = backend::configure(builder, move || emit(&requests, Action::ShowMenu))?;
         let icon = builder.build().map_err(|error| error.to_string())?;
         Ok(Self {
             _icon: icon,
@@ -155,7 +112,13 @@ impl Tray {
     /// Capture is returned only after its native popup has been cancelled and unwound.
     #[cfg(target_os = "windows")]
     pub fn show_menu(&self) -> Result<bool, Message> {
-        windows::show_menu(&self._icon, &self.menu, self.capture.id())
+        backend::show_menu(&self._icon, &self.menu, self.capture.id())
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn show_menu(&self) -> Result<bool, Message> {
+        // The tray host owns popup interaction.
+        Ok(false)
     }
 
     pub fn update(&mut self, state: MenuState) {
@@ -180,21 +143,11 @@ impl Tray {
     }
 }
 
-fn icon() -> Result<tray_icon::Icon, Message> {
-    #[cfg(target_os = "windows")]
-    return windows::icon();
-
-    #[cfg(not(target_os = "windows"))]
-    {
-        let pixels = if cfg!(target_os = "macos") {
-            snip2pin::icon::status()?
-        } else {
-            snip2pin::icon::render(snip2pin::icon::Variant::Line, snip2pin::icon::STATUS_SIZE)?
-        };
-        let (width, height) = pixels.dimensions();
-        tray_icon::Icon::from_rgba(pixels.into_raw(), width, height)
-            .map_err(|error| error.to_string().into())
-    }
+#[cfg(not(target_os = "windows"))]
+fn tray_icon(pixels: image::RgbaImage) -> Result<tray_icon::Icon, Message> {
+    let (width, height) = pixels.dimensions();
+    tray_icon::Icon::from_rgba(pixels.into_raw(), width, height)
+        .map_err(|error| error.to_string().into())
 }
 
 impl Drop for Tray {

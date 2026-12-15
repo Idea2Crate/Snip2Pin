@@ -116,7 +116,7 @@ fn copied_pins_share_recognition_even_if_the_original_closes_before_it_finishes(
                 egui::pos2(0.0, 1.0),
                 egui::pos2(4.0, 5.0),
             ));
-        app.end_editor(true, ctx);
+        app.end_editor(EditExit::Apply, ctx);
         app.handle_event(Event::Pin(PinAction::ClosePin(1), Default::default()), ctx);
         app.update_text_recognition(ctx);
         completion.finish(Ok(pin::ImageText(vec![pin::TextLine {
@@ -168,7 +168,7 @@ fn copied_pins_share_recognition_even_if_the_original_closes_before_it_finishes(
                 text_box: Default::default(),
                 transform: Default::default(),
             });
-        app.end_editor(true, ctx);
+        app.end_editor(EditExit::Apply, ctx);
         app.update_text_recognition(ctx);
         app.show_pins(ctx);
     });
@@ -221,34 +221,39 @@ fn copied_pins_share_recognition_even_if_the_original_closes_before_it_finishes(
     );
 }
 
+fn annotate_pin(app: &mut Snip2Pin, ctx: &egui::Context) {
+    let orientation = pin::Orientation {
+        horizontal: true,
+        vertical: true,
+    };
+    let mut setup = ctx.run_ui(Default::default(), |ui| {
+        app.session.pins.get_mut(&1).unwrap().content.orientation = orientation;
+        app.begin_editor(1, ui.ctx());
+        {
+            let shared = ui::editor::get(ui.ctx(), 1).unwrap();
+            let mut session = shared.lock().unwrap();
+            session.select_tool(snip2pin::editor::Tool::Rectangle);
+            session.draw(egui::pos2(0.5, 1.5), Default::default());
+            session.drag_to(ui.ctx(), egui::pos2(2.5, 4.5));
+            session.finish_drag(true);
+            session.document.crop(egui::Rect::from_min_max(
+                egui::pos2(0.0, 1.0),
+                egui::pos2(3.0, 5.0),
+            ));
+        }
+        app.end_editor(EditExit::Apply, ui.ctx());
+    });
+    setup.textures_delta.clear();
+}
+
 #[test]
 fn pasted_edited_pins_preserve_crop_orientation_and_independent_annotations() {
-    use snip2pin::editor::{Selection, Tool};
+    use snip2pin::editor::Selection;
     for cut in [false, true] {
         let ctx = egui::Context::default();
         let mut app = tiny_pin_app(&ctx);
-        let orientation = pin::Orientation {
-            horizontal: true,
-            vertical: true,
-        };
-        let mut setup = ctx.run_ui(Default::default(), |ui| {
-            app.session.pins.get_mut(&1).unwrap().content.orientation = orientation;
-            app.begin_editor(1, ui.ctx());
-            {
-                let shared = ui::editor::get(ui.ctx(), 1).unwrap();
-                let mut session = shared.lock().unwrap();
-                session.select_tool(Tool::Rectangle);
-                session.draw(egui::pos2(0.5, 1.5), Default::default());
-                session.drag_to(ui.ctx(), egui::pos2(2.5, 4.5));
-                session.finish_drag(true);
-                session.document.crop(egui::Rect::from_min_max(
-                    egui::pos2(0.0, 1.0),
-                    egui::pos2(3.0, 5.0),
-                ));
-            }
-            app.end_editor(true, ui.ctx());
-        });
-        setup.textures_delta.clear();
+        annotate_pin(&mut app, &ctx);
+        let orientation = app.session.pins[&1].content.orientation;
         let original_texture = app.session.pins[&1].content.bitmap().texture.id();
         let expected = orientation.image(app.session.pins[&1].content.bitmap().pixels.clone());
         let _ = ctx.run_logic(&Default::default(), |ctx| {
@@ -284,7 +289,7 @@ fn pasted_edited_pins_preserve_crop_orientation_and_independent_annotations() {
                 session.selected = Some(Selection::Mark(0));
                 session.nudge(egui::vec2(1.0, 0.0));
             }
-            app.end_editor(true, ui.ctx());
+            app.end_editor(EditExit::Apply, ui.ctx());
             app.handle_event(paste_event(None), ui.ctx());
         });
         edit.textures_delta.clear();
@@ -442,6 +447,50 @@ fn copy_cut_and_paste_keep_mirrored_source_pixels_and_release_the_old_pin() {
         pasted.platform_output.commands.is_empty(),
         "paste cannot overwrite the clipboard"
     );
+}
+
+#[test]
+fn text_from_a_child_viewport_releases_the_cut_pin_snapshot() {
+    let ctx = egui::Context::default();
+    ctx.set_embed_viewports(false);
+    let mut app = tiny_pin_app(&ctx);
+    app.session.launcher = crate::app::initialize_ui(&ctx, Preferences::default(), Locale::Chinese);
+    let original = Arc::downgrade(&app.session.pins[&1].content.bitmap().pixels);
+    annotate_pin(&mut app, &ctx);
+    let cut = PinAction::TransferImage { id: 1, cut: true };
+    app.handle_event(pin_event(cut, &ctx), &ctx);
+    assert!(app.session.pins.is_empty());
+    let pixels = BrowserSession::install(&ctx).image().unwrap();
+
+    // Let the root go idle before a detached editor copies a color value.
+    for _ in 0..4 {
+        ctx.run_ui(Default::default(), |_| {})
+            .textures_delta
+            .clear();
+    }
+    assert!(original.upgrade().is_some());
+    assert!(!ctx.has_requested_repaint_for(&ViewportId::ROOT));
+    let mut child = egui::RawInput {
+        viewport_id: ViewportId::from_hash_of("color-picker"),
+        ..Default::default()
+    };
+    child.viewports.entry(child.viewport_id).or_default().parent = Some(ViewportId::ROOT);
+    ctx.run_ui(child, |ui| ui.ctx().copy_text("#ff0000".into()))
+        .textures_delta
+        .clear();
+    assert!(ctx.has_requested_repaint_for(&ViewportId::ROOT));
+
+    let _ = ctx.run_logic(&Default::default(), |ctx| {
+        eframe::App::logic(&mut app, ctx, &mut eframe::Frame::_new_kittest());
+    });
+    assert!(original.upgrade().is_none());
+
+    // The same pixels can return from another app, without editable marks.
+    app.handle_event(paste_event(Some(pixels.clone())), &ctx);
+    let pasted = &app.session.pins[&2].content;
+    assert_eq!(pasted.bitmap().pixels, pixels);
+    assert_eq!(pasted.orientation, pin::Orientation::default());
+    assert!(pasted.edits().is_none());
 }
 
 #[test]

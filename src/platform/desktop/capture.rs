@@ -4,26 +4,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use xcap::Monitor;
 
-use super::{CaptureSurface, WindowBounds};
+use crate::capture::{CaptureSurface, WindowBounds};
 use crate::i18n::{Message, Text};
 use crate::pin::DesktopUnits;
 
-#[cfg(target_os = "linux")]
-#[path = "../linux/windows.rs"]
-mod windows;
-#[cfg(target_os = "macos")]
-#[path = "../macos/windows.rs"]
-mod windows;
-#[cfg(target_os = "windows")]
-#[path = "../windows/windows.rs"]
-mod windows;
+#[path = "../../capture/worker.rs"]
+mod worker;
+pub use worker::Worker;
 
-/// Coordinate domain reported by the native capture and window backends.
-pub const DESKTOP_UNITS: DesktopUnits = if cfg!(target_os = "macos") {
-    DesktopUnits::Points
-} else {
-    DesktopUnits::Pixels
-};
+#[cfg_attr(target_os = "linux", path = "../linux/capture.rs")]
+#[cfg_attr(target_os = "macos", path = "../macos/capture.rs")]
+#[cfg_attr(target_os = "windows", path = "../windows/capture.rs")]
+mod backend;
+pub use backend::{DESKTOP_UNITS, capture_permission};
 
 #[derive(Clone, Debug)]
 pub struct Display {
@@ -112,8 +105,8 @@ fn from_backend(id: u32, origin: [f32; 2], size: [f32; 2], scale: f32) -> Displa
     };
     Display {
         id,
-        origin: origin.map(|value| value * backend_units(scale)),
-        size: size.map(|value| value * backend_units(scale)),
+        origin: origin.map(|value| value * backend::units(scale)),
+        size: size.map(|value| value * backend::units(scale)),
         scale,
     }
 }
@@ -127,8 +120,7 @@ pub fn displays() -> Result<Vec<Display>, Message> {
 }
 
 pub fn desktop(cancelled: &AtomicBool) -> Result<Vec<Snapshot>, Message> {
-    #[cfg(target_os = "macos")]
-    if !objc2_core_graphics::CGPreflightScreenCaptureAccess() {
+    if !capture_permission() {
         // The UI owns authorization. A worker must never present a permission
         // dialog or capture while access is absent/revoked.
         return Err(Text::NoCaptureAccess.into());
@@ -144,7 +136,7 @@ pub fn desktop(cancelled: &AtomicBool) -> Result<Vec<Snapshot>, Message> {
     if cancelled.load(Ordering::Acquire) {
         return Err(Text::CaptureCanceled.into());
     }
-    let windows: Arc<[WindowBounds]> = windows::visible(cancelled).into();
+    let windows: Arc<[WindowBounds]> = backend::visible(cancelled).into();
     if let ([monitor], [display]) = (monitors.as_slice(), displays.as_slice()) {
         return capture_monitor(monitor, display.clone(), cancelled).map(|mut snapshot| {
             snapshot.windows = windows;
@@ -155,7 +147,7 @@ pub fn desktop(cancelled: &AtomicBool) -> Result<Vec<Snapshot>, Message> {
     // concurrent permission dialogs. Windows/macOS capture independent displays.
     let mut snapshots = collect_displays(
         displays,
-        !cfg!(target_os = "linux"),
+        backend::PARALLEL_DISPLAYS,
         |display| {
             let monitor = Monitor::all()
                 .map_err(|error| error.to_string())?
@@ -187,16 +179,6 @@ fn capture_monitor(
         return Err(Text::EmptyCapture.into());
     }
     Ok(Snapshot::from_rgba(display, pixels))
-}
-
-/// xcap's X11 descriptor divides XRandR coordinates by Xft scale, whereas our
-/// non-macOS native domain (including the X11 pointer) uses physical pixels.
-fn backend_units(scale: f32) -> f32 {
-    if cfg!(target_os = "linux") {
-        scale
-    } else {
-        1.0
-    }
 }
 
 fn collect_displays(

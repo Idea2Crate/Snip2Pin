@@ -4,9 +4,11 @@ use snip2pin::{
     i18n::{Locale, Message, Text},
     pin::{MenuCommand, TextRecognition},
 };
-use tray_icon::menu::{
-    ContextMenu, Menu, MenuItem, PredefinedMenuItem, Submenu, accelerator::Accelerator,
-};
+use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu, accelerator::Accelerator};
+
+#[cfg_attr(target_os = "macos", path = "../macos/pin_menu.rs")]
+#[cfg_attr(target_os = "windows", path = "../windows/pin_menu.rs")]
+mod backend;
 
 fn menu(
     id: u64,
@@ -45,8 +47,6 @@ fn menu(
 }
 
 /// Called on the UI thread in response to a pin's context-menu request.
-#[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
 pub fn show(
     id: u64,
     locale: Locale,
@@ -54,32 +54,5 @@ pub fn show(
     editing: bool,
     recognition: &TextRecognition,
 ) -> Result<(), Message> {
-    use objc2::rc::Retained;
-
-    let window = super::pin_window::find(id)?;
-    let view = window.contentView().ok_or(Text::PinViewMissing)?;
-    let menu = menu(id, locale, locked, editing, recognition)?;
-    // SAFETY: MainThreadMarker confirms AppKit's UI thread. The retained window,
-    // content view and menu stay alive throughout this synchronous tracking call.
-    // Only the borrowed NSView pointer is passed; no class or ownership changes.
-    unsafe { menu.show_context_menu_for_nsview(Retained::as_ptr(&view).cast(), None) };
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
-#[allow(unsafe_code)]
-pub fn show(
-    id: u64,
-    locale: Locale,
-    locked: bool,
-    editing: bool,
-    recognition: &TextRecognition,
-) -> Result<(), Message> {
-    let window = super::pin_window::find(id)?;
-    let menu = menu(id, locale, locked, editing, recognition)?;
-    // SAFETY: This UI-thread call uses the live pin HWND found in this process.
-    // Menu events only enqueue app actions; the app cannot remove the owner
-    // while this synchronous native menu tracking call is still running.
-    unsafe { menu.show_context_menu_for_hwnd(window as isize, None) };
-    Ok(())
+    backend::show(id, || menu(id, locale, locked, editing, recognition))
 }

@@ -21,6 +21,10 @@ pub trait HomeWindowBackend {
 
     fn configure(_options: &mut eframe::NativeOptions, _background: bool) {}
 
+    fn defer_icon_update(_: &egui::Context, _: &snip2pin::settings::Preferences) -> bool {
+        false
+    }
+
     fn startup_window_icon() -> Result<egui::IconData, Message> {
         use snip2pin::icon::{Variant, WINDOW_SIZE, render};
         Ok(egui::IconData {

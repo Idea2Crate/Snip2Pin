@@ -215,7 +215,7 @@ fn draw_panel(
                     if response.clicked() {
                         values.color = color;
                     }
-                    response.on_hover_text(label);
+                    response.hint(label);
                 }
             });
             ui.add_space(GAP);

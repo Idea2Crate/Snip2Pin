@@ -46,7 +46,12 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
         Box::new(move |cc| {
             cc.egui_ctx
                 .data_mut(|data| data.insert_temp(Id::unique(RELAUNCH), relaunch_request));
-            create_app(cc)
+            let app = create_app(cc)?;
+            // A failed warm-up must not prevent launch or the first real request.
+            let _ = std::thread::Builder::new()
+                .name("Snip2Pin OCR warm-up".into())
+                .spawn(super::super::ocr::warm_up);
+            Ok(app)
         }),
     )?;
     if let Some(mut command) = relaunch

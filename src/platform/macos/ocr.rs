@@ -1,4 +1,7 @@
-use std::{ptr, sync::Weak};
+use std::{
+    ptr,
+    sync::{Arc, OnceLock, Weak},
+};
 
 use egui::{Color32, ColorImage, Rect, pos2};
 use objc2::{AnyThread, rc::autoreleasepool};
@@ -15,8 +18,32 @@ pub fn supports_size(_: [u32; 2]) -> bool {
     true
 }
 
-#[allow(unsafe_code)]
+// Vision initializes its models during the first request. If a real pin wins
+// the race, skip the sample. Never cache the result or error of a request.
+static STARTED: OnceLock<()> = OnceLock::new();
+
+pub fn warm_up() {
+    STARTED.get_or_init(|| {
+        let Ok(sample) =
+            image::load_from_memory(include_bytes!("../../../tests/fixtures/ocr-sample.png"))
+        else {
+            return;
+        };
+        let rgba = sample.to_rgba8();
+        let size = [rgba.width() as usize, rgba.height() as usize];
+        let pixels = Arc::new(ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()));
+        let _ = recognize_image(&Arc::downgrade(&pixels));
+    });
+}
+
 pub fn recognize(source: &Weak<ColorImage>) -> Result<ImageText, OcrError> {
+    let mut first = None;
+    STARTED.get_or_init(|| first = Some(recognize_image(source)));
+    first.unwrap_or_else(|| recognize_image(source))
+}
+
+#[allow(unsafe_code)]
+fn recognize_image(source: &Weak<ColorImage>) -> Result<ImageText, OcrError> {
     autoreleasepool(|_| {
         let Some(pixels) = source.upgrade() else {
             return Ok(ImageText::default());
@@ -175,8 +202,11 @@ fn image_rect(bounds: CGRect) -> Rect {
 fn vision_recognizes_selectable_text() {
     use super::ocr_tests::{assert_selectable_text, fixture};
 
-    let source = std::sync::Arc::new(fixture());
-    assert_selectable_text(
-        &recognize(&std::sync::Arc::downgrade(&source)).expect("Vision OCR failed"),
-    );
+    let start = std::time::Instant::now();
+    warm_up();
+    eprintln!("Vision warm-up: {:?}", start.elapsed());
+    let source = Arc::new(fixture());
+    let start = std::time::Instant::now();
+    assert_selectable_text(&recognize(&Arc::downgrade(&source)).expect("Vision OCR failed"));
+    eprintln!("Vision first pin after warm-up: {:?}", start.elapsed());
 }

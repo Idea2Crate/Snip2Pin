@@ -14,13 +14,24 @@ use super::model_path::model_directory;
 
 static ENGINE: Mutex<Option<ocr::Engine>> = Mutex::new(None);
 
-pub fn recognize(source: &Weak<ColorImage>) -> Result<ImageText, OcrError> {
-    recognize_with_model(source, &ENGINE, || {
-        ocr::Engine::read(&model_directory()).map_err(|error| match error.kind() {
-            ErrorKind::NotFound => OcrError::ModelMissing,
-            _ => OcrError::ModelUnavailable,
-        })
+fn load_model() -> Result<ocr::Engine, OcrError> {
+    ocr::Engine::read(&model_directory()).map_err(|error| match error.kind() {
+        ErrorKind::NotFound => OcrError::ModelMissing,
+        _ => OcrError::ModelUnavailable,
     })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn warm_up() {
+    if let Ok(mut model) = ENGINE.lock()
+        && model.is_none()
+    {
+        *model = load_model().ok();
+    }
+}
+
+pub fn recognize(source: &Weak<ColorImage>) -> Result<ImageText, OcrError> {
+    recognize_with_model(source, &ENGINE, load_model)
 }
 
 fn recognize_with_model(
@@ -77,7 +88,7 @@ fn closing_pin_during_model_load_releases_source_pixels() {
 #[cfg(test)]
 #[test]
 fn portable_ocr_recognizes_selectable_text() {
-    use crate::platform::ocr_tests::{assert_selectable_text, fixture};
+    use super::ocr_tests::{assert_selectable_text, fixture};
 
     let pixels = Arc::new(fixture());
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

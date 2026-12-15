@@ -1,3 +1,4 @@
+//! Open pins, per-window input and clipboard state for one application.
 use std::{
     collections::{BTreeMap, btree_map::Entry},
     ops::Deref,
@@ -7,10 +8,7 @@ use std::{
 use egui::{ColorImage, Context, Rect, ViewportBuilder, ViewportId};
 use snip2pin::{
     i18n::Message,
-    pin::{
-        CaptureCrop, ImageTextSelection, PinClipboard, PinContent, PreparedPaste,
-        RecognitionBackend, RecognitionWorker, Zoom,
-    },
+    pin::{CaptureCrop, ImageTextSelection, PinBitmap, PinClipboard, PinContent, PreparedPaste},
     ui::{editor, launcher, launcher::PinEntry, pin as pin_view},
 };
 
@@ -47,14 +45,110 @@ impl<W> PinWindow<W> {
         self.content.locked()
     }
 
-    /// Drop input that belonged to the previous lock state.
-    pub(crate) fn set_locked(&self, ctx: &Context, id: u64, locked: bool) -> bool {
-        if !self.content.set_locked(locked) {
-            return false;
+    /// A shared bitmap can outlive its pin. Check both weak handles on each deferred frame.
+    pub(crate) fn frame_reader(
+        &self,
+        ctx: &Context,
+        id: u64,
+    ) -> impl Fn(&egui::Ui, f32) -> Option<PinFrame> + use<W> {
+        if pin_view::publish_image_text(ctx, id, self.content.bitmap()) {
+            ctx.request_repaint_of(pin_id(id));
         }
-        pin_view::forget_input(ctx, id);
-        true
+        let bitmap = Arc::downgrade(self.content.bitmap());
+        let locked = self.content.lock_reader();
+        let orientation = self.content.orientation;
+        move |ui, scale| {
+            let locked = locked()?;
+            let bitmap = bitmap.upgrade()?;
+            let (focused, origin) = ui.input(|input| {
+                let viewport = input.viewport();
+                (
+                    viewport.focused == Some(true),
+                    viewport.inner_rect.map(|rect| rect.min),
+                )
+            });
+            Some(PinFrame {
+                id,
+                bitmap,
+                interaction: pin_view::Interaction {
+                    locked,
+                    orientation,
+                    focused,
+                    space: pin_view::InputSpace { origin, scale },
+                },
+            })
+        }
     }
+}
+
+pub(crate) struct PinFrame {
+    id: u64,
+    bitmap: Arc<PinBitmap>,
+    pub(crate) interaction: pin_view::Interaction,
+}
+
+impl PinFrame {
+    pub(crate) fn show(
+        self,
+        ui: &mut egui::Ui,
+        dispatch: &dyn Fn(pin_view::Action),
+        command: impl FnMut(egui::ViewportCommand),
+    ) {
+        let id = self.id;
+        if !ui.is_enabled() {
+            pin_view::forget_input(ui.ctx(), id);
+        }
+        if editor::active(ui.ctx(), id) {
+            super::editor::observe_viewport(ui, pin_id(id));
+            if ui.is_enabled() && self.interaction.focused {
+                super::editor::route_toolbar_focus(ui, id);
+            }
+        }
+        let target = self
+            .interaction
+            .focused
+            .then_some((id, self.interaction.locked));
+        pin_view::route_gesture(ui, dispatch);
+        pin_view::show(
+            ui,
+            id,
+            &self.bitmap.texture,
+            self.interaction,
+            dispatch,
+            command,
+        );
+        pin_view::route_clipboard(ui, target, Some(id), dispatch);
+    }
+}
+
+const CLIPBOARD_TEXT_CHANGED: &str = "pin-clipboard-text-changed";
+
+// TextEdit can replace the clipboard from any viewport. The last copy wins.
+pub(super) fn track_clipboard(ctx: &Context) {
+    ctx.on_end_pass(
+        "pin clipboard",
+        Arc::new(|ctx| {
+            let text_copied = ctx.output(|output| {
+                output
+                    .commands
+                    .iter()
+                    .rev()
+                    .find_map(|command| match command {
+                        egui::OutputCommand::CopyText(_) => Some(true),
+                        egui::OutputCommand::CopyImage(_) => Some(false),
+                        _ => None,
+                    })
+            });
+            if let Some(text_copied) = text_copied {
+                ctx.data_mut(|data| {
+                    data.insert_temp(egui::Id::unique(CLIPBOARD_TEXT_CHANGED), text_copied);
+                });
+                if text_copied {
+                    ctx.request_repaint_of(ViewportId::ROOT);
+                }
+            }
+        }),
+    );
 }
 
 /// Open pins and clipboard metadata for one application session.
@@ -62,17 +156,6 @@ pub(crate) struct PinSession<W> {
     pins: BTreeMap<u64, PinWindow<W>>,
     last_id: u64,
     clipboard: PinClipboard,
-}
-
-pub(crate) enum ImageTransfer<W> {
-    Skipped,
-    Copied,
-    Cut(PinWindow<W>),
-}
-
-pub(crate) enum EditEntry {
-    Focus,
-    Start,
 }
 
 impl<W> Default for PinSession<W> {
@@ -94,16 +177,13 @@ impl<W> Deref for PinSession<W> {
 }
 
 impl<W> PinSession<W> {
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn get_mut(&mut self, id: &u64) -> Option<&mut PinWindow<W>> {
-        self.pins.get_mut(id)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn iter_mut(
-        &mut self,
-    ) -> std::collections::btree_map::IterMut<'_, u64, PinWindow<W>> {
-        self.pins.iter_mut()
+    pub(crate) fn sync_clipboard(&mut self, ctx: &Context) {
+        if ctx.data_mut(|data| {
+            data.remove_temp::<bool>(egui::Id::unique(CLIPBOARD_TEXT_CHANGED))
+                .unwrap_or(false)
+        }) {
+            self.clipboard.clear();
+        }
     }
 
     pub(crate) fn entries(
@@ -119,12 +199,6 @@ impl<W> PinSession<W> {
             .collect()
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn clipboard_target(&self, focused: Option<u64>) -> Option<(u64, bool)> {
-        let id = focused?;
-        self.pins.get(&id).map(|pin| (id, pin.locked()))
-    }
-
     pub(crate) fn forget_input(&self, ctx: &Context) {
         launcher::cancel_pin_list_drag(ctx);
         for &id in self.pins.keys() {
@@ -138,56 +212,8 @@ impl<W> PinSession<W> {
         }
     }
 
-    pub(crate) fn update_recognition<B: RecognitionBackend>(
-        &self,
-        ctx: &Context,
-        worker: &mut RecognitionWorker<B>,
-        can_start: bool,
-    ) {
-        worker.update(
-            ctx,
-            self.pins
-                .iter()
-                .rev()
-                .map(|(&id, pin)| (id, pin.content.bitmap())),
-            editor::active_pin(ctx),
-            can_start,
-        );
-    }
-
-    pub(crate) fn edit_entry(&self, ctx: &Context, id: u64) -> Option<EditEntry> {
-        let pin = self.pins.get(&id)?;
-        if pin.locked() {
-            return None;
-        }
-        Some(if editor::active(ctx, id) {
-            EditEntry::Focus
-        } else {
-            EditEntry::Start
-        })
-    }
-
-    pub(crate) fn begin_edit(&mut self, ctx: &Context, id: u64) -> Option<u64> {
-        let pin = self.pins.get_mut(&id)?;
-        editor::begin(ctx, id, &mut pin.content)
-    }
-
-    pub(crate) fn finish_edit(&mut self, ctx: &Context, id: u64, apply: bool) -> Option<Zoom> {
-        let pin = self.pins.get_mut(&id)?;
-        editor::finish(ctx, id, &mut pin.content, apply)
-    }
-
-    pub(crate) fn edit_command(
-        &self,
-        ctx: &Context,
-        id: u64,
-        generation: u64,
-        command: editor::Command,
-    ) -> Option<editor::CommandEffect> {
-        let pin = self.pins.get(&id)?;
-        let effect = editor::handle_command(ctx, id, &pin.content, generation, command)?;
-        ctx.request_repaint_of(ViewportId::ROOT);
-        Some(effect)
+    pub(crate) fn get_mut(&mut self, id: &u64) -> Option<&mut PinWindow<W>> {
+        self.pins.get_mut(id)
     }
 
     fn insert(&mut self, id: u64, pin: PinWindow<W>) {
@@ -223,16 +249,15 @@ impl<W> PinSession<W> {
         }
     }
 
+    pub(crate) fn transform_target(&self, id: u64) -> Option<&PinWindow<W>> {
+        self.pins.get(&id).filter(|pin| pin.content.can_transform())
+    }
+
     pub(crate) fn ids_with_lock(&self, locked: bool) -> Vec<u64> {
         self.pins
             .iter()
             .filter_map(|(&id, pin)| (pin.locked() == locked).then_some(id))
             .collect()
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn take_all(&mut self) -> BTreeMap<u64, PinWindow<W>> {
-        std::mem::take(&mut self.pins)
     }
 
     pub(crate) fn rename(&mut self, id: u64, name: String) {
@@ -251,30 +276,17 @@ impl<W> PinSession<W> {
         }
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
-    pub(crate) fn clear_clipboard(&mut self) {
-        self.clipboard.clear();
-    }
-
-    /// A cut removes the pin only after the clipboard accepts the image.
     pub(crate) fn transfer_image<E>(
         &mut self,
         id: u64,
         bounds: impl FnOnce(&PinWindow<W>) -> Option<Rect>,
         cut: bool,
         write: impl FnOnce(Arc<ColorImage>) -> Result<(), E>,
-    ) -> Result<ImageTransfer<W>, E> {
+    ) -> Result<bool, E> {
         let Some(pin) = self.pins.get(&id) else {
-            return Ok(ImageTransfer::Skipped);
+            return Ok(false);
         };
-        if !self.clipboard.copy(bounds(pin), cut, &pin.content, write)? {
-            return Ok(ImageTransfer::Skipped);
-        }
-        Ok(if cut && let Some(pin) = self.take_unlocked(id) {
-            ImageTransfer::Cut(pin)
-        } else {
-            ImageTransfer::Copied
-        })
+        self.clipboard.copy(bounds(pin), cut, &pin.content, write)
     }
 
     pub(crate) fn copy_text<E>(
@@ -310,5 +322,23 @@ impl<W> PinSession<W> {
         let pin = place(id, image)?;
         self.insert(id, pin);
         Ok(id)
+    }
+}
+
+impl<'a, W> IntoIterator for &'a mut PinSession<W> {
+    type Item = (&'a u64, &'a mut PinWindow<W>);
+    type IntoIter = std::collections::btree_map::IterMut<'a, u64, PinWindow<W>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.pins.iter_mut()
+    }
+}
+
+impl<W> IntoIterator for PinSession<W> {
+    type Item = (u64, PinWindow<W>);
+    type IntoIter = std::collections::btree_map::IntoIter<u64, PinWindow<W>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.pins.into_iter()
     }
 }

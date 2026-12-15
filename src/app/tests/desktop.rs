@@ -22,20 +22,16 @@ mod work_area;
 
 fn app() -> Snip2Pin {
     let (sender, events) = mpsc::channel();
+    let launcher = launcher::State::new(
+        Preferences::default(),
+        Locale::Chinese,
+        egui::os::OperatingSystem::from_target_os(),
+    );
+    let mut session = AppSession::new(launcher, None);
+    session.recognition = Default::default();
     Snip2Pin {
-        #[cfg(target_os = "macos")]
-        editor_lock: None,
-        session: AppSession {
-            editing: None,
-            launcher: launcher::State::new(
-                Preferences::default(),
-                Locale::Chinese,
-                egui::os::OperatingSystem::from_target_os(),
-            ),
-            message: None,
-            pins: Default::default(),
-            recognition: Default::default(),
-        },
+        services: Default::default(),
+        session,
         clipboard: platform::clipboard::Clipboard::Demo,
         sender,
         events,
@@ -44,16 +40,12 @@ fn app() -> Snip2Pin {
         capture_worker: None,
         display_generation: Arc::new(AtomicU64::new(0)),
         applied_display_generation: 0,
-        #[cfg(target_os = "macos")]
-        _display_observer: None,
         layers: BTreeMap::new(),
         active_display: None,
         pin_menu: None,
         layer_presentation: None,
         quit_confirmation: None,
         next_quit_request: 0,
-        #[cfg(target_os = "macos")]
-        pin_drag: platform::macos_drag::DragEvents::default(),
         pending_paste_focus: None,
         shortcut: None,
         icon_data: None,
@@ -61,8 +53,6 @@ fn app() -> Snip2Pin {
         suppress_shortcut_until: Instant::now(),
         test_fixtures: true,
         tray: None,
-        #[cfg(target_os = "macos")]
-        dock: None,
         startup: None,
         startup_enabled: false,
         exiting: false,
@@ -262,7 +252,7 @@ fn help_menu_requests_the_user_guide_without_showing_home_or_capturing() {
     let mut app = app();
     app.home_visible = false;
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        app.handle_event(Event::Tray(crate::tray::Action::Help), ui.ctx());
+        app.handle_event(Event::Tray(tray::Action::Help), ui.ctx());
     });
     output.textures_delta.clear();
     assert!(!app.home_visible);
@@ -574,12 +564,12 @@ fn tray_home_and_quit_dispatch_root_commands() {
     let mut app = app();
     app.home_visible = false;
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Home, ctx)
+        app.tray_action(tray::Action::Home, ctx)
     });
     assert!(app.home_visible);
     assert!(output.viewport_commands[&ViewportId::ROOT].contains(&ViewportCommand::Visible(true)));
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Quit, ctx)
+        app.tray_action(tray::Action::Quit, ctx)
     });
     assert!(app.exiting);
     assert!(output.viewport_commands[&ViewportId::ROOT].contains(&ViewportCommand::Close));
@@ -591,7 +581,7 @@ fn opening_home_restores_a_minimized_window_before_requesting_focus() {
     let mut app = app();
     app.home_visible = false;
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Home, ctx);
+        app.tray_action(tray::Action::Home, ctx);
     });
     let commands = &output.viewport_commands[&ViewportId::ROOT];
     let prepared = commands
@@ -619,7 +609,7 @@ fn opening_home_without_a_confirmation_restores_normal_window_level() {
     let ctx = egui::Context::default();
     let mut app = tiny_pin_app(&ctx);
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Home, ctx)
+        app.tray_action(tray::Action::Home, ctx)
     });
     let commands = &output.viewport_commands[&ViewportId::ROOT];
     assert!(commands.contains(&ViewportCommand::WindowLevel(egui::WindowLevel::Normal)));
@@ -691,11 +681,10 @@ fn screen_layers_are_visible_only_for_capture_or_recovery_notice() {
         "prepare a notice before revealing its layer"
     );
     app.handle_event(
-        Event::LayerFrameDrawn {
-            hint: app.layer_presentation.as_ref().unwrap().raised.clone(),
-            display: 0,
-            bounds: test_hint_bounds(),
-        },
+        Event::Layer(
+            app.layer_presentation.as_ref().unwrap().raised.clone(),
+            LayerReport::Measured(0, test_hint_bounds()),
+        ),
         &ctx,
     );
     assert!(visible(&app), "a recovery notice must remain visible");
@@ -1228,14 +1217,10 @@ fn display_reconfiguration_clears_every_capture_and_hint_state() {
                 if state == "visible_hint" {
                     let hint = app.layer_presentation.as_ref().unwrap().raised.clone();
                     app.handle_event(
-                        Event::LayerFrameDrawn {
-                            hint: hint.clone(),
-                            display: 0,
-                            bounds: test_hint_bounds(),
-                        },
+                        Event::Layer(hint.clone(), LayerReport::Measured(0, test_hint_bounds())),
                         &ctx,
                     );
-                    app.handle_event(Event::LayerVisibleFrameDrawn { hint, display: 0 }, &ctx);
+                    app.handle_event(Event::Layer(hint, LayerReport::Visible(0)), &ctx);
                 }
             }
             let old_hint = app
@@ -1261,14 +1246,10 @@ fn display_reconfiguration_clears_every_capture_and_hint_state() {
             }
             if let Some(hint) = old_hint {
                 app.handle_event(
-                    Event::LayerFrameDrawn {
-                        hint: hint.clone(),
-                        display: 0,
-                        bounds: test_hint_bounds(),
-                    },
+                    Event::Layer(hint.clone(), LayerReport::Measured(0, test_hint_bounds())),
                     &ctx,
                 );
-                app.handle_event(Event::LayerVisibleFrameDrawn { hint, display: 0 }, &ctx);
+                app.handle_event(Event::Layer(hint, LayerReport::Visible(0)), &ctx);
             }
             app.handle_event(
                 Event::Ready {
@@ -2514,9 +2495,7 @@ fn tray_capture_can_start_from_logic_after_an_idle_escape() {
         eframe::App::logic(&mut app, ui.ctx(), &mut eframe::Frame::_new_kittest());
     });
     output.textures_delta.clear();
-    app.sender
-        .send(Event::Tray(crate::tray::Action::Capture))
-        .unwrap();
+    app.sender.send(Event::Tray(tray::Action::Capture)).unwrap();
     for _ in 0..2 {
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
             eframe::App::logic(&mut app, ctx, &mut eframe::Frame::_new_kittest());
@@ -3195,7 +3174,7 @@ fn unlock_notice_uses_the_pointed_display_layer_without_focus_or_capture() {
         let drawn = app
             .events
             .try_iter()
-            .filter(|event| matches!(event, Event::LayerFrameDrawn { .. }))
+            .filter(|event| matches!(event, Event::Layer(_, LayerReport::Measured(..))))
             .collect::<Vec<_>>();
         assert_eq!(
             drawn.len(),
@@ -3249,31 +3228,22 @@ fn notice_presentation_ignores_stale_duplicate_and_unknown_display_frames() {
     );
     for (hint, display) in [(stale, 0), (current.clone(), u32::MAX)] {
         app.handle_event(
-            Event::LayerFrameDrawn {
-                hint,
-                display,
-                bounds: test_hint_bounds(),
-            },
+            Event::Layer(hint, LayerReport::Measured(display, test_hint_bounds())),
             &ctx,
         );
         let waiting = app.layer_presentation.as_ref().unwrap();
         assert!(waiting.until.is_none());
         assert!(waiting.ready.is_empty());
     }
-    let drawn = || Event::LayerFrameDrawn {
-        hint: current.clone(),
-        display: 0,
-        bounds: test_hint_bounds(),
+    let drawn = || {
+        Event::Layer(
+            current.clone(),
+            LayerReport::Measured(0, test_hint_bounds()),
+        )
     };
     app.handle_event(drawn(), &ctx);
     if cfg!(target_os = "windows") {
-        app.handle_event(
-            Event::LayerVisibleFrameDrawn {
-                hint: current.clone(),
-                display: 0,
-            },
-            &ctx,
-        );
+        app.handle_event(Event::Layer(current.clone(), LayerReport::Visible(0)), &ctx);
     }
     let deadline = app.layer_presentation.as_ref().unwrap().until.unwrap();
     app.handle_event(drawn(), &ctx);
@@ -3474,7 +3444,7 @@ fn notice_logic_only_start_publishes_the_callback_before_child_paint() {
     assert!(
         app.events
             .try_iter()
-            .all(|event| !matches!(event, Event::LayerFrameDrawn { .. }))
+            .all(|event| !matches!(event, Event::Layer(_, LayerReport::Measured(..))))
     );
     assert!(app.layer_presentation.as_ref().unwrap().until.is_none());
     let mut full = ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -3544,12 +3514,12 @@ fn notice_logic_only_start_publishes_the_callback_before_child_paint() {
     assert!(
         visible_frames
             .iter()
-            .all(|event| !matches!(event, Event::LayerFrameDrawn { .. }))
+            .all(|event| !matches!(event, Event::Layer(_, LayerReport::Measured(..))))
     );
     assert_eq!(
         visible_frames
             .iter()
-            .filter(|event| matches!(event, Event::LayerVisibleFrameDrawn { .. }))
+            .filter(|event| matches!(event, Event::Layer(_, LayerReport::Visible(..))))
             .count(),
         usize::from(cfg!(target_os = "windows"))
     );
@@ -3559,11 +3529,7 @@ fn notice_logic_only_start_publishes_the_callback_before_child_paint() {
     assert!(app.layer_presentation.as_ref().unwrap().until.is_some());
     let hint = app.layer_presentation.as_ref().unwrap().raised.clone();
     app.handle_event(
-        Event::LayerFrameDrawn {
-            hint,
-            display: 0,
-            bounds: test_hint_bounds(),
-        },
+        Event::Layer(hint, LayerReport::Measured(0, test_hint_bounds())),
         &ctx,
     );
     assert!(
@@ -3605,10 +3571,7 @@ fn notice_errors_only_terminate_their_own_generation() {
     app.show_unlock_hint(1, None, &ctx);
     let current = app.layer_presentation.as_ref().unwrap().raised.clone();
     app.handle_event(
-        Event::LayerError {
-            hint: stale,
-            error: "prepare failed".into(),
-        },
+        Event::Layer(stale, LayerReport::Failed("prepare failed".into())),
         &ctx,
     );
     assert!(Arc::ptr_eq(
@@ -3616,28 +3579,21 @@ fn notice_errors_only_terminate_their_own_generation() {
         &current
     ));
     app.handle_event(
-        Event::LayerError {
-            hint: current.clone(),
-            error: "prepare failed".into(),
-        },
+        Event::Layer(
+            current.clone(),
+            LayerReport::Failed("prepare failed".into()),
+        ),
         &ctx,
     );
     assert!(app.layer_presentation.is_none());
     app.handle_event(
-        Event::LayerFrameDrawn {
-            hint: current.clone(),
-            display: 0,
-            bounds: test_hint_bounds(),
-        },
+        Event::Layer(
+            current.clone(),
+            LayerReport::Measured(0, test_hint_bounds()),
+        ),
         &ctx,
     );
-    app.handle_event(
-        Event::LayerVisibleFrameDrawn {
-            hint: current,
-            display: 0,
-        },
-        &ctx,
-    );
+    app.handle_event(Event::Layer(current, LayerReport::Visible(0)), &ctx);
     assert!(app.layer_presentation.is_none());
 }
 
@@ -3656,10 +3612,7 @@ fn notice_reveals_only_after_every_visible_display_frame() {
         .unwrap()
         .areas
         .insert(1, area);
-    let visible = |display| Event::LayerVisibleFrameDrawn {
-        hint: hint.clone(),
-        display,
-    };
+    let visible = |display| Event::Layer(hint.clone(), LayerReport::Visible(display));
     app.handle_event(visible(0), &ctx);
     assert!(
         app.layer_presentation
@@ -3670,11 +3623,10 @@ fn notice_reveals_only_after_every_visible_display_frame() {
     );
     for display in [0, 1] {
         app.handle_event(
-            Event::LayerFrameDrawn {
-                hint: hint.clone(),
-                display,
-                bounds: test_hint_bounds(),
-            },
+            Event::Layer(
+                hint.clone(),
+                LayerReport::Measured(display, test_hint_bounds()),
+            ),
             &ctx,
         );
     }
@@ -3912,8 +3864,8 @@ fn unlock_all_is_idempotent_and_preserves_images_and_geometry() {
     app.toggle_pin_lock(1, &ctx);
     app.toggle_pin_lock(2, &ctx);
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::UnlockPins, ctx);
-        app.tray_action(crate::tray::Action::UnlockPins, ctx);
+        app.tray_action(tray::Action::UnlockPins, ctx);
+        app.tray_action(tray::Action::UnlockPins, ctx);
     });
     assert_eq!(app.session.pins.len(), 2);
     assert!(app.session.pins.values().all(|pin| !pin.locked()));
@@ -3995,14 +3947,14 @@ fn lock_state_guards_queued_close_events_and_close_all_until_explicit_unlock() {
     let guarded = ctx.run_logic(&egui::RawInput::default(), |ctx| {
         eframe::App::logic(&mut app, ctx, &mut eframe::Frame::_new_kittest());
         app.tray_action(
-            crate::tray::Action::Pin {
+            tray::Action::Pin {
                 id: 1,
                 command: snip2pin::pin::MenuCommand::Close,
             },
             ctx,
         );
         app.close_pin(1, ctx);
-        app.tray_action(crate::tray::Action::ClosePins, ctx);
+        app.tray_action(tray::Action::ClosePins, ctx);
     });
     assert_eq!(app.session.pins.keys().copied().collect::<Vec<_>>(), [1]);
     assert!(Arc::ptr_eq(
@@ -4160,7 +4112,9 @@ fn explicit_zoom_uses_observed_dpi_and_preserves_source_and_initial_geometry() {
                 ..Default::default()
             },
         );
-        let output = ctx.run_logic(&input, |ctx| app.zoom_pin(1, &[command], None, ctx));
+        let output = ctx.run_logic(&input, |ctx| {
+            app.zoom_pin(1, &[command], PinObservation::None, ctx)
+        });
         assert!(
             matches!(output.viewport_commands[&pin_id(1)].as_slice(), [ViewportCommand::InnerSize(size)] if (*size - expected).abs().max_elem() < 0.0001)
         );
@@ -4180,13 +4134,15 @@ fn explicit_zoom_uses_observed_dpi_and_preserves_source_and_initial_geometry() {
         },
     );
     let output = ctx.run_logic(&input, |ctx| {
-        app.zoom_pin(1, &[pin::Zoom::Original], None, ctx)
+        app.zoom_pin(1, &[pin::Zoom::Original], PinObservation::None, ctx)
     });
     assert_eq!(
         output.viewport_commands[&pin_id(1)],
         [ViewportCommand::InnerSize(egui::vec2(0.75, 1.25))]
     );
-    let absent = ctx.run_logic(&input, |ctx| app.zoom_pin(1, &[pin::Zoom::In], None, ctx));
+    let absent = ctx.run_logic(&input, |ctx| {
+        app.zoom_pin(1, &[pin::Zoom::In], PinObservation::None, ctx)
+    });
     assert!(
         !absent.viewport_commands.contains_key(&pin_id(1)),
         "missing observed size must not fall back to initial geometry"
@@ -4204,7 +4160,7 @@ fn explicit_zoom_uses_observed_dpi_and_preserves_source_and_initial_geometry() {
     let locked = ctx.run_logic(&input, |ctx| {
         eframe::App::logic(&mut app, ctx, &mut eframe::Frame::_new_kittest());
         app.tray_action(
-            crate::tray::Action::Pin {
+            tray::Action::Pin {
                 id: 1,
                 command: snip2pin::pin::MenuCommand::RestoreSize,
             },
@@ -4301,7 +4257,9 @@ fn keyboard_movement_uses_observed_outer_origin_and_respects_locks() {
             ..Default::default()
         },
     );
-    let output = ctx.run_logic(&input, |ctx| app.move_pin(1, [2, -3], None, ctx));
+    let output = ctx.run_logic(&input, |ctx| {
+        app.move_pin(1, [2, -3], PinObservation::None, ctx)
+    });
     let step = if cfg!(target_os = "macos") { 1.0 } else { 0.5 };
     assert_eq!(
         output.viewport_commands[&pin_id(1)],
@@ -4320,7 +4278,9 @@ fn keyboard_movement_uses_observed_outer_origin_and_respects_locks() {
         .get_mut(&pin_id(1))
         .expect("viewport")
         .outer_rect = None;
-    let absent = ctx.run_logic(&input, |ctx| app.move_pin(1, [1, 0], None, ctx));
+    let absent = ctx.run_logic(&input, |ctx| {
+        app.move_pin(1, [1, 0], PinObservation::None, ctx)
+    });
     assert!(
         !absent.viewport_commands.contains_key(&pin_id(1)),
         "do not guess a native outer origin from content or initial geometry"
@@ -4942,7 +4902,7 @@ fn quitting_with_locked_pins_requires_confirmation_and_cancel_preserves_every_pi
                 );
                 app.close_home(ctx);
             } else {
-                app.tray_action(crate::tray::Action::Quit, ctx);
+                app.tray_action(tray::Action::Quit, ctx);
             }
         });
         assert!(app.quit_confirmation.is_some());
@@ -5080,7 +5040,7 @@ fn asynchronous_quit_results_confirm_or_cancel_only_the_current_request() {
         *app.relaunch.lock().expect("pending relaunch") =
             Some(std::process::Command::new("generated-relaunch-fixture"));
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-            app.tray_action(crate::tray::Action::Quit, ctx);
+            app.tray_action(tray::Action::Quit, ctx);
         });
         let id = app.quit_confirmation.as_ref().expect("pending quit").id;
         app.sender
@@ -5146,7 +5106,7 @@ fn repeated_quit_reuses_its_request_and_late_results_cannot_resolve_a_new_prompt
     app.toggle_pin_lock(1, &ctx);
     let original = app.session.pins[&1].content.bitmap().pixels.clone();
     let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Quit, ctx)
+        app.tray_action(tray::Action::Quit, ctx)
     });
     let first = app.quit_confirmation.as_ref().expect("first prompt").id;
     let cancelled = ctx.run_logic(&egui::RawInput::default(), |ctx| {
@@ -5161,14 +5121,14 @@ fn repeated_quit_reuses_its_request_and_late_results_cannot_resolve_a_new_prompt
             .all(|command| *command != ViewportCommand::Close)
     );
     let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Quit, ctx)
+        app.tray_action(tray::Action::Quit, ctx)
     });
     let second = app.quit_confirmation.as_ref().expect("second prompt").id;
     assert_ne!(first, second);
     let next_request = app.next_quit_request;
     let repeated = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Quit, ctx);
-        app.tray_action(crate::tray::Action::Quit, ctx);
+        app.tray_action(tray::Action::Quit, ctx);
+        app.tray_action(tray::Action::Quit, ctx);
     });
     assert_eq!(
         app.quit_confirmation.as_ref().expect("same prompt").id,
@@ -5219,7 +5179,7 @@ fn pending_quit_keeps_its_host_after_the_last_pin_is_unlocked() {
         app.toggle_pin_lock(1, &ctx);
         let original = Arc::downgrade(&app.session.pins[&1].content.bitmap().pixels);
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-            app.tray_action(crate::tray::Action::Quit, ctx);
+            app.tray_action(tray::Action::Quit, ctx);
             app.toggle_pin_lock(1, ctx);
         });
         let id = app.quit_confirmation.as_ref().expect("pending quit").id;
@@ -5252,7 +5212,7 @@ fn english_quit_fallback_ignores_enter_and_escape_preserves_pins() {
     let original = app.session.pins[&1].content.bitmap().pixels.clone();
     *app.relaunch.lock().expect("pending relaunch") =
         Some(std::process::Command::new("generated-relaunch-fixture"));
-    app.tray_action(crate::tray::Action::Quit, &ctx);
+    app.tray_action(tray::Action::Quit, &ctx);
     let _ = home_frame(&mut app, &ctx, vec![]);
     let output = home_frame(&mut app, &ctx, vec![]);
     for key in [
@@ -5292,7 +5252,7 @@ fn confirmed_quit_ignores_a_later_capture_event_in_the_same_batch() {
     let ctx = egui::Context::default();
     let mut app = tiny_pin_app(&ctx);
     app.toggle_pin_lock(1, &ctx);
-    app.tray_action(crate::tray::Action::Quit, &ctx);
+    app.tray_action(tray::Action::Quit, &ctx);
     let id = app.quit_confirmation.as_ref().expect("pending quit").id;
     app.sender
         .send(Event::QuitDecision {
@@ -5325,7 +5285,7 @@ fn quitting_during_capture_discards_late_results_and_can_resume_after_cancel() {
     let original = app.session.pins[&1].content.bitmap().pixels.clone();
     let capture = app.start_capture_request();
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Quit, ctx);
+        app.tray_action(tray::Action::Quit, ctx);
         app.accept_capture(capture, Ok(vec![fixtures::snapshot()]), None, ctx);
         app.capture_command(ctx);
     });
@@ -5366,7 +5326,7 @@ fn native_quit_without_a_host_handle_waits_one_step_then_uses_gui_fallback() {
         "the test must never be able to open a native dialog"
     );
     let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
-        app.tray_action(crate::tray::Action::Quit, ctx)
+        app.tray_action(tray::Action::Quit, ctx)
     });
     let id = app.quit_confirmation.as_ref().expect("pending quit").id;
     assert!(matches!(
@@ -5410,7 +5370,7 @@ fn native_quit_waits_for_a_new_host_frame_after_a_discarded_ui_pass() {
     assert!(frame.window_handle().is_err());
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
         if ui.ctx().current_pass_index() == 0 {
-            app.tray_action(crate::tray::Action::Quit, ui.ctx());
+            app.tray_action(tray::Action::Quit, ui.ctx());
             ui.ctx()
                 .request_discard("exercise native prompt host ordering");
         }
@@ -5449,7 +5409,7 @@ fn failed_native_quit_presentation_falls_back_without_losing_pins() {
     let mut app = tiny_pin_app(&ctx);
     app.toggle_pin_lock(1, &ctx);
     let original = app.session.pins[&1].content.bitmap().pixels.clone();
-    app.tray_action(crate::tray::Action::Quit, &ctx);
+    app.tray_action(tray::Action::Quit, &ctx);
     let id = app.quit_confirmation.as_ref().expect("pending").id;
     let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
         app.quit_decision(id, Err(Text::QuitDialogUnavailable.into()), ctx);
@@ -6113,7 +6073,7 @@ fn native_menu_commands_keep_queue_order_and_share_copy_cleanup() {
     assert!(app.pin_menu.is_some());
     for command in [pin::MenuCommand::Copy, pin::MenuCommand::ToggleLock] {
         app.sender
-            .send(Event::Tray(crate::tray::Action::Pin { id: 1, command }))
+            .send(Event::Tray(tray::Action::Pin { id: 1, command }))
             .expect("native menu command");
     }
     app.sender
@@ -6134,7 +6094,7 @@ fn native_menu_commands_keep_queue_order_and_share_copy_cleanup() {
     assert!(output.viewport_commands[&pin_menu_id()].contains(&ViewportCommand::Close));
 
     app.sender
-        .send(Event::Tray(crate::tray::Action::Pin {
+        .send(Event::Tray(tray::Action::Pin {
             id: 1,
             command: pin::MenuCommand::ToggleLock,
         }))

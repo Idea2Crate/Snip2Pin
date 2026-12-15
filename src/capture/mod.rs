@@ -7,17 +7,6 @@ use crate::geometry::PixelRect;
 mod windows;
 pub use windows::{CaptureSurface, WindowBounds};
 
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "platform/desktop/capture.rs"]
-mod native;
-#[cfg(not(target_arch = "wasm32"))]
-mod worker;
-#[cfg(not(target_arch = "wasm32"))]
-pub use {
-    native::{DESKTOP_UNITS, Display, Snapshot, desktop, displays},
-    worker::Worker,
-};
-
 /// Full-image selections share the original allocation.
 pub fn crop(image: &Arc<ColorImage>, rect: PixelRect) -> Option<Arc<ColorImage>> {
     let right = rect.x.checked_add(rect.width)?;

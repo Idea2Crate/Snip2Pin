@@ -70,11 +70,47 @@ pub fn activate_application() -> Result<(), Message> {
     Ok(())
 }
 
-pub fn prepare_pin(window: &NSWindow) -> Result<(), Message> {
-    let _thread = objc2::MainThreadMarker::new().ok_or(Text::UiThread)?;
-    let level = objc2_core_graphics::kCGFloatingWindowLevel as isize;
-    if window.level() != level {
-        window.setLevel(level);
+/// Keep hints above both the image and its editing tools, below the Dock and
+/// the capture overlay. Never activate a window when adjusting its level.
+pub fn prepare_floating_windows() -> Result<(), Message> {
+    use objc2_app_kit::NSWindowCollectionBehavior;
+    use objc2_core_graphics::{
+        kCGFloatingWindowLevel, kCGModalPanelWindowLevel, kCGStatusWindowLevel,
+        kCGUtilityWindowLevel,
+    };
+    use snip2pin::ui::{editor, tooltip};
+
+    let thread = objc2::MainThreadMarker::new().ok_or(Text::UiThread)?;
+    let application = NSApplication::sharedApplication(thread);
+    let behavior = NSWindowCollectionBehavior::CanJoinAllSpaces
+        | NSWindowCollectionBehavior::Stationary
+        | NSWindowCollectionBehavior::IgnoresCycle
+        | NSWindowCollectionBehavior::FullScreenAuxiliary;
+    for window in application.windows() {
+        let title = window.title().to_string();
+        let level = match title.as_str() {
+            snip2pin::SELECTION_WINDOW_TITLE => kCGStatusWindowLevel + 1,
+            tooltip::WINDOW_TITLE => kCGUtilityWindowLevel,
+            editor::EDITOR_WINDOW_TITLE | editor::EDITOR_STYLE_WINDOW_TITLE => {
+                kCGModalPanelWindowLevel
+            }
+            name if super::pin_window::id_from_title(name).is_some() => kCGFloatingWindowLevel,
+            _ => continue,
+        };
+        if window.collectionBehavior() != behavior {
+            window.setCollectionBehavior(behavior);
+        }
+        if window.level() != level as isize {
+            window.setLevel(level as isize);
+        }
+        // Raising the level does not undo an earlier work-area constraint.
+        // Restore the whole screen without asking macOS to create a Space.
+        if title == snip2pin::SELECTION_WINDOW_TITLE
+            && let Some(screen) = window.screen()
+            && window.frame() != screen.frame()
+        {
+            window.setFrame_display(screen.frame(), false);
+        }
     }
     Ok(())
 }

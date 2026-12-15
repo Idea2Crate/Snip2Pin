@@ -7,6 +7,7 @@ mod notices;
 mod ocr;
 mod output_dir;
 mod package;
+mod platform;
 mod preview;
 mod release;
 mod sizes;
@@ -263,16 +264,7 @@ fn check() -> Result {
     check_lfs_checkout()?;
     lint()?;
     execute(cargo().args(["test", "--locked", "--workspace"]))?;
-    if cfg!(target_os = "macos") {
-        execute(cargo().args([
-            "test",
-            "--locked",
-            "--package",
-            "snip2pin",
-            "--features",
-            "local-dev",
-        ]))?;
-    }
+    platform::test()?;
     // Windows cannot replace the running xtask executable.
     execute(cargo().args(["build", "--locked", "--workspace", "--exclude", "xtask"]))?;
     execute(Command::new("git").args(["lfs", "fsck"]))?;
@@ -333,39 +325,7 @@ fn lint() -> Result {
     }
     execute(Command::new("git").args(["diff", "--check"]))?;
     execute(Command::new("git").args(["diff", "--cached", "--check"]))?;
-    if cfg!(target_os = "macos") {
-        execute(cargo().args([
-            "clippy",
-            "--locked",
-            "--package",
-            "snip2pin",
-            "--features",
-            "local-dev",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ]))?;
-        for script in [
-            "packaging/macos/build.sh",
-            "packaging/macos/signing.sh",
-            "packaging/macos/distribute.sh",
-            "packaging/macos/ci-sign.sh",
-            "packaging/macos/test-signing.sh",
-        ] {
-            execute(Command::new("bash").args(["-n", script]))?;
-        }
-        execute(Command::new("plutil").args(["-lint", "packaging/macos/Info.plist"]))?;
-        execute(Command::new("xmllint").args(["--noout", "packaging/macos/DockMenu.xib"]))?;
-        for locale in ["en", "zh-Hans"] {
-            execute(Command::new("plutil").args([
-                "-lint",
-                &format!("packaging/macos/{locale}.lproj/InfoPlist.strings"),
-            ]))?;
-        }
-        execute(Command::new("rustfmt").args(["--check", "packaging/macos/tests/signing.rs"]))?;
-    }
-    Ok(())
+    platform::lint()
 }
 
 #[cfg(test)]

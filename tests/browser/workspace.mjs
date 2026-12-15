@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {assertClipboardIsolated, demoUrl, drag, inspect, launchBrowser, openDesktopApp, openVirtualDesktopPage, resetDemo, settle, waitForCapture, waitForKey, waitForPin} from './helpers.mjs';
+import {assertClipboardIsolated, copyPinText, demoUrl, drag, inspect, launchBrowser, openDesktopApp, openVirtualDesktopPage, resetDemo, settle, waitForCapture, waitForKey, waitForPin} from './helpers.mjs';
 
 const bundle = process.env.SNIP2PIN_BUNDLE;
 assert.ok(bundle, 'Set SNIP2PIN_BUNDLE to an installable Snip2Pin package');
@@ -7,26 +7,32 @@ const browser = await launchBrowser();
 const notesId = 'org.idea2crate.notes';
 const snipId = 'io.github.snip2pin.snip2pin';
 try {
-  const page = await browser.newPage({viewport: {width: 1440, height: 900}, locale: 'en-US', colorScheme: 'light'});
+  const page = await browser.newPage({
+    viewport: {width: 1440, height: 900}, locale: 'en-US', colorScheme: 'light',
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+  });
   page.setDefaultTimeout(15000);
   await openVirtualDesktopPage(page, demoUrl());
   const dockSnip = page.locator(`#dock button[data-app-id="${snipId}"]`);
 
   const notes = await openDesktopApp(page, notesId);
-  const [note] = (await inspect(notes.frame)).windows;
-  assert.ok(note);
   const canvas = await notes.frame.surface().boundingBox();
-  const [left, top] = note.bounds;
+  const [left, top] = notes.main.bounds;
   const start = [canvas.x + left + 80, canvas.y + top + 11];
-  await drag(page, start, [start[0] - 335, start[1]]);
-  await settle(notes.frame);
-  const moved = (await inspect(notes.frame)).windows.find(window => window.id === note.id);
-  assert.ok(moved.bounds[0] < left - 100, 'Notes moves independently on the desktop');
+  const dropX = start[0] - 335;
+  await drag(page, start, [dropX, start[1]]);
+  const afterDrag = await notes.frame.waitForSnapshot(({pointer, zoom_factor: zoom}) =>
+    pointer && Math.abs(canvas.x + pointer.position[0] * zoom - dropX) <= 1);
+  const moved = afterDrag.windows.find(window => window.id === notes.main.id);
+  assert.ok(moved && moved.bounds[0] < left - 100, 'Notes moves independently on the desktop');
+  const editor = await waitForKey(notes.frame, 'NoteText');
+  await editor.fill('HELLO NOTES');
+  const [noteX, noteY] = (await editor.read()).bounds;
 
   await page.locator('#package').setInputFiles(bundle);
   await page.locator('#install-confirm').click();
   const snip = await openDesktopApp(page, snipId);
-  const [main] = (await inspect(snip.frame)).windows;
+  const {main} = snip;
   assert.notEqual(await notes.frame.address(), await snip.frame.address());
   assert.equal(await page.locator('iframe').count(), 0);
   const dockIcon = dockSnip.locator('img[src^="data:"]');
@@ -42,18 +48,22 @@ try {
   }, [snipId, runtimeIcon]);
   assert.equal(await page.locator(`#icons button[data-app-id="${snipId}"]`)
     .locator('img').getAttribute('src'), await dockIcon.getAttribute('src'));
-  await (await waitForKey(snip.frame, 'Capture')).click();
-  await page.locator(`#capture-permission[data-app-id="${snipId}"] button[value="allow"]`).click();
+  // Shift turns Digit2 into "@". The packaged Mac shortcut needs the physical key.
+  await snip.frame.surface().focus();
+  await page.keyboard.press('Meta+Shift+Digit2');
+  const allow = page.locator(`#capture-permission[data-app-id="${snipId}"] button[value="allow"]`);
+  await allow.waitFor();
+  // Reading the prompt can take longer than a single canvas readback.
+  await page.waitForTimeout(6000);
+  await allow.click();
   await waitForCapture(snip);
   const [noteLeft, noteTop, noteRight, noteBottom] = moved.bounds;
   await page.mouse.click(canvas.x + (noteLeft + noteRight) / 2, canvas.y + (noteTop + noteBottom) / 2);
-  await waitForPin(snip.frame, 1);
-  const captured = await inspect(snip.frame);
-  const [width, height] = captured.clipboard_image_size;
+  const captured = await waitForPin(snip.frame, 1);
   const noteSize = [Math.round(noteRight) - Math.round(noteLeft), Math.round(noteBottom) - Math.round(noteTop)];
-  assert.deepEqual([width, height], noteSize, 'The capture uses the Notes window bounds.');
+  assert.deepEqual(captured.clipboard_image_size, noteSize, 'The capture uses the Notes window bounds.');
   assert.ok(captured.windows.some(window => window.id === main.id));
-  const pin = captured.windows.find(window => window.id !== main.id);
+  const pin = captured.windows.find(window => window.title === 'pin-1');
   const activeName = page.locator('#active-name');
   const windowMenu = page.locator('#active-menu');
   await activeName.click();
@@ -64,21 +74,19 @@ try {
   await snip.frame.waitForSnapshot((state, id) => state.focused_window !== id, pin.id);
   const [x0, y0, x1, y1] = pin.bounds;
   await page.mouse.click(canvas.x + (x0 + x1) / 2, canvas.y + (y0 + y1) / 2, {button: 'right'});
-  await (await waitForKey(snip.frame, 'MoreActions')).click();
-  await (await waitForKey(snip.frame, 'pin-copy-text')).click();
-  assert.ok((await inspect(snip.frame)).clipboard_has_text);
+  await copyPinText(snip.frame);
   await (await waitForKey(snip.frame, 'ChangeShortcut')).click();
   await waitForKey(snip.frame, 'RecordShortcut');
   const {bounds: [, mainTop, mainRight]} = (await inspect(snip.frame)).windows.find(window => window.id === main.id);
   await page.mouse.click(canvas.x + mainRight - 13, canvas.y + mainTop + 13);
-  await snip.frame.waitForSnapshot((state, id) => !state.windows.some(window => window.id === id), main.id);
-  assert.deepEqual((await inspect(snip.frame)).windows.find(window => window.id === pin.id), pin);
+  const closed = await snip.frame.waitForSnapshot((state, id) => !state.windows.some(window => window.id === id), main.id);
+  assert.deepEqual(closed.windows.find(window => window.id === pin.id), pin);
   await dockSnip.click();
   await waitForKey(snip.frame, 'Capture');
 
   await resetDemo(snip);
-  const reset = await inspect(snip.frame);
-  assert.ok(reset.windows.every(window => window.id !== pin.id));
+  const reset = await snip.frame.waitForSnapshot(state => state.windows.length > 0);
+  assert.deepEqual(reset.windows.map(window => window.title), [main.title], 'Reset restores only the main window.');
   assert.equal(reset.clipboard_image_size, null);
   assert.equal(reset.clipboard_has_text, true, 'Resetting the app preserves the desktop clipboard.');
 
@@ -93,12 +101,43 @@ try {
   await settle(snip.frame);
   assert.deepEqual((await inspect(snip.frame)).clipboard_image_size, [100, 72]);
   assert.ok((await page.screenshot({clip})).equals(visible), 'The captured wallpaper matches the visible desktop.');
+
+  // A small crop of the first line leaves the rest of Notes directly under the OCR hint.
+  await (await waitForKey(snip.frame, 'Capture')).click();
+  await waitForCapture(snip);
+  const x = canvas.x + noteX;
+  const y = canvas.y + noteY;
+  await drag(page, [x - 4, y - 3], [x + 115, y + 30]);
+  await waitForPin(snip.frame, 2);
+  await settle(snip.frame);
+  const outside = {x: x + 36, y: y + 38, width: 110, height: 12};
+  const background = await page.screenshot({clip: outside});
+  async function waitForHint(expected) {
+    const deadline = performance.now() + 5000;
+    do {
+      const visible = !(await page.screenshot({clip: outside})).equals(background);
+      if (visible === expected) return;
+    } while (performance.now() < deadline);
+    assert.fail(`OCR hint should ${expected ? 'appear outside the pin' : 'disappear on leave'}`);
+  }
+  await page.mouse.move(x + 25, y + 9);
+  await waitForHint(true);
+  const point = [outside.x + 10, outside.y + 5];
+  // Check before moving the cursor, which may itself dismiss the hint.
+  assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.dataset.appId, point),
+    notesId, 'A visible hint passes pointer input to Notes');
+  await page.mouse.click(...point);
+  await notes.frame.waitForSnapshot(state => state.controls.some(c => c.key === 'NoteText' && c.focused));
+  await waitForHint(false);
+  await page.keyboard.insertText('!');
+  await notes.frame.waitForSnapshot(state => state.controls.some(c => c.key === 'NoteText' && c.value?.includes('!')));
+  await dockSnip.click();
   await assertClipboardIsolated(snip.frame);
   await activeName.click();
   await windowMenu.locator('#close-app').click();
   await snip.frame.surface().waitFor({state: 'detached'});
   await dockSnip.locator('img[src^="blob:"]').waitFor();
-  console.log('PASS: Snip2Pin updates its icon, captures Notes and the desktop wallpaper, and restores its package icon on close.');
+  console.log('PASS: package icons, Mac screenshot shortcut, delayed permission, Notes and wallpaper captures, and OCR hint click-through.');
 } finally {
   await browser.close();
 }
