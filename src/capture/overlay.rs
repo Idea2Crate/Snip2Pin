@@ -169,6 +169,11 @@ pub fn show_embedded(
         .movable(false)
         .fade_in(false)
         .show(ctx, |ui| {
+            // Don't show a crosshair while egui still routes clicks to the layer below.
+            if ui.is_sizing_pass() {
+                ui.set_min_size(bounds.size());
+                return ui.input(cancel_requested).then_some(Action::Cancel);
+            }
             ui.set_max_size(bounds.size());
             ui.set_clip_rect(bounds);
             show_with_cancel(ui, selection)
@@ -393,6 +398,29 @@ mod tests {
         );
         output.textures_delta.clear();
         (action, output)
+    }
+
+    #[test]
+    fn embedded_crosshair_only_appears_when_the_overlay_can_receive_clicks() {
+        let ctx = egui::Context::default();
+        let bounds = Rect::from_min_size(Pos2::ZERO, egui::vec2(640.0, 480.0));
+        let mut selection = generated_selection(&ctx, [640, 480], [1, 1], Vec::new());
+        let input = egui::RawInput {
+            screen_rect: Some(bounds),
+            ..Default::default()
+        };
+        for _ in 0..2 {
+            let mut output = ctx.run_ui(input.clone(), |ui| {
+                show_embedded(ui.ctx(), bounds, &mut selection);
+            });
+            output.textures_delta.clear();
+            if output.platform_output.cursor_icon == egui::CursorIcon::Crosshair {
+                let layer = ctx.layer_id_at(bounds.center()).unwrap();
+                assert_eq!(layer.order, egui::Order::Foreground);
+                return;
+            }
+        }
+        panic!("the capture overlay never became interactive");
     }
 
     #[test]

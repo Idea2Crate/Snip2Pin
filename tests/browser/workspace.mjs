@@ -7,7 +7,10 @@ const browser = await launchBrowser();
 const notesId = 'org.idea2crate.notes';
 const snipId = 'io.github.snip2pin.snip2pin';
 try {
-  const page = await browser.newPage({viewport: {width: 1440, height: 900}, locale: 'en-US', colorScheme: 'light'});
+  const page = await browser.newPage({
+    viewport: {width: 1440, height: 900}, locale: 'en-US', colorScheme: 'light',
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+  });
   page.setDefaultTimeout(15000);
   await openVirtualDesktopPage(page, demoUrl());
   const dockSnip = page.locator(`#dock button[data-app-id="${snipId}"]`);
@@ -45,7 +48,9 @@ try {
   }, [snipId, runtimeIcon]);
   assert.equal(await page.locator(`#icons button[data-app-id="${snipId}"]`)
     .locator('img').getAttribute('src'), await dockIcon.getAttribute('src'));
-  await (await waitForKey(snip.frame, 'Capture')).click();
+  // Shift turns Digit2 into "@". The packaged Mac shortcut needs the physical key.
+  await snip.frame.surface().focus();
+  await page.keyboard.press('Meta+Shift+Digit2');
   const allow = page.locator(`#capture-permission[data-app-id="${snipId}"] button[value="allow"]`);
   await allow.waitFor();
   // Reading the prompt can take longer than a single canvas readback.
@@ -136,7 +141,7 @@ try {
   await windowMenu.locator('#close-app').click();
   await snip.frame.surface().waitFor({state: 'detached'});
   await dockSnip.locator('img[src^="blob:"]').waitFor();
-  console.log('PASS: package icons, delayed capture permission, Notes and wallpaper captures, and OCR hint click-through.');
+  console.log('PASS: package icons, Mac screenshot shortcut, delayed permission, Notes and wallpaper captures, and OCR hint click-through.');
 } finally {
   await browser.close();
 }
