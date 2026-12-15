@@ -121,11 +121,41 @@ impl PinFrame {
     }
 }
 
+const CLIPBOARD_TEXT_CHANGED: &str = "pin-clipboard-text-changed";
+
+// TextEdit can replace the clipboard from any viewport. The last copy wins.
+pub(super) fn track_clipboard(ctx: &Context) {
+    ctx.on_end_pass(
+        "pin clipboard",
+        Arc::new(|ctx| {
+            let text_copied = ctx.output(|output| {
+                output
+                    .commands
+                    .iter()
+                    .rev()
+                    .find_map(|command| match command {
+                        egui::OutputCommand::CopyText(_) => Some(true),
+                        egui::OutputCommand::CopyImage(_) => Some(false),
+                        _ => None,
+                    })
+            });
+            if let Some(text_copied) = text_copied {
+                ctx.data_mut(|data| {
+                    data.insert_temp(egui::Id::unique(CLIPBOARD_TEXT_CHANGED), text_copied);
+                });
+                if text_copied {
+                    ctx.request_repaint_of(ViewportId::ROOT);
+                }
+            }
+        }),
+    );
+}
+
 /// Open pins and clipboard metadata for one application session.
 pub(crate) struct PinSession<W> {
     pins: BTreeMap<u64, PinWindow<W>>,
     last_id: u64,
-    pub(crate) clipboard: PinClipboard,
+    clipboard: PinClipboard,
 }
 
 impl<W> Default for PinSession<W> {
@@ -147,6 +177,15 @@ impl<W> Deref for PinSession<W> {
 }
 
 impl<W> PinSession<W> {
+    pub(crate) fn sync_clipboard(&mut self, ctx: &Context) {
+        if ctx.data_mut(|data| {
+            data.remove_temp::<bool>(egui::Id::unique(CLIPBOARD_TEXT_CHANGED))
+                .unwrap_or(false)
+        }) {
+            self.clipboard.clear();
+        }
+    }
+
     pub(crate) fn entries(
         &self,
         focused: Option<u64>,

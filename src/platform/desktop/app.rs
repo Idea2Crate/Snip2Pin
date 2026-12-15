@@ -384,11 +384,8 @@ impl Snip2Pin {
             .map(Preferences::load)
             .unwrap_or(Ok(defaults));
         let mut message = loaded.as_ref().err().cloned();
-        let mut launcher = crate::app::initialize_launcher(
-            &cc.egui_ctx,
-            loaded.unwrap_or(defaults),
-            Locale::system(),
-        );
+        let mut launcher =
+            crate::app::initialize_ui(&cc.egui_ctx, loaded.unwrap_or(defaults), Locale::system());
         let locale = launcher.locale();
         cc.egui_ctx.send_viewport_cmd_to(
             ViewportId::ROOT,
@@ -636,6 +633,7 @@ impl eframe::App for Snip2Pin {
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.session.pins.sync_clipboard(ctx);
         self.phase.begin_frame(ctx);
         if !self.session.launcher.recording.blocks_input(ctx)
             && ui::shortcut::take_unlock_request(ctx)

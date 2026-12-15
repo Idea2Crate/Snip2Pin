@@ -17,8 +17,6 @@ use capture::CapturePhase;
 
 type Pin = PinWindow<Rect>;
 
-const CLIPBOARD_TEXT_CHANGED: &str = "pin-clipboard-text-changed";
-
 impl PinWindow<Rect> {
     fn bounds(&self, ctx: &egui::Context, id: u64) -> Rect {
         ctx.input(|input| {
@@ -79,33 +77,8 @@ impl BrowserHost {
 
     fn new(ctx: &egui::Context, system_locale: Locale) -> Self {
         tooltip::WorkAreas::Canvas.install(ctx);
-        // TextEdit can replace the clipboard from a deferred viewport.
-        ctx.on_end_pass(
-            "pin clipboard",
-            Arc::new(|ctx| {
-                let text_copied = ctx.output(|output| {
-                    output
-                        .commands
-                        .iter()
-                        .rev()
-                        .find_map(|command| match command {
-                            egui::OutputCommand::CopyText(_) => Some(true),
-                            egui::OutputCommand::CopyImage(_) => Some(false),
-                            _ => None,
-                        })
-                });
-                if let Some(text_copied) = text_copied {
-                    ctx.data_mut(|data| {
-                        data.insert_temp(egui::Id::unique(CLIPBOARD_TEXT_CHANGED), text_copied);
-                    });
-                }
-            }),
-        );
-        let launcher = crate::app::initialize_launcher(
-            ctx,
-            Preferences::defaults_for(ctx.os()),
-            system_locale,
-        );
+        let launcher =
+            crate::app::initialize_ui(ctx, Preferences::defaults_for(ctx.os()), system_locale);
         Self {
             session: AppSession::new(launcher, None),
             capture_phase: CapturePhase::Idle,
@@ -230,12 +203,7 @@ impl BrowserHost {
     }
 
     fn show(&mut self, ui: &mut egui::Ui) {
-        if ui.ctx().data_mut(|data| {
-            data.remove_temp::<bool>(egui::Id::unique(CLIPBOARD_TEXT_CHANGED))
-                .unwrap_or(false)
-        }) {
-            self.session.pins.clipboard.clear();
-        }
+        self.session.pins.sync_clipboard(ui.ctx());
         self.capture_phase.begin_frame(ui.ctx());
         let pending = std::mem::take(&mut *self.window_actions.lock());
         for action in pending {

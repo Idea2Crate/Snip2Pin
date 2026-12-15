@@ -13,12 +13,13 @@ pub(crate) mod ocr;
 pub(crate) mod pins;
 pub(crate) mod session;
 
-pub(crate) fn initialize_launcher(
+pub(crate) fn initialize_ui(
     ctx: &Context,
     preferences: Preferences,
     system_locale: Locale,
 ) -> launcher::State {
     editor_view::install_annotation_painting(ctx);
+    pins::track_clipboard(ctx);
     let launcher = launcher::State::new(preferences, system_locale, ctx.os());
     launcher.apply_appearance(ctx);
     launcher
