@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {assertClipboardIsolated, click, control, demoUrl, drag, inspect, launchBrowser, openDemo, resetDemo, settle, startCapture, waitForDemo, waitForControl, waitForPin} from './helpers.mjs';
+import {assertClipboardIsolated, click, control, copyPinText, demoUrl, drag, inspect, launchBrowser, openDemo, resetDemo, settle, startCapture, waitForDemo, waitForControl, waitForPin} from './helpers.mjs';
 import {translations} from './i18n.mjs';
 
 // The application owns integration checks; the reusable crate tests only its own demo.
@@ -120,10 +120,7 @@ async function verifyAbandonedRecognition(url, viewport) {
     await frame.evaluate(() => window.releaseRecognition());
     const copyRecognized = async () => {
       await page.mouse.click(x + (left + right) / 2, y + (top + bottom) / 2, {button: 'right'});
-      await click(demo, en.MoreActions);
-      await waitForControl(frame, en.CopyImageText, {enabled: true});
-      await click(demo, en.CopyImageText);
-      assert.ok((await inspect(frame)).clipboard_has_text, 'the new pin can copy its recognized text');
+      await copyPinText(frame);
     };
     await copyRecognized();
     await click(demo, en.Close);
@@ -259,10 +256,7 @@ async function verifyImageText(url, viewport) {
     await page.keyboard.press('ControlOrMeta+c');
     await frame.waitForFunction(() => window.idea2crateVirtualDesktop.snapshot().clipboard_image_size);
     await page.mouse.click(...textPoint, {button: 'right'});
-    await settle(frame);
-    await click(demo, en.MoreActions);
-    await click(demo, en.CopyImageText);
-    await frame.waitForFunction(() => window.idea2crateVirtualDesktop.snapshot().clipboard_has_text, null, {timeout: 5000});
+    await copyPinText(frame);
     assert.equal((await inspect(frame)).clipboard_image_size, null, 'copying all text replaces the image clipboard');
     assert.deepEqual(await pinBounds(frame, 1), moved, 'copying all text preserves the locked pin');
 

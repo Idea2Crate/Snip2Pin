@@ -54,6 +54,14 @@ export async function waitForPin(frame, id, {present = true, focused = false} = 
   );
 }
 
+export async function copyPinText(frame) {
+  const app = clientFor(frame);
+  await (await waitForKey(app, 'MoreActions')).click();
+  await (await waitForKey(app, 'pin-copy-text')).click();
+  // The menu can close before the app worker delivers the clipboard write.
+  await app.waitForSnapshot(state => state.clipboard_has_text, undefined, {timeout: 5000});
+}
+
 export async function assertClipboardIsolated(frame) {
   assert.deepEqual(await clientFor(frame).page.evaluate(() => window.clipboardAttempts), [],
     'the demo must intercept clipboard shortcuts without using the browser clipboard');

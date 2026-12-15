@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {assertClipboardIsolated, demoUrl, drag, inspect, launchBrowser, openDesktopApp, openVirtualDesktopPage, resetDemo, settle, waitForCapture, waitForKey, waitForPin} from './helpers.mjs';
+import {assertClipboardIsolated, copyPinText, demoUrl, drag, inspect, launchBrowser, openDesktopApp, openVirtualDesktopPage, resetDemo, settle, waitForCapture, waitForKey, waitForPin} from './helpers.mjs';
 
 const bundle = process.env.SNIP2PIN_BUNDLE;
 assert.ok(bundle, 'Set SNIP2PIN_BUNDLE to an installable Snip2Pin package');
@@ -76,9 +76,7 @@ try {
   await snip.frame.waitForSnapshot((state, id) => state.focused_window !== id, pin.id);
   const [x0, y0, x1, y1] = pin.bounds;
   await page.mouse.click(canvas.x + (x0 + x1) / 2, canvas.y + (y0 + y1) / 2, {button: 'right'});
-  await (await waitForKey(snip.frame, 'MoreActions')).click();
-  await (await waitForKey(snip.frame, 'pin-copy-text')).click();
-  assert.ok((await inspect(snip.frame)).clipboard_has_text);
+  await copyPinText(snip.frame);
   await (await waitForKey(snip.frame, 'ChangeShortcut')).click();
   await waitForKey(snip.frame, 'RecordShortcut');
   const {bounds: [, mainTop, mainRight]} = (await inspect(snip.frame)).windows.find(window => window.id === main.id);
