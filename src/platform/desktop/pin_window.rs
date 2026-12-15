@@ -1,12 +1,7 @@
 //! Native pin identity and window focus entry points.
-#[cfg(target_os = "macos")]
-#[path = "../macos/pin_window.rs"]
-mod backend;
-#[cfg(target_os = "windows")]
-#[path = "../windows/pin_window.rs"]
-mod backend;
-#[cfg(target_os = "linux")]
-#[path = "../linux/pin_window.rs"]
+#[cfg_attr(target_os = "macos", path = "../macos/pin_window.rs")]
+#[cfg_attr(target_os = "windows", path = "../windows/pin_window.rs")]
+#[cfg_attr(target_os = "linux", path = "../linux/pin_window.rs")]
 mod backend;
 
 #[cfg(target_os = "linux")]

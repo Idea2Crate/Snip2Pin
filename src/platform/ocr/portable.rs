@@ -88,7 +88,7 @@ fn closing_pin_during_model_load_releases_source_pixels() {
 #[cfg(test)]
 #[test]
 fn portable_ocr_recognizes_selectable_text() {
-    use crate::platform::ocr_tests::{assert_selectable_text, fixture};
+    use super::ocr_tests::{assert_selectable_text, fixture};
 
     let pixels = Arc::new(fixture());
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

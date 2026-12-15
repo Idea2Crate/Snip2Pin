@@ -16,7 +16,7 @@ use snip2pin::{
     },
 };
 
-use super::window::pin_id;
+use super::pins::pin_id;
 
 fn toolbar_viewport(id: u64, generation: u64) -> ViewportId {
     ViewportId::from_hash_of(("pin-editor", id, generation))
@@ -85,9 +85,15 @@ fn observation_key(viewport: ViewportId) -> egui::Id {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-struct ViewportObservation {
+pub(crate) struct ViewportObservation {
     bounds: Option<egui::Rect>,
-    content_size: egui::Vec2,
+    pub(crate) content_size: egui::Vec2,
+}
+
+impl ViewportObservation {
+    pub(crate) fn read(ctx: &egui::Context, viewport: ViewportId) -> Option<Self> {
+        ctx.data(|data| data.get_temp(observation_key(viewport)))
+    }
 }
 
 /// Repaint the root when a child window changes position or size.
@@ -96,32 +102,14 @@ pub(crate) fn observe_viewport(ui: &egui::Ui, viewport: ViewportId) {
     if ctx.current_pass_index() != 0 {
         return;
     }
-    let key = observation_key(viewport);
     let observation = ViewportObservation {
         bounds: ui.input(|input| input.viewport().inner_rect),
         content_size: ui.max_rect().size() * ctx.zoom_factor(),
     };
-    let changed = ctx.data_mut(|data| {
-        if data.get_temp::<ViewportObservation>(key) == Some(observation) {
-            return false;
-        }
-        data.insert_temp(key, observation);
-        true
-    });
-    if changed {
+    if ViewportObservation::read(ctx, viewport) != Some(observation) {
+        ctx.data_mut(|data| data.insert_temp(observation_key(viewport), observation));
         ctx.request_repaint_of(ViewportId::ROOT);
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn observed_content_size(
-    ctx: &egui::Context,
-    viewport: ViewportId,
-) -> Option<egui::Vec2> {
-    ctx.data(|data| {
-        data.get_temp::<ViewportObservation>(observation_key(viewport))
-            .map(|observation| observation.content_size)
-    })
 }
 
 pub(crate) struct Panels {

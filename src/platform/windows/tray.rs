@@ -4,6 +4,23 @@ use snip2pin::i18n::Message;
 #[path = "tray_menu.rs"]
 mod popup;
 
+pub(super) fn configure(
+    builder: tray_icon::TrayIconBuilder,
+    request_menu: impl Fn() + Send + Sync + 'static,
+) -> Result<tray_icon::TrayIconBuilder, Message> {
+    let builder = builder
+        .with_icon(icon()?)
+        .with_menu_on_left_click(false)
+        .with_menu_on_right_click(false);
+    let id = builder.id().clone();
+    tray_icon::TrayIconEvent::set_event_handler(Some(move |event| {
+        if requests_menu(&id, &event) {
+            request_menu();
+        }
+    }));
+    Ok(builder)
+}
+
 pub(super) fn requests_menu(id: &tray_icon::TrayIconId, event: &tray_icon::TrayIconEvent) -> bool {
     matches!(event, tray_icon::TrayIconEvent::Click {
         id: source,

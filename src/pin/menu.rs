@@ -37,11 +37,7 @@ impl MenuCommand {
     }
 
     pub fn shortcut(self, os: OperatingSystem) -> Option<(Modifiers, Code)> {
-        let primary = if os.is_mac() {
-            Modifiers::META
-        } else {
-            Modifiers::CONTROL
-        };
+        let primary = crate::keyboard::primary(os);
         let unmodified = Modifiers::empty();
         Some(match self {
             Self::Copy => (primary, Code::KeyC),

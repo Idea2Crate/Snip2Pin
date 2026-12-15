@@ -2,7 +2,7 @@
 use super::pin::{Action as PinAction, MenuInput};
 use super::tooltip::HoverHint;
 use crate::{
-    editor::{EditorPlacement, Session, Tool},
+    editor::{EditorPlacement, HistoryAction, Session, Tool},
     i18n::{self, Message, Text},
     pin::{PinContent, Zoom},
 };
@@ -149,7 +149,7 @@ pub enum Command {
     Cancel,
     PositionToolbar(egui::Pos2),
     Clipboard(crate::editor::ClipboardAction),
-    History(crate::editor::HistoryAction),
+    History(HistoryAction),
 }
 
 pub enum CommandEffect {
@@ -316,6 +316,17 @@ fn emit(id: u64, session: &Session, command: Command, events: &dyn Fn(PinAction)
     events(PinAction::Editor(id, session.generation, command));
 }
 
+fn tool_key(tool: Tool) -> Key {
+    match tool {
+        Tool::Select => Key::V,
+        Tool::Crop => Key::Num1,
+        Tool::Arrow => Key::Num2,
+        Tool::Rectangle => Key::Num3,
+        Tool::Pen => Key::Num4,
+        Tool::Text => Key::Num5,
+    }
+}
+
 fn shortcuts(ui: &egui::Ui, id: u64, session: &mut Session, events: &dyn Fn(PinAction)) {
     if ui.ctx().current_pass_index() != 0 || !ui.is_enabled() || !ui.input(|input| input.focused) {
         return;
@@ -335,26 +346,20 @@ fn shortcuts(ui: &egui::Ui, id: u64, session: &mut Session, events: &dyn Fn(PinA
     let control_focused = ui
         .ctx()
         .memory(|memory| memory.focused().is_some_and(|focus| focus != canvas_id(id)));
-    let (undo, redo, apply, cancel, tool, delta, delete) = ui.input_mut(|input| {
+    let (history, apply, cancel, tool, delta, delete) = ui.input_mut(|input| {
+        // egui allows an extra Shift on undo, so consume redo first.
         let redo = input.consume_shortcut(&REDO)
             || input.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::CTRL, Key::Y));
-        let undo = input.consume_shortcut(&UNDO);
+        let history = if input.consume_shortcut(&UNDO) {
+            Some(HistoryAction::Undo)
+        } else {
+            redo.then_some(HistoryAction::Redo)
+        };
         let apply = !control_focused && input.consume_key(egui::Modifiers::NONE, Key::Enter);
         let cancel = input.consume_key(egui::Modifiers::NONE, Key::Escape);
-        let tool = [
-            (Key::V, Tool::Select),
-            (Key::Num1, Tool::Crop),
-            (Key::Num2, Tool::Arrow),
-            (Key::Num3, Tool::Rectangle),
-            (Key::Num4, Tool::Pen),
-            (Key::Num5, Tool::Text),
-        ]
-        .into_iter()
-        .find_map(|(key, tool)| {
-            input
-                .consume_key(egui::Modifiers::NONE, key)
-                .then_some(tool)
-        });
+        let tool = Tool::ALL
+            .into_iter()
+            .find(|tool| input.consume_key(egui::Modifiers::NONE, tool_key(*tool)));
         let mut delta = egui::Vec2::ZERO;
         if !control_focused
             && !input.modifiers.command
@@ -393,7 +398,7 @@ fn shortcuts(ui: &egui::Ui, id: u64, session: &mut Session, events: &dyn Fn(PinA
         }
         let delete = input.consume_key(egui::Modifiers::NONE, Key::Delete)
             || input.consume_key(egui::Modifiers::NONE, Key::Backspace);
-        (undo, redo, apply, cancel, tool, delta, delete)
+        (history, apply, cancel, tool, delta, delete)
     });
     if cancel && session.style_open {
         close_style(ui.ctx(), id, session);
@@ -409,17 +414,8 @@ fn shortcuts(ui: &egui::Ui, id: u64, session: &mut Session, events: &dyn Fn(PinA
         emit(id, session, Command::Apply, events);
         return;
     }
-    if undo || redo {
-        emit(
-            id,
-            session,
-            Command::History(if undo {
-                crate::editor::HistoryAction::Undo
-            } else {
-                crate::editor::HistoryAction::Redo
-            }),
-            events,
-        );
+    if let Some(action) = history {
+        emit(id, session, Command::History(action), events);
     }
     if let Some(tool) = tool {
         session.select_tool(tool);
@@ -465,12 +461,7 @@ pub fn toolbar(
             ui.spacing_mut().item_spacing.x = layout.gap;
             ui.horizontal(|ui| {
                 drag::handle(ui, id, session, placement, events);
-                for (index, tool) in Tool::ALL.into_iter().enumerate() {
-                    let shortcut = if index == 0 {
-                        "V".to_owned()
-                    } else {
-                        index.to_string()
-                    };
+                for tool in Tool::ALL {
                     let icon = if tool == Tool::Rectangle {
                         icons::Icon::Shape(session.style.stroke.shape)
                     } else {
@@ -481,7 +472,7 @@ pub fn toolbar(
                         button_width,
                         icon,
                         locale.text(tool.text()),
-                        &shortcut,
+                        tool_key(tool).name(),
                         Some(session.tool == tool),
                         true,
                     )
@@ -520,65 +511,57 @@ pub fn toolbar(
                     emit(id, session, Command::Changed, events);
                 }
                 divider(ui, layout.divider_width);
-                let undo = icon_button(
+                let action = |ui: &mut egui::Ui, icon, label, shortcut: &str, command| {
+                    let enabled = match command {
+                        Command::History(HistoryAction::Undo) => session.document.can_undo(),
+                        Command::History(HistoryAction::Redo) => session.document.can_redo(),
+                        _ => true,
+                    };
+                    if icon_button(
+                        ui,
+                        button_width,
+                        icon,
+                        locale.text(label),
+                        shortcut,
+                        None,
+                        enabled,
+                    )
+                    .clicked()
+                    {
+                        emit(id, session, command, events);
+                    }
+                };
+                let undo = ui.ctx().format_shortcut(&UNDO);
+                let redo = ui.ctx().format_shortcut(&REDO);
+                action(
                     ui,
-                    button_width,
                     icons::Icon::Undo,
-                    locale.text(Text::Undo),
-                    &ui.ctx().format_shortcut(&UNDO),
-                    None,
-                    session.document.can_undo(),
-                )
-                .clicked();
-                let redo = icon_button(
+                    Text::Undo,
+                    &undo,
+                    Command::History(HistoryAction::Undo),
+                );
+                action(
                     ui,
-                    button_width,
                     icons::Icon::Redo,
-                    locale.text(Text::Redo),
-                    &ui.ctx().format_shortcut(&REDO),
-                    None,
-                    session.document.can_redo(),
-                )
-                .clicked();
-                if undo || redo {
-                    emit(
-                        id,
-                        session,
-                        Command::History(if undo {
-                            crate::editor::HistoryAction::Undo
-                        } else {
-                            crate::editor::HistoryAction::Redo
-                        }),
-                        events,
-                    );
-                }
+                    Text::Redo,
+                    &redo,
+                    Command::History(HistoryAction::Redo),
+                );
                 divider(ui, layout.divider_width);
-                if icon_button(
+                action(
                     ui,
-                    button_width,
                     icons::Icon::Cancel,
-                    locale.text(Text::CancelEdit),
+                    Text::CancelEdit,
                     "Esc",
-                    None,
-                    true,
-                )
-                .clicked()
-                {
-                    emit(id, session, Command::Cancel, events);
-                }
-                if icon_button(
+                    Command::Cancel,
+                );
+                action(
                     ui,
-                    button_width,
                     icons::Icon::Done,
-                    locale.text(Text::DoneEditing),
+                    Text::DoneEditing,
                     "Enter",
-                    None,
-                    true,
-                )
-                .clicked()
-                {
-                    emit(id, session, Command::Apply, events);
-                }
+                    Command::Apply,
+                );
             });
         })
         .response

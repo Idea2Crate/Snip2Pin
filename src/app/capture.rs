@@ -1,3 +1,4 @@
+//! Shared capture requests, cancellation and selection results.
 use egui::Context;
 use snip2pin::{
     geometry::PixelRect,
@@ -10,7 +11,6 @@ pub(crate) enum CapturePhase<R, S> {
     Reading(R),
     Selecting(S),
     /// An embedded selection shares its final input frame with the application.
-    #[cfg(any(target_arch = "wasm32", test))]
     FinishedInFrame(u64),
 }
 
@@ -77,24 +77,26 @@ impl<R, S> CapturePhase<R, S> {
         match self {
             Self::Idle => CaptureState::Idle,
             Self::Reading(_) => CaptureState::Capturing,
-            Self::Selecting(_) => CaptureState::Busy,
-            #[cfg(any(target_arch = "wasm32", test))]
-            Self::FinishedInFrame(_) => CaptureState::Busy,
+            Self::Selecting(_) | Self::FinishedInFrame(_) => CaptureState::Busy,
         }
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn begin_frame(&mut self, ctx: &Context) {
         if matches!(self, Self::FinishedInFrame(frame) if *frame != ctx.cumulative_frame_nr()) {
             *self = Self::Idle;
         }
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
-    pub(crate) fn finish_frame(&mut self, ctx: &Context) {
-        if self.active() {
-            *self = Self::FinishedInFrame(ctx.cumulative_frame_nr());
-            ctx.request_repaint();
+    /// Embedded overlays must consume the last frame before releasing input.
+    /// Independent native windows can release it immediately.
+    pub(crate) fn finish(&mut self, shared_frame: Option<&Context>) {
+        if let Some(ctx) = shared_frame {
+            if self.active() {
+                *self = Self::FinishedInFrame(ctx.cumulative_frame_nr());
+                ctx.request_repaint();
+            }
+        } else {
+            *self = Self::Idle;
         }
     }
 }

@@ -45,6 +45,17 @@ impl HomeWindowBackend for Native {
         }
     }
 
+    fn defer_icon_update(
+        ctx: &egui::Context,
+        preferences: &snip2pin::settings::Preferences,
+    ) -> bool {
+        use snip2pin::settings::{Icon, Theme};
+        // Preserve the bundle icon until a theme event arrives.
+        preferences.icon == Icon::Auto
+            && preferences.theme == Theme::System
+            && ctx.system_theme().is_none()
+    }
+
     fn startup_window_icon() -> Result<egui::IconData, Message> {
         // Some(empty) preserves the bundle icon until the native preference update.
         Ok(egui::IconData::default())

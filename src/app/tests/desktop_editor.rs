@@ -36,7 +36,7 @@ fn fullscreen_editor_viewports_use_the_observed_image_screen_at_each_ui_scale() 
                 app.show_editor(ui.ctx());
             });
             output.textures_delta.clear();
-            let host = app.session.editing.as_ref().unwrap();
+            let host = app.session.editor().unwrap();
             let palette = &output.viewport_output[&host.viewport()].builder;
             let toolbar = egui::Rect::from_min_size(
                 palette.position.unwrap() * zoom,
@@ -63,8 +63,14 @@ fn fullscreen_editor_viewports_use_the_observed_image_screen_at_each_ui_scale() 
 }
 
 #[test]
-fn native_crop_undo_and_redo_callback_restore_geometry_without_unlocking_editor_input() {
-    for (zoom, positioned) in [(1.0, true), (1.25, true), (2.0, true), (1.25, false)] {
+fn crop_undo_and_redo_restore_geometry_on_cancel_and_lock() {
+    for (zoom, positioned, lock) in [
+        (1.0, true, false),
+        (1.25, true, false),
+        (2.0, true, false),
+        (1.25, false, false),
+        (1.25, true, true),
+    ] {
         let ctx = egui::Context::default();
         ctx.set_embed_viewports(false);
         ctx.set_zoom_factor(zoom);
@@ -101,7 +107,7 @@ fn native_crop_undo_and_redo_callback_restore_geometry_without_unlocking_editor_
                 .unwrap()
                 .document
                 .crop(crop);
-            app.end_editor(true, ui.ctx());
+            app.end_editor(EditExit::Apply, ui.ctx());
         });
         setup.textures_delta.clear();
         let mut setup = ctx.run_ui(input(cropped), |ui| {
@@ -163,18 +169,27 @@ fn native_crop_undo_and_redo_callback_restore_geometry_without_unlocking_editor_
                     .then_some(ViewportCommand::OuterPosition(after.min / zoom))
                     .as_ref()
             );
-            assert!(app.session.editing.is_some());
+            assert!(app.session.editor().is_some());
         }
         let mut cancelled = ctx.run_ui(input(original), |ui| {
-            app.end_editor(false, ui.ctx());
+            if lock {
+                app.set_pin_locked(1, true, ui.ctx());
+            } else {
+                app.end_editor(EditExit::Cancel, ui.ctx());
+            }
             app.show_pins(ui.ctx());
         });
         cancelled.textures_delta.clear();
+        let commands = &cancelled.viewport_output[&pin_id(1)].commands;
         assert!(
-            cancelled.viewport_output[&pin_id(1)]
-                .commands
-                .contains(&ViewportCommand::InnerSize(cropped.size() / zoom))
+            commands.contains(&ViewportCommand::InnerSize(cropped.size() / zoom)),
+            "lock={lock}, zoom={zoom}, commands={commands:?}"
         );
+        assert!(commands.contains(&ViewportCommand::OuterPosition(cropped.min / zoom)));
+        if lock {
+            assert!(!commands.contains(&ViewportCommand::Resizable(true)));
+            assert!(app.session.pins[&1].locked());
+        }
     }
 }
 
@@ -231,7 +246,7 @@ fn native_editor_routes_queued_image_clipboard_events_to_marks_and_never_cuts_th
         assert_eq!(shared.lock().unwrap().document.revision().marks.len(), 1);
         app.handle_event(super::clipboard::paste_event(None), ui.ctx());
         assert_eq!(shared.lock().unwrap().document.revision().marks.len(), 2);
-        app.end_editor(false, ui.ctx());
+        app.end_editor(EditExit::Cancel, ui.ctx());
         app.editor_command(
             1,
             generation,
@@ -307,7 +322,7 @@ fn dragging_the_native_toolbar_uses_screen_pointer_coordinates_and_never_snaps_b
         app.show_editor(ui.ctx());
     });
     setup.textures_delta.clear();
-    let palette_id = app.session.editing.as_ref().unwrap().viewport();
+    let palette_id = app.session.editor().unwrap().viewport();
     let palette = &setup.viewport_output[&palette_id];
     let size = palette.builder.inner_size.unwrap();
     let initial = palette.builder.position.unwrap();
@@ -434,7 +449,7 @@ fn toolbar_click_opens_an_outside_style_viewport_and_cancel_releases_both_callba
         app.show_editor(ui.ctx());
     });
     setup.textures_delta.clear();
-    let palette_id = app.session.editing.as_ref().unwrap().viewport();
+    let palette_id = app.session.editor().unwrap().viewport();
     let palette = &setup.viewport_output[&palette_id];
     let size = palette.builder.inner_size.unwrap();
     let toolbar = egui::Rect::from_min_size(palette.builder.position.unwrap(), size);
@@ -505,7 +520,7 @@ fn toolbar_click_opens_an_outside_style_viewport_and_cancel_releases_both_callba
         app.show_editor(ui.ctx());
     });
     output.textures_delta.clear();
-    let styles_id = app.session.editing.as_ref().unwrap().styles_viewport();
+    let styles_id = app.session.editor().unwrap().styles_viewport();
     let style = &output.viewport_output[&styles_id];
     let rect = egui::Rect::from_min_size(
         style.builder.position.unwrap(),
@@ -577,7 +592,7 @@ fn toolbar_click_opens_an_outside_style_viewport_and_cancel_releases_both_callba
     shared.lock().unwrap().style_open = true;
     let mut reopened = ctx.run_ui(root.clone(), |ui| app.show_editor(ui.ctx()));
     reopened.textures_delta.clear();
-    let reopened_id = app.session.editing.as_ref().unwrap().styles_viewport();
+    let reopened_id = app.session.editor().unwrap().styles_viewport();
     assert_ne!(
         reopened_id, styles_id,
         "reopening starts a fresh style viewport"
@@ -593,7 +608,9 @@ fn toolbar_click_opens_an_outside_style_viewport_and_cancel_releases_both_callba
         shared.lock().unwrap().style_open,
         "the dismissed callback cannot close a reopened panel in the same edit"
     );
-    let mut closed = ctx.run_ui(root.clone(), |ui| app.end_editor(false, ui.ctx()));
+    let mut closed = ctx.run_ui(root.clone(), |ui| {
+        app.end_editor(EditExit::Cancel, ui.ctx())
+    });
     closed.textures_delta.clear();
     for viewport in [palette_id, reopened_id] {
         assert!(
@@ -709,7 +726,7 @@ fn native_palette_uses_observed_bounds_and_does_not_change_the_pin_or_reposition
             app.show_editor(ui.ctx());
         });
         output.textures_delta.clear();
-        let palette_id = app.session.editing.as_ref().unwrap().viewport();
+        let palette_id = app.session.editor().unwrap().viewport();
         let palette = &output.viewport_output[&palette_id];
         let visible = egui::Rect::from_min_size(
             palette.builder.position.unwrap(),
@@ -795,20 +812,16 @@ fn edit_apply_updates_pixels_once_and_cancel_lock_and_stale_commands_preserve_th
         assert_ne!(shared.lock().unwrap().generation, generation);
         app.editor_command(1, generation, ui::editor::Command::Apply, ui.ctx());
         assert!(
-            app.session.editing.is_some(),
+            app.session.editor().is_some(),
             "stale palette cannot finish the next transaction"
         );
         shared.lock().unwrap().document.undo();
-        app.end_editor(false, ui.ctx());
+        app.end_editor(EditExit::Cancel, ui.ctx());
         assert_eq!(
             app.session.pins[&1].content.bitmap().pixels.resolution(),
             [2, 3]
         );
         app.begin_editor(1, ui.ctx());
-        app.set_pin_locked(1, true, ui.ctx());
-        assert!(app.session.editing.is_none());
-        app.begin_editor(1, ui.ctx());
-        assert!(app.session.editing.is_none());
         app.show_pins(ui.ctx());
     });
     output.textures_delta.clear();
@@ -818,6 +831,20 @@ fn edit_apply_updates_pixels_once_and_cancel_lock_and_stale_commands_preserve_th
             .contains(&ViewportCommand::InnerSize(egui::vec2(60.0, 90.0)))
     );
     assert_eq!(original.resolution(), [3, 5]);
+
+    let transition = ctx.run_logic(&input, |ctx| {
+        app.set_pin_locked(1, true, ctx);
+        assert!(!ui::editor::active(ctx, 1));
+        app.begin_editor(1, ctx);
+        assert!(!ui::editor::active(ctx, 1));
+    });
+    assert!(
+        !transition
+            .viewport_commands
+            .get(&pin_id(1))
+            .is_some_and(|commands| { commands.contains(&ViewportCommand::Resizable(true)) }),
+        "locking an edited pin must keep its resize constraint"
+    );
 }
 
 #[test]
@@ -859,6 +886,8 @@ fn closing_a_pin_releases_its_edit_while_the_panel_callbacks_remain() {
         .filter_map(|(&id, panel)| panel.viewport_ui_cb.as_ref().map(|callback| (id, callback)))
         .collect::<Vec<_>>();
     assert_eq!(panels.len(), 2);
+    // A callback may have upgraded its weak reference just before the close.
+    let active_edit = ui::editor::get(&ctx, 1).unwrap();
     let output = ctx.run_logic(&input, |ctx| {
         app.close_pin(1, ctx);
     });
@@ -866,9 +895,8 @@ fn closing_a_pin_releases_its_edit_while_the_panel_callbacks_remain() {
         output.viewport_commands[&viewport],
         [ViewportCommand::Close]
     );
-    assert!(app.session.editing.is_none());
+    assert!(app.session.editor().is_none());
     assert!(ui::editor::get(&ctx, 1).is_none());
-    assert!(source.upgrade().is_none());
     for (id, callback) in panels {
         input.viewport_id = id;
         input.viewports.entry(id).or_default();
@@ -876,4 +904,6 @@ fn closing_a_pin_releases_its_edit_while_the_panel_callbacks_remain() {
         late.textures_delta.clear();
         assert!(late.shapes.is_empty());
     }
+    drop(active_edit);
+    assert!(source.upgrade().is_none());
 }
