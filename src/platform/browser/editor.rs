@@ -5,7 +5,7 @@ use snip2pin::editor::EditorPlacement;
 impl EditorHost for BrowserHost {
     type Window = Rect;
 
-    fn editor_session(&mut self) -> &mut AppSession<Rect> {
+    fn session(&mut self) -> &mut AppSession<Rect> {
         &mut self.session
     }
 
@@ -13,8 +13,10 @@ impl EditorHost for BrowserHost {
         self.capture_phase.blocks_input()
     }
 
-    fn focus_editor_pin(&mut self, id: u64, ctx: &egui::Context) {
-        focus_pin(ctx, id);
+    fn select_pin(&mut self, id: u64, ctx: &egui::Context) {
+        if self.session.pins.contains_key(&id) {
+            focus_pin(ctx, id);
+        }
     }
 
     fn resize_editor_pin(&mut self, id: u64, resize: pin::Zoom, ctx: &egui::Context) {

@@ -8,7 +8,7 @@ use egui::{ColorImage, Context, Rect, ViewportBuilder, ViewportId};
 use snip2pin::{
     i18n::Message,
     pin::{
-        CaptureCrop, ImageTextSelection, PinClipboard, PinContent, PreparedPaste,
+        CaptureCrop, ImageTextSelection, PinBitmap, PinClipboard, PinContent, PreparedPaste,
         RecognitionBackend, RecognitionWorker, Zoom,
     },
     ui::{editor, launcher, launcher::PinEntry, pin as pin_view},
@@ -47,13 +47,79 @@ impl<W> PinWindow<W> {
         self.content.locked()
     }
 
-    /// Drop input that belonged to the previous lock state.
-    pub(crate) fn set_locked(&self, ctx: &Context, id: u64, locked: bool) -> bool {
-        if !self.content.set_locked(locked) {
-            return false;
+    /// A shared bitmap can outlive its pin. Check both weak handles on each deferred frame.
+    pub(crate) fn frame_reader(
+        &self,
+        ctx: &Context,
+        id: u64,
+    ) -> impl Fn(&egui::Ui, f32) -> Option<PinFrame> + use<W> {
+        if pin_view::publish_image_text(ctx, id, self.content.bitmap()) {
+            ctx.request_repaint_of(pin_id(id));
         }
-        pin_view::forget_input(ctx, id);
-        true
+        let bitmap = Arc::downgrade(self.content.bitmap());
+        let locked = self.content.lock_reader();
+        let orientation = self.content.orientation;
+        move |ui, scale| {
+            let locked = locked()?;
+            let bitmap = bitmap.upgrade()?;
+            let (focused, origin) = ui.input(|input| {
+                let viewport = input.viewport();
+                (
+                    viewport.focused == Some(true),
+                    viewport.inner_rect.map(|rect| rect.min),
+                )
+            });
+            Some(PinFrame {
+                id,
+                bitmap,
+                interaction: pin_view::Interaction {
+                    locked,
+                    orientation,
+                    focused,
+                    space: pin_view::InputSpace { origin, scale },
+                },
+            })
+        }
+    }
+}
+
+pub(crate) struct PinFrame {
+    id: u64,
+    bitmap: Arc<PinBitmap>,
+    pub(crate) interaction: pin_view::Interaction,
+}
+
+impl PinFrame {
+    pub(crate) fn show(
+        self,
+        ui: &mut egui::Ui,
+        dispatch: &dyn Fn(pin_view::Action),
+        command: impl FnMut(egui::ViewportCommand),
+    ) {
+        let id = self.id;
+        if !ui.is_enabled() {
+            pin_view::forget_input(ui.ctx(), id);
+        }
+        if editor::active(ui.ctx(), id) {
+            super::editor::observe_viewport(ui, pin_id(id));
+            if ui.is_enabled() && self.interaction.focused {
+                super::editor::route_toolbar_focus(ui, id);
+            }
+        }
+        let target = self
+            .interaction
+            .focused
+            .then_some((id, self.interaction.locked));
+        pin_view::route_gesture(ui, dispatch);
+        pin_view::show(
+            ui,
+            id,
+            &self.bitmap.texture,
+            self.interaction,
+            dispatch,
+            command,
+        );
+        pin_view::route_clipboard(ui, target, Some(id), dispatch);
     }
 }
 
@@ -203,6 +269,10 @@ impl<W> PinSession<W> {
             Entry::Occupied(pin) if !pin.get().locked() => Some(pin.remove()),
             _ => None,
         }
+    }
+
+    pub(crate) fn transform_target(&self, id: u64) -> Option<&PinWindow<W>> {
+        self.pins.get(&id).filter(|pin| pin.content.can_transform())
     }
 
     pub(crate) fn ids_with_lock(&self, locked: bool) -> Vec<u64> {

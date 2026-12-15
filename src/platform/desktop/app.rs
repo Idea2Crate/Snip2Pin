@@ -23,37 +23,39 @@ use snip2pin::{
 use super::capture::{
     CaptureHost, CaptureIntent, CapturePhase, SelectionOutcome, consume_escape, resolve_selection,
 };
-use super::editor::route_toolbar_focus;
 use super::editor_host::EditorHost;
-use super::session::AppSession;
+use super::session::{AppSession, PinHost};
 use super::window::{ImageTransfer, PinWindow, pin_builder, pin_id};
 use crate::platform::home_window::{self, HomeWindowBackend, Native};
 use crate::platform::{self, shortcuts::Shortcut};
 
 const SHORTCUT_SUPPRESSION: Duration = Duration::from_millis(200);
-#[path = "capture_session.rs"]
 mod capture_session;
-#[path = "editor.rs"]
 mod editor;
 #[cfg(test)]
 #[path = "../../app/tests/desktop_fixtures.rs"]
 mod fixtures;
-#[path = "home.rs"]
 mod home;
-#[path = "integration.rs"]
 mod integration;
-#[path = "launch.rs"]
 mod launch;
-#[path = "layer_window.rs"]
 mod layer_window;
-#[path = "layers.rs"]
 mod layers;
-#[path = "pin_actions.rs"]
 mod pin_actions;
-#[path = "pin_views.rs"]
 mod pin_views;
 
 pub(crate) use launch::run;
+
+fn menu_callback(
+    ctx: &egui::Context,
+    sender: &Sender<Event>,
+) -> impl Fn(crate::tray::Action) + use<> {
+    let ctx = ctx.clone();
+    let sender = sender.clone();
+    move |action| {
+        let _ = sender.send(Event::Tray(action));
+        ctx.request_repaint_of(ViewportId::ROOT);
+    }
+}
 
 fn pin_menu_id() -> ViewportId {
     ViewportId::from_hash_of("pin-menu")
@@ -158,21 +160,15 @@ pub enum PinMenuEvent {
     FocusLost,
 }
 
+pub enum LayerReport {
+    Measured(u32, egui::Rect),
+    Visible(u32),
+    Failed(Message),
+}
+
 pub enum Event {
     DisplaysChanged,
-    LayerFrameDrawn {
-        hint: Arc<AtomicBool>,
-        display: u32,
-        bounds: egui::Rect,
-    },
-    LayerVisibleFrameDrawn {
-        hint: Arc<AtomicBool>,
-        display: u32,
-    },
-    LayerError {
-        hint: Arc<AtomicBool>,
-        error: Message,
-    },
+    Layer(Arc<AtomicBool>, LayerReport),
     Shortcut {
         id: u32,
         owner: ui::shortcut::InputOwner,
@@ -422,23 +418,14 @@ impl Snip2Pin {
             .into_iter()
             .map(|display| (display.id, Layer::idle(display, 0)))
             .collect();
-        let tray = {
-            let sender = sender.clone();
-            let ctx = cc.egui_ctx.clone();
-            match crate::tray::Tray::new(locale, move |action| {
-                let _ = sender.send(Event::Tray(action));
-                ctx.request_repaint_of(ViewportId::ROOT);
-            }) {
-                Ok(tray) => Some(tray),
-                Err(error) => {
-                    message = Some(Text::TrayError.context(error));
-                    home_window::prepare(&cc.egui_ctx);
-                    cc.egui_ctx
-                        .send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
-                    None
-                }
-            }
-        };
+        let tray = crate::tray::Tray::new(locale, menu_callback(&cc.egui_ctx, &sender))
+            .map_err(|error| {
+                message = Some(Text::TrayError.context(error));
+                home_window::prepare(&cc.egui_ctx);
+                cc.egui_ctx
+                    .send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
+            })
+            .ok();
         let (startup, startup_enabled) = match crate::startup::Startup::new()
             .and_then(|startup| startup.enabled().map(|enabled| (startup, enabled)))
         {
@@ -495,24 +482,6 @@ impl Snip2Pin {
 }
 
 impl Snip2Pin {
-    fn restart(&mut self, ctx: &egui::Context) {
-        if self.uses_test_fixtures() {
-            return;
-        }
-        match platform::relaunch_command() {
-            Ok(command) => {
-                if let Ok(mut relaunch) = self.relaunch.lock() {
-                    *relaunch = Some(command);
-                } else {
-                    self.session.message = Some(Text::RestartError.into());
-                    return;
-                }
-                self.tray_action(crate::tray::Action::Quit, ctx);
-            }
-            Err(error) => self.session.message = Some(error),
-        }
-    }
-
     fn handle_event(&mut self, event: Event, ctx: &egui::Context) {
         match event {
             Event::Pin(action, observation) => {
@@ -522,99 +491,7 @@ impl Snip2Pin {
                 let isolated = self.uses_test_fixtures();
                 self.refresh_displays(ctx, || Self::read_displays(isolated));
             }
-            Event::LayerFrameDrawn {
-                hint,
-                display,
-                bounds,
-            } => {
-                if let Some(current) = &mut self.layer_presentation
-                    && Arc::ptr_eq(&current.raised, &hint)
-                    && current.areas.contains_key(&display)
-                    && !current.ready.contains_key(&display)
-                    && bounds.is_finite()
-                    && bounds.is_positive()
-                {
-                    current.ready.insert(display, bounds);
-                    if !layer_window::STAGED_REVEAL
-                        && matches!(current.purpose, LayerPurpose::Hint { .. })
-                    {
-                        let until = *current.until.get_or_insert_with(|| {
-                            Instant::now() + ui::screen_hint::UNLOCK_DURATION
-                        });
-                        ctx.request_repaint_after_for(
-                            until.saturating_duration_since(Instant::now()),
-                            ViewportId::ROOT,
-                        );
-                    }
-                    // Hidden GL drawing need not survive showing the window.
-                    // Publish visibility before requesting the visible child frame.
-                    if let Some(layer) = self.layers.get_mut(&display) {
-                        layer.paint_pending = true;
-                    }
-                    Self::request_layer_update(ctx);
-                }
-            }
-            Event::LayerVisibleFrameDrawn { hint, display } => {
-                let isolated = self.uses_test_fixtures();
-                if layer_window::STAGED_REVEAL
-                    && let Some(current) = &mut self.layer_presentation
-                    && Arc::ptr_eq(&current.raised, &hint)
-                    && current.ready.contains_key(&display)
-                    && current.visible_ready.insert(display)
-                    && current.visible_ready.len() == current.areas.len()
-                    && current.until.is_none()
-                {
-                    // Root consumes this only after the visible child's renderer
-                    // has returned. Keep every target transparent until then.
-                    match if isolated {
-                        Ok(())
-                    } else {
-                        platform::reveal_screen_layers()
-                    } {
-                        Ok(()) => {
-                            if matches!(current.purpose, LayerPurpose::Hint { .. }) {
-                                current.until =
-                                    Some(Instant::now() + ui::screen_hint::UNLOCK_DURATION);
-                                ctx.request_repaint_after_for(
-                                    ui::screen_hint::UNLOCK_DURATION,
-                                    ViewportId::ROOT,
-                                );
-                            } else {
-                                let displays = current.areas.keys().copied().collect::<Vec<_>>();
-                                self.queue_layer_paints(displays, ctx);
-                            }
-                        }
-                        Err(error) => {
-                            if matches!(current.purpose, LayerPurpose::Capture) {
-                                self.reset_capture(ctx);
-                                self.session.message = Some(error);
-                            } else {
-                                self.clear_layer_presentation(ctx);
-                                self.session.message = Some(Text::ScreenHintError.context(error));
-                            }
-                        }
-                    }
-                }
-            }
-            Event::LayerError { hint, error } => {
-                if self
-                    .layer_presentation
-                    .as_ref()
-                    .is_some_and(|current| Arc::ptr_eq(&current.raised, &hint))
-                {
-                    if self
-                        .layer_presentation
-                        .as_ref()
-                        .is_some_and(|current| matches!(current.purpose, LayerPurpose::Capture))
-                    {
-                        self.reset_capture(ctx);
-                        self.session.message = Some(error);
-                    } else {
-                        self.clear_layer_presentation(ctx);
-                        self.session.message = Some(Text::ScreenHintError.context(error));
-                    }
-                }
-            }
+            Event::Layer(token, report) => self.layer_report(&token, report, ctx),
             Event::Shortcut { id, owner } => {
                 let unlock = Binding::unlock_all(ctx.os());
                 let binding = if id == unlock.0.id() {
@@ -655,7 +532,8 @@ impl Snip2Pin {
             } => self.selection_action(id, display_id, action, ctx),
             Event::PinFrameDrawn(id) => self.first_pin_frame(id, ctx),
             Event::BeginPinDrag { pin_id: id, press } => {
-                if !self.session.launcher.recording.blocks_input(ctx) && self.can_transform_pin(id)
+                if !self.session.launcher.recording.blocks_input(ctx)
+                    && self.session.pins.transform_target(id).is_some()
                 {
                     self.services.begin_drag(id, press);
                 }
@@ -700,94 +578,15 @@ impl Snip2Pin {
         observation: PinObservation,
         ctx: &egui::Context,
     ) {
-        if self.exiting || self.quit_confirmation.is_some() {
-            return;
-        }
-        let Some((action, editor_clipboard)) =
-            self.session
-                .route_pin_action(ctx, action, self.phase.blocks_input())
-        else {
-            return;
-        };
-        if editor_clipboard {
-            self.close_pin_menu(ctx);
-        }
-        match action {
-            PinAction::LocatePin(id) => self.select_pin(id, ctx),
-            PinAction::RenamePin(id, name) => self.session.pins.rename(id, name),
-            PinAction::Flip(id, horizontal) => {
-                self.session.pins.flip(id, horizontal, ctx);
-                self.close_pin_menu(ctx);
-            }
-            PinAction::EditPin(id) => self.begin_editor(id, ctx),
-            PinAction::Editor(id, generation, command) => {
-                self.editor_command(id, generation, command, ctx)
-            }
-            PinAction::UnlockAll => self.unlock_pins(ctx),
-            PinAction::UnlockHint(id) => {
-                self.show_unlock_hint(id, Self::read_pointer(self.uses_test_fixtures()), ctx);
-            }
-            PinAction::TransferImage { id, cut } => {
-                self.transfer_pin_image(id, ctx, cut);
-                if !cut {
-                    self.close_pin_menu(ctx);
-                }
-            }
-            PinAction::CopyImageText { id, selection } => self.copy_image_text(id, selection, ctx),
-            PinAction::RetryImageText(id) => self.session.pins.retry_image_text(ctx, id),
-            PinAction::RequestPaste(_) => self.paste(None, ctx),
-            PinAction::Paste { image, .. } => self.paste(image, ctx),
-            PinAction::ClosePin(id) => self.close_pin(id, ctx),
-            PinAction::ClosePins => self.close_pins(ctx),
-            PinAction::ToggleLock(id) => self.toggle_pin_lock(id, ctx),
-            PinAction::Zoom(id, commands) => {
-                let size = match observation {
-                    PinObservation::ContentSize(size) => Some(size),
-                    _ => None,
-                };
-                self.zoom_pin(id, &commands, size, ctx);
-            }
-            PinAction::Move(id, steps) => {
-                let position = match observation {
-                    PinObservation::OuterPosition(position) => Some(position),
-                    _ => None,
-                };
-                self.move_pin(id, steps, position, ctx);
-            }
-            PinAction::MenuPin(id, _) => {
-                let position = match observation {
-                    PinObservation::MenuPosition(position) => Some(position),
-                    _ => None,
-                };
-                self.open_pin_menu(id, position, ctx);
-            }
+        if !self.exiting && self.quit_confirmation.is_none() {
+            self.dispatch_pin(action, observation, self.phase.blocks_input(), ctx);
         }
     }
 
     fn tray_action(&mut self, action: crate::tray::Action, ctx: &egui::Context) {
         use crate::tray::Action;
         match action {
-            Action::Home => {
-                self.home_visible = true;
-                // Only a pending confirmation needs to stay above locked pins.
-                ctx.send_viewport_cmd_to(
-                    ViewportId::ROOT,
-                    ViewportCommand::WindowLevel(if self.quit_confirmation.is_some() {
-                        egui::WindowLevel::AlwaysOnTop
-                    } else {
-                        egui::WindowLevel::Normal
-                    }),
-                );
-                home_window::prepare(ctx);
-                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
-                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Minimized(false));
-                if !self.uses_test_fixtures()
-                    && let Err(error) = Native::activate()
-                {
-                    self.session.message = Some(error);
-                }
-                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
-            }
+            Action::Home => self.show_home(ctx),
             Action::Capture => self.capture_command(ctx),
             Action::Help => ctx.open_url(egui::OpenUrl::new_tab(snip2pin::HELP_URL)),
             Action::ShowMenu => {
@@ -817,60 +616,7 @@ impl Snip2Pin {
                     self.reset_capture(ctx);
                 }
             }
-            Action::Quit => {
-                if self.exiting {
-                    self.services.resolve_quit(true);
-                    return;
-                }
-                if self.quit_confirmation.is_some() {
-                    return;
-                }
-                self.session.launcher.recording.cancel();
-                self.reset_capture(ctx);
-                if self.session.pins.values().any(|pin| pin.locked()) {
-                    self.next_quit_request = self.next_quit_request.wrapping_add(1);
-                    self.quit_confirmation = Some(QuitConfirmation {
-                        id: self.next_quit_request,
-                        presentation: if self.uses_test_fixtures() {
-                            QuitPresentation::Fallback
-                        } else {
-                            QuitPresentation::AwaitingHost
-                        },
-                    });
-                    self.tray_action(Action::Home, ctx);
-                } else {
-                    self.quit(ctx);
-                }
-            }
-        }
-    }
-
-    fn set_startup(&mut self, enabled: bool) {
-        if let Some(startup) = &self.startup {
-            match startup.set_enabled(enabled) {
-                Ok(enabled) => {
-                    self.startup_enabled = enabled;
-                    self.session.message = None;
-                }
-                Err(error) => self.session.message = Some(error),
-            }
-        }
-    }
-
-    fn prepare_home(&mut self, ctx: &egui::Context) -> bool {
-        if !self.home_visible {
-            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
-            if self.booting {
-                self.booting = false;
-                ctx.request_repaint();
-            }
-            false
-        } else {
-            if self.booting {
-                home_window::prepare(ctx);
-            }
-            self.booting = false;
-            true
+            Action::Quit => self.request_quit(ctx),
         }
     }
 
@@ -928,16 +674,16 @@ impl eframe::App for Snip2Pin {
                 ctx.request_repaint_after_for(remaining, ViewportId::ROOT);
             }
         }
-        let menu_state = self.menu_state();
-        if let Some(tray) = &mut self.tray {
-            tray.update(menu_state);
-        }
         if ctx.input(|input| input.viewport().close_requested()) {
             self.close_home(ctx);
         }
         self.prepare_quit_prompt(ctx, frame);
         self.update_text_recognition(ctx);
-        self.services.update_menu(self.menu_state());
+        let menu = self.menu_state();
+        if let Some(tray) = &mut self.tray {
+            tray.update(menu);
+        }
+        self.services.update_menu(menu);
         self.show_pins(ctx);
         self.show_editor(ctx);
         self.show_pin_menu(ctx);
@@ -1024,30 +770,7 @@ impl eframe::App for Snip2Pin {
             Some(launcher::Action::Pin(action)) => dispatch_pin(action, &self.sender, &ctx),
             None => {}
         }
-        if self.quit_confirmation.as_ref().is_some_and(|confirmation| {
-            matches!(confirmation.presentation, QuitPresentation::Fallback)
-        }) {
-            let response =
-                egui::Modal::new(egui::Id::unique("quit-locked-pins")).show(&ctx, |ui| {
-                    ui.heading(locale.text(Text::QuitLockedTitle));
-                    ui.label(locale.text(Text::QuitLockedHelp));
-                    let mut confirm = false;
-                    ui.horizontal(|ui| {
-                        if ui.button(locale.text(Text::Cancel)).clicked() {
-                            self.cancel_quit(&ctx);
-                        }
-                        if ui.button(locale.text(Text::QuitConfirm)).clicked() {
-                            confirm = true;
-                        }
-                    });
-                    confirm
-                });
-            if response.inner {
-                self.quit(&ctx);
-            } else if response.should_close() {
-                self.cancel_quit(&ctx);
-            }
-        }
+        self.show_quit_modal(&ctx, locale);
         if !self.session.launcher.recording.blocks_input(&ctx)
             && capture == launcher::CaptureState::Idle
             && !self.phase.blocks_input()

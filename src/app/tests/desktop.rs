@@ -684,11 +684,10 @@ fn screen_layers_are_visible_only_for_capture_or_recovery_notice() {
         "prepare a notice before revealing its layer"
     );
     app.handle_event(
-        Event::LayerFrameDrawn {
-            hint: app.layer_presentation.as_ref().unwrap().raised.clone(),
-            display: 0,
-            bounds: test_hint_bounds(),
-        },
+        Event::Layer(
+            app.layer_presentation.as_ref().unwrap().raised.clone(),
+            LayerReport::Measured(0, test_hint_bounds()),
+        ),
         &ctx,
     );
     assert!(visible(&app), "a recovery notice must remain visible");
@@ -1221,14 +1220,10 @@ fn display_reconfiguration_clears_every_capture_and_hint_state() {
                 if state == "visible_hint" {
                     let hint = app.layer_presentation.as_ref().unwrap().raised.clone();
                     app.handle_event(
-                        Event::LayerFrameDrawn {
-                            hint: hint.clone(),
-                            display: 0,
-                            bounds: test_hint_bounds(),
-                        },
+                        Event::Layer(hint.clone(), LayerReport::Measured(0, test_hint_bounds())),
                         &ctx,
                     );
-                    app.handle_event(Event::LayerVisibleFrameDrawn { hint, display: 0 }, &ctx);
+                    app.handle_event(Event::Layer(hint, LayerReport::Visible(0)), &ctx);
                 }
             }
             let old_hint = app
@@ -1254,14 +1249,10 @@ fn display_reconfiguration_clears_every_capture_and_hint_state() {
             }
             if let Some(hint) = old_hint {
                 app.handle_event(
-                    Event::LayerFrameDrawn {
-                        hint: hint.clone(),
-                        display: 0,
-                        bounds: test_hint_bounds(),
-                    },
+                    Event::Layer(hint.clone(), LayerReport::Measured(0, test_hint_bounds())),
                     &ctx,
                 );
-                app.handle_event(Event::LayerVisibleFrameDrawn { hint, display: 0 }, &ctx);
+                app.handle_event(Event::Layer(hint, LayerReport::Visible(0)), &ctx);
             }
             app.handle_event(
                 Event::Ready {
@@ -3188,7 +3179,7 @@ fn unlock_notice_uses_the_pointed_display_layer_without_focus_or_capture() {
         let drawn = app
             .events
             .try_iter()
-            .filter(|event| matches!(event, Event::LayerFrameDrawn { .. }))
+            .filter(|event| matches!(event, Event::Layer(_, LayerReport::Measured(..))))
             .collect::<Vec<_>>();
         assert_eq!(
             drawn.len(),
@@ -3242,31 +3233,22 @@ fn notice_presentation_ignores_stale_duplicate_and_unknown_display_frames() {
     );
     for (hint, display) in [(stale, 0), (current.clone(), u32::MAX)] {
         app.handle_event(
-            Event::LayerFrameDrawn {
-                hint,
-                display,
-                bounds: test_hint_bounds(),
-            },
+            Event::Layer(hint, LayerReport::Measured(display, test_hint_bounds())),
             &ctx,
         );
         let waiting = app.layer_presentation.as_ref().unwrap();
         assert!(waiting.until.is_none());
         assert!(waiting.ready.is_empty());
     }
-    let drawn = || Event::LayerFrameDrawn {
-        hint: current.clone(),
-        display: 0,
-        bounds: test_hint_bounds(),
+    let drawn = || {
+        Event::Layer(
+            current.clone(),
+            LayerReport::Measured(0, test_hint_bounds()),
+        )
     };
     app.handle_event(drawn(), &ctx);
     if cfg!(target_os = "windows") {
-        app.handle_event(
-            Event::LayerVisibleFrameDrawn {
-                hint: current.clone(),
-                display: 0,
-            },
-            &ctx,
-        );
+        app.handle_event(Event::Layer(current.clone(), LayerReport::Visible(0)), &ctx);
     }
     let deadline = app.layer_presentation.as_ref().unwrap().until.unwrap();
     app.handle_event(drawn(), &ctx);
@@ -3467,7 +3449,7 @@ fn notice_logic_only_start_publishes_the_callback_before_child_paint() {
     assert!(
         app.events
             .try_iter()
-            .all(|event| !matches!(event, Event::LayerFrameDrawn { .. }))
+            .all(|event| !matches!(event, Event::Layer(_, LayerReport::Measured(..))))
     );
     assert!(app.layer_presentation.as_ref().unwrap().until.is_none());
     let mut full = ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -3537,12 +3519,12 @@ fn notice_logic_only_start_publishes_the_callback_before_child_paint() {
     assert!(
         visible_frames
             .iter()
-            .all(|event| !matches!(event, Event::LayerFrameDrawn { .. }))
+            .all(|event| !matches!(event, Event::Layer(_, LayerReport::Measured(..))))
     );
     assert_eq!(
         visible_frames
             .iter()
-            .filter(|event| matches!(event, Event::LayerVisibleFrameDrawn { .. }))
+            .filter(|event| matches!(event, Event::Layer(_, LayerReport::Visible(..))))
             .count(),
         usize::from(cfg!(target_os = "windows"))
     );
@@ -3552,11 +3534,7 @@ fn notice_logic_only_start_publishes_the_callback_before_child_paint() {
     assert!(app.layer_presentation.as_ref().unwrap().until.is_some());
     let hint = app.layer_presentation.as_ref().unwrap().raised.clone();
     app.handle_event(
-        Event::LayerFrameDrawn {
-            hint,
-            display: 0,
-            bounds: test_hint_bounds(),
-        },
+        Event::Layer(hint, LayerReport::Measured(0, test_hint_bounds())),
         &ctx,
     );
     assert!(
@@ -3598,10 +3576,7 @@ fn notice_errors_only_terminate_their_own_generation() {
     app.show_unlock_hint(1, None, &ctx);
     let current = app.layer_presentation.as_ref().unwrap().raised.clone();
     app.handle_event(
-        Event::LayerError {
-            hint: stale,
-            error: "prepare failed".into(),
-        },
+        Event::Layer(stale, LayerReport::Failed("prepare failed".into())),
         &ctx,
     );
     assert!(Arc::ptr_eq(
@@ -3609,28 +3584,21 @@ fn notice_errors_only_terminate_their_own_generation() {
         &current
     ));
     app.handle_event(
-        Event::LayerError {
-            hint: current.clone(),
-            error: "prepare failed".into(),
-        },
+        Event::Layer(
+            current.clone(),
+            LayerReport::Failed("prepare failed".into()),
+        ),
         &ctx,
     );
     assert!(app.layer_presentation.is_none());
     app.handle_event(
-        Event::LayerFrameDrawn {
-            hint: current.clone(),
-            display: 0,
-            bounds: test_hint_bounds(),
-        },
+        Event::Layer(
+            current.clone(),
+            LayerReport::Measured(0, test_hint_bounds()),
+        ),
         &ctx,
     );
-    app.handle_event(
-        Event::LayerVisibleFrameDrawn {
-            hint: current,
-            display: 0,
-        },
-        &ctx,
-    );
+    app.handle_event(Event::Layer(current, LayerReport::Visible(0)), &ctx);
     assert!(app.layer_presentation.is_none());
 }
 
@@ -3649,10 +3617,7 @@ fn notice_reveals_only_after_every_visible_display_frame() {
         .unwrap()
         .areas
         .insert(1, area);
-    let visible = |display| Event::LayerVisibleFrameDrawn {
-        hint: hint.clone(),
-        display,
-    };
+    let visible = |display| Event::Layer(hint.clone(), LayerReport::Visible(display));
     app.handle_event(visible(0), &ctx);
     assert!(
         app.layer_presentation
@@ -3663,11 +3628,10 @@ fn notice_reveals_only_after_every_visible_display_frame() {
     );
     for display in [0, 1] {
         app.handle_event(
-            Event::LayerFrameDrawn {
-                hint: hint.clone(),
-                display,
-                bounds: test_hint_bounds(),
-            },
+            Event::Layer(
+                hint.clone(),
+                LayerReport::Measured(display, test_hint_bounds()),
+            ),
             &ctx,
         );
     }
@@ -4153,7 +4117,9 @@ fn explicit_zoom_uses_observed_dpi_and_preserves_source_and_initial_geometry() {
                 ..Default::default()
             },
         );
-        let output = ctx.run_logic(&input, |ctx| app.zoom_pin(1, &[command], None, ctx));
+        let output = ctx.run_logic(&input, |ctx| {
+            app.zoom_pin(1, &[command], PinObservation::None, ctx)
+        });
         assert!(
             matches!(output.viewport_commands[&pin_id(1)].as_slice(), [ViewportCommand::InnerSize(size)] if (*size - expected).abs().max_elem() < 0.0001)
         );
@@ -4173,13 +4139,15 @@ fn explicit_zoom_uses_observed_dpi_and_preserves_source_and_initial_geometry() {
         },
     );
     let output = ctx.run_logic(&input, |ctx| {
-        app.zoom_pin(1, &[pin::Zoom::Original], None, ctx)
+        app.zoom_pin(1, &[pin::Zoom::Original], PinObservation::None, ctx)
     });
     assert_eq!(
         output.viewport_commands[&pin_id(1)],
         [ViewportCommand::InnerSize(egui::vec2(0.75, 1.25))]
     );
-    let absent = ctx.run_logic(&input, |ctx| app.zoom_pin(1, &[pin::Zoom::In], None, ctx));
+    let absent = ctx.run_logic(&input, |ctx| {
+        app.zoom_pin(1, &[pin::Zoom::In], PinObservation::None, ctx)
+    });
     assert!(
         !absent.viewport_commands.contains_key(&pin_id(1)),
         "missing observed size must not fall back to initial geometry"
@@ -4294,7 +4262,9 @@ fn keyboard_movement_uses_observed_outer_origin_and_respects_locks() {
             ..Default::default()
         },
     );
-    let output = ctx.run_logic(&input, |ctx| app.move_pin(1, [2, -3], None, ctx));
+    let output = ctx.run_logic(&input, |ctx| {
+        app.move_pin(1, [2, -3], PinObservation::None, ctx)
+    });
     let step = if cfg!(target_os = "macos") { 1.0 } else { 0.5 };
     assert_eq!(
         output.viewport_commands[&pin_id(1)],
@@ -4313,7 +4283,9 @@ fn keyboard_movement_uses_observed_outer_origin_and_respects_locks() {
         .get_mut(&pin_id(1))
         .expect("viewport")
         .outer_rect = None;
-    let absent = ctx.run_logic(&input, |ctx| app.move_pin(1, [1, 0], None, ctx));
+    let absent = ctx.run_logic(&input, |ctx| {
+        app.move_pin(1, [1, 0], PinObservation::None, ctx)
+    });
     assert!(
         !absent.viewport_commands.contains_key(&pin_id(1)),
         "do not guess a native outer origin from content or initial geometry"

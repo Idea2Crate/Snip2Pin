@@ -1,7 +1,112 @@
 //! Native capture and notice viewports, including compositor handoff.
 use super::*;
 
+impl LayerPresentation {
+    fn new(purpose: LayerPurpose, areas: BTreeMap<u32, egui::Rect>) -> Self {
+        Self {
+            purpose,
+            areas,
+            until: None,
+            ready: BTreeMap::new(),
+            visible_ready: BTreeSet::new(),
+            raised: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn start_hint_timer(&mut self, ctx: &egui::Context) {
+        let duration = ui::screen_hint::UNLOCK_DURATION;
+        self.until = Some(Instant::now() + duration);
+        ctx.request_repaint_after_for(duration, ViewportId::ROOT);
+    }
+}
+
 impl Snip2Pin {
+    pub(super) fn prepare_capture_layers(&mut self, ctx: &egui::Context) {
+        if let Some(areas) = layer_window::capture_areas(&self.layers) {
+            self.layer_presentation = Some(LayerPresentation::new(LayerPurpose::Capture, areas));
+            for layer in self.layers.values_mut() {
+                layer.paint_pending = true;
+            }
+            Self::request_layer_update(ctx);
+        }
+        for layer in self.layers.values() {
+            ctx.request_repaint_of(layer.viewport_id());
+        }
+        ctx.request_repaint_of(ViewportId::ROOT);
+    }
+
+    pub(super) fn layer_report(
+        &mut self,
+        token: &Arc<AtomicBool>,
+        report: LayerReport,
+        ctx: &egui::Context,
+    ) {
+        let isolated = self.uses_test_fixtures();
+        // A retired viewport may still submit a frame or an error.
+        let Some(current) = self
+            .layer_presentation
+            .as_mut()
+            .filter(|presentation| Arc::ptr_eq(&presentation.raised, token))
+        else {
+            return;
+        };
+
+        match report {
+            LayerReport::Measured(display, bounds) => {
+                if !current.areas.contains_key(&display)
+                    || current.ready.contains_key(&display)
+                    || !bounds.is_finite()
+                    || !bounds.is_positive()
+                {
+                    return;
+                }
+                current.ready.insert(display, bounds);
+                if !current.needs_frame(display) && current.until.is_none() {
+                    current.start_hint_timer(ctx);
+                }
+                // A hidden frame may be lost when the compositor maps the window.
+                self.queue_layer_paints([display], ctx);
+            }
+            LayerReport::Visible(display) => {
+                if !current.ready.contains_key(&display) || !current.needs_frame(display) {
+                    return;
+                }
+                current.visible_ready.insert(display);
+                if current.visible_ready.len() != current.areas.len() {
+                    return;
+                }
+                if !isolated && let Err(error) = platform::reveal_screen_layers() {
+                    self.layer_failed(error, ctx);
+                    return;
+                }
+                match current.purpose {
+                    LayerPurpose::Hint { .. } => current.start_hint_timer(ctx),
+                    LayerPurpose::Capture => {
+                        let displays = current.areas.keys().copied().collect::<Vec<_>>();
+                        self.queue_layer_paints(displays, ctx);
+                    }
+                }
+            }
+            LayerReport::Failed(error) => self.layer_failed(error, ctx),
+        }
+    }
+
+    fn layer_failed(&mut self, error: Message, ctx: &egui::Context) {
+        let Some(current) = &self.layer_presentation else {
+            return;
+        };
+        self.session.message = Some(match current.purpose {
+            LayerPurpose::Capture => {
+                self.reset_capture(ctx);
+                error
+            }
+            LayerPurpose::Hint { .. } => {
+                self.clear_layer_presentation(ctx);
+                Text::ScreenHintError.context(error)
+            }
+        });
+    }
+
     pub(super) fn release_layer_presentation(&mut self) -> Option<LayerPresentation> {
         let previous = self.layer_presentation.take()?;
         // Hide a passive layered HWND before a subsequent builder can
@@ -92,25 +197,21 @@ impl Snip2Pin {
         {
             // Movement may arrive while the first frame is still preparing.
             // Reuse it, or extend an already presented notice without hiding it.
-            if let Some(until) = &mut current.until {
-                *until = Instant::now() + ui::screen_hint::UNLOCK_DURATION;
-                ctx.request_repaint_after_for(ui::screen_hint::UNLOCK_DURATION, ViewportId::ROOT);
+            if current.until.is_some() {
+                current.start_hint_timer(ctx);
             }
             return;
         }
         self.clear_layer_presentation(ctx);
-        self.layer_presentation = Some(LayerPresentation {
-            purpose: LayerPurpose::Hint { pin: id },
-            areas: displays
-                .iter()
-                .zip(Self::read_work_areas(&displays, self.uses_test_fixtures()))
-                .map(|(display, area)| (display.id, area / DESKTOP_UNITS.per_point(display.scale)))
-                .collect(),
-            until: None,
-            ready: BTreeMap::new(),
-            visible_ready: BTreeSet::new(),
-            raised: Arc::new(AtomicBool::new(false)),
-        });
+        let areas = displays
+            .iter()
+            .zip(Self::read_work_areas(&displays, self.uses_test_fixtures()))
+            .map(|(display, area)| (display.id, area / DESKTOP_UNITS.per_point(display.scale)))
+            .collect();
+        self.layer_presentation = Some(LayerPresentation::new(
+            LayerPurpose::Hint { pin: id },
+            areas,
+        ));
         self.queue_layer_paints(displays.iter().map(|display| display.id), ctx);
     }
 
@@ -120,6 +221,11 @@ impl Snip2Pin {
             _ => None,
         };
         let isolated = self.uses_test_fixtures();
+        let presentation = self.layer_presentation.as_ref();
+        let preparing_capture = presentation.is_some_and(|current| {
+            matches!(current.purpose, LayerPurpose::Capture)
+                && current.visible_ready.len() != current.areas.len()
+        });
         for (&display_id, layer) in &self.layers {
             let current_display_generation = self.display_generation.clone();
             let display_generation = layer.generation;
@@ -129,36 +235,15 @@ impl Snip2Pin {
             // keep a cancelled selection (and its highlight) alive.
             let selection = layer.selection.as_ref().map(Arc::downgrade);
             let positioned = layer.positioned.clone();
-            let hint_raised = self
-                .layer_presentation
-                .as_ref()
-                .map(|hint| hint.raised.clone());
             let events = self.sender.clone();
             let active = current && selection.is_some();
-            let preparing_capture = active
-                && layer_window::STAGED_REVEAL
-                && self
-                    .layer_presentation
-                    .as_ref()
-                    .is_some_and(|presentation| {
-                        matches!(presentation.purpose, LayerPurpose::Capture)
-                            && presentation.visible_ready.len() != presentation.areas.len()
-                    });
             let pointer_display = self.active_display == Some(display_id);
             let display = layer.display.clone();
-            let hint_area = self
-                .layer_presentation
-                .as_ref()
-                .and_then(|hint| hint.areas.get(&display_id).copied());
-            let hint_panel = self
-                .layer_presentation
-                .as_ref()
-                .and_then(|hint| hint.ready.get(&display_id).copied());
-            let hint_ready = hint_panel.is_some();
-            let hint_visible_ready = self
-                .layer_presentation
-                .as_ref()
-                .is_some_and(|hint| hint.visible_ready.contains(&display_id));
+            let hint_area = presentation.and_then(|p| p.areas.get(&display_id).copied());
+            let hint_panel = presentation.and_then(|p| p.ready.get(&display_id).copied());
+            let pending = presentation
+                .filter(|p| p.needs_frame(display_id))
+                .map(|p| p.raised.clone());
             let display_bounds = display.logical_bounds();
             let bounds = layer_window::bounds(active, display_bounds, hint_panel);
             let position = bounds.unwrap_or(display_bounds).min;
@@ -179,7 +264,7 @@ impl Snip2Pin {
                     current
                         && (layer_window::RETAIN_IDLE
                             || (active && !preparing_capture)
-                            || hint_ready),
+                            || hint_panel.is_some()),
                 );
             if let Some(bounds) = bounds {
                 let bounds = layer_window::builder_bounds(ctx, viewport_id, &display, bounds);
@@ -232,6 +317,24 @@ impl Snip2Pin {
                     ) {
                         return;
                     }
+                    let report_frame = |ui: &egui::Ui, bounds| {
+                        let Some(token) = &pending else { return };
+                        if ui.ctx().will_discard() {
+                            return;
+                        }
+                        let report = if !isolated
+                            && !token.swap(true, Ordering::AcqRel)
+                            && let Err(error) = platform::prepare_screen_layers()
+                        {
+                            LayerReport::Failed(error)
+                        } else if hint_panel.is_some() {
+                            LayerReport::Visible(display_id)
+                        } else {
+                            LayerReport::Measured(display_id, bounds)
+                        };
+                        let _ = events.send(Event::Layer(token.clone(), report));
+                        ui.ctx().request_repaint_of(ViewportId::ROOT);
+                    };
                     if !active {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
                         if let Some(area) = hint_area {
@@ -241,92 +344,29 @@ impl Snip2Pin {
                                 ui.ctx().pixels_per_point(),
                             );
                             let origin = position.to_vec2();
-                            let local = egui::Rect::from_min_max(
-                                (area.min - origin) * ratio,
-                                (area.max - origin) * ratio,
+                            let local = layer_window::hint_rect(
+                                area.translate(-origin) * ratio,
+                                ui.max_rect(),
                             );
-                            let local = layer_window::hint_rect(local, ui.max_rect());
                             let panel = ui::screen_hint::show(
                                 ui,
                                 local,
                                 &ui::screen_hint::unlock_text(ui.ctx()),
                             );
-                            if (!hint_ready || (layer_window::STAGED_REVEAL && !hint_visible_ready))
-                                && !ui.ctx().will_discard()
-                                && let Some(hint) = &hint_raised
-                            {
-                                if !isolated
-                                    && !hint.swap(true, Ordering::AcqRel)
-                                    && let Err(error) = platform::prepare_screen_layers()
-                                {
-                                    let _ = events.send(Event::LayerError {
-                                        hint: hint.clone(),
-                                        error,
-                                    });
-                                    ui.ctx().request_repaint_of(ViewportId::ROOT);
-                                    return;
-                                }
-                                let event = if hint_ready {
-                                    Event::LayerVisibleFrameDrawn {
-                                        hint: hint.clone(),
-                                        display: display_id,
-                                    }
-                                } else {
-                                    Event::LayerFrameDrawn {
-                                        hint: hint.clone(),
-                                        display: display_id,
-                                        bounds: egui::Rect::from_min_max(
-                                            ((origin + panel.min.to_vec2() / ratio)
-                                                * display.scale)
-                                                .floor()
-                                                .to_pos2()
-                                                / display.scale,
-                                            ((origin + panel.max.to_vec2() / ratio)
-                                                * display.scale)
-                                                .ceil()
-                                                .to_pos2()
-                                                / display.scale,
-                                        ),
-                                    }
-                                };
-                                let _ = events.send(event);
-                                ui.ctx().request_repaint_of(ViewportId::ROOT);
-                            }
+                            // Enclose the measured panel on the physical pixel grid.
+                            let pixels = (panel / ratio).translate(origin) * display.scale;
+                            let rect =
+                                egui::Rect::from_min_max(pixels.min.floor(), pixels.max.ceil());
+                            report_frame(ui, rect / display.scale);
                         }
+                        return;
                     }
                     if let (Some(selection), Some(id)) = (&selection, session)
                         && let Ok(mut selection) = selection.lock()
                     {
                         if preparing_capture {
                             overlay::prepare(ui, &selection, pointer_display);
-                            if !ui.ctx().will_discard()
-                                && let Some(hint) = &hint_raised
-                            {
-                                if !isolated
-                                    && !hint.swap(true, Ordering::AcqRel)
-                                    && let Err(error) = platform::prepare_screen_layers()
-                                {
-                                    let _ = events.send(Event::LayerError {
-                                        hint: hint.clone(),
-                                        error,
-                                    });
-                                } else {
-                                    let event = if hint_ready {
-                                        Event::LayerVisibleFrameDrawn {
-                                            hint: hint.clone(),
-                                            display: display_id,
-                                        }
-                                    } else {
-                                        Event::LayerFrameDrawn {
-                                            hint: hint.clone(),
-                                            display: display_id,
-                                            bounds: display_bounds,
-                                        }
-                                    };
-                                    let _ = events.send(event);
-                                }
-                                ui.ctx().request_repaint_of(ViewportId::ROOT);
-                            }
+                            report_frame(ui, display_bounds);
                         } else if let Some(action) =
                             overlay::show(ui, &mut selection, pointer_display)
                         {

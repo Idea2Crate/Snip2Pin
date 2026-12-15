@@ -1,6 +1,5 @@
 use super::{DesktopUnits, WindowBounds};
 
-#[path = "windows.rs"]
 mod windows;
 pub(super) use windows::visible;
 

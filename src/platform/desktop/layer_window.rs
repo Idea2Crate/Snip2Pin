@@ -11,7 +11,16 @@ pub(super) use backend::*;
 pub(super) const RETAIN_IDLE: bool = false;
 
 #[cfg(not(target_os = "windows"))]
-pub(super) const STAGED_REVEAL: bool = false;
+pub(super) fn capture_areas(_: &BTreeMap<u32, Layer>) -> Option<BTreeMap<u32, egui::Rect>> {
+    None
+}
+
+#[cfg(not(target_os = "windows"))]
+impl LayerPresentation {
+    pub(super) fn needs_frame(&self, display: u32) -> bool {
+        !self.ready.contains_key(&display)
+    }
+}
 
 #[cfg(not(target_os = "windows"))]
 pub(super) fn bounds(_: bool, display: egui::Rect, _: Option<egui::Rect>) -> Option<egui::Rect> {

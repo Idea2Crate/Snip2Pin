@@ -2,12 +2,12 @@
 use super::*;
 use snip2pin::editor::EditorPlacement;
 
-pub(super) use crate::app::editor::{observe_viewport, observed_content_size};
+pub(super) use crate::app::editor::observed_content_size;
 
 impl EditorHost for Snip2Pin {
     type Window = NativeWindow;
 
-    fn editor_session(&mut self) -> &mut AppSession<NativeWindow> {
+    fn session(&mut self) -> &mut AppSession<NativeWindow> {
         &mut self.session
     }
 
@@ -15,29 +15,22 @@ impl EditorHost for Snip2Pin {
         self.phase.blocks_input() || self.quit_confirmation.is_some() || self.exiting
     }
 
-    fn focus_editor_pin(&mut self, id: u64, ctx: &egui::Context) {
-        self.select_pin(id, ctx);
+    fn select_pin(&mut self, id: u64, ctx: &egui::Context) {
+        self.activate_pin(id, platform::pin_window::Activation::Locate, ctx);
     }
 
     fn resize_editor_pin(&mut self, id: u64, resize: pin::Zoom, ctx: &egui::Context) {
         self.apply_pin_zoom(id, &[resize], None, ctx);
     }
 
-    fn configure_editor_window(
-        &mut self,
-        id: u64,
-        editing: bool,
-        ctx: &egui::Context,
-    ) -> Result<(), Message> {
-        if editing {
-            self.close_pin_menu(ctx);
-        }
-        self.services.edit(
-            id,
-            editing,
-            self.uses_test_fixtures(),
-            self.session.pins.contains_key(&id),
-        )
+    fn constrain_pin(&mut self, id: u64, locked: bool, ctx: &egui::Context) -> Result<(), Message> {
+        let isolated = self.uses_test_fixtures();
+        let Some(pin) = self.session.pins.get_mut(&id) else {
+            return Ok(());
+        };
+        pin.window
+            .presentation
+            .set_locked(ctx, id, locked, isolated)
     }
 }
 

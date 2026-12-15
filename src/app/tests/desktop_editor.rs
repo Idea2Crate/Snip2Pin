@@ -805,10 +805,6 @@ fn edit_apply_updates_pixels_once_and_cancel_lock_and_stale_commands_preserve_th
             [2, 3]
         );
         app.begin_editor(1, ui.ctx());
-        app.set_pin_locked(1, true, ui.ctx());
-        assert!(app.session.editing.is_none());
-        app.begin_editor(1, ui.ctx());
-        assert!(app.session.editing.is_none());
         app.show_pins(ui.ctx());
     });
     output.textures_delta.clear();
@@ -818,6 +814,20 @@ fn edit_apply_updates_pixels_once_and_cancel_lock_and_stale_commands_preserve_th
             .contains(&ViewportCommand::InnerSize(egui::vec2(60.0, 90.0)))
     );
     assert_eq!(original.resolution(), [3, 5]);
+
+    let transition = ctx.run_logic(&input, |ctx| {
+        app.set_pin_locked(1, true, ctx);
+        assert!(!ui::editor::active(ctx, 1));
+        app.begin_editor(1, ctx);
+        assert!(!ui::editor::active(ctx, 1));
+    });
+    assert!(
+        !transition
+            .viewport_commands
+            .get(&pin_id(1))
+            .is_some_and(|commands| { commands.contains(&ViewportCommand::Resizable(true)) }),
+        "locking an edited pin must keep its resize constraint"
+    );
 }
 
 #[test]

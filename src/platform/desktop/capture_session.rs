@@ -94,7 +94,7 @@ impl Snip2Pin {
             return true;
         }
         self.session.message = None;
-        self.tray_action(crate::tray::Action::Home, ctx);
+        self.show_home(ctx);
         false
     }
 
@@ -255,34 +255,15 @@ impl Snip2Pin {
                     id,
                     pending_pin: None,
                 });
-                if layer_window::STAGED_REVEAL {
-                    self.layer_presentation = Some(LayerPresentation {
-                        purpose: LayerPurpose::Capture,
-                        areas: self
-                            .layers
-                            .iter()
-                            .map(|(&id, layer)| (id, layer.display.logical_bounds()))
-                            .collect(),
-                        until: None,
-                        ready: BTreeMap::new(),
-                        visible_ready: BTreeSet::new(),
-                        raised: Arc::new(AtomicBool::new(false)),
-                    });
-                    self.queue_layer_paints(self.layers.keys().copied().collect::<Vec<_>>(), ctx);
-                }
-                for layer in self.layers.values() {
-                    ctx.request_repaint_of(layer.viewport_id());
-                }
-                ctx.request_repaint_of(ViewportId::ROOT);
+                self.prepare_capture_layers(ctx);
             }
             result => {
-                self.session.message =
-                    Some(result.err().unwrap_or_else(|| Text::NoDisplays.into()));
+                let error = result.err().unwrap_or_else(|| Text::NoDisplays.into());
                 if !self.uses_test_fixtures() && !capture::capture_permission() {
                     self.permission = ScreenPermission::Required;
                 }
                 self.reset_capture(ctx);
-                self.tray_action(crate::tray::Action::Home, ctx);
+                self.show_error(error, ctx);
             }
         }
     }

@@ -68,7 +68,7 @@ fn menu_and_recording_own_input_until_the_end_of_the_frame() {
             sandbox.session.launcher.recording.start();
         }
         if !recording {
-            sandbox.open_menu(&ctx, 1, egui::pos2(600.0, 400.0));
+            sandbox.pin_action(pin_view::Action::MenuPin(1, egui::pos2(600.0, 400.0)), &ctx);
         }
         let output = frame(
             &ctx,
@@ -469,7 +469,7 @@ fn locks_guard_stale_actions_and_closing_releases_shared_ui_state() {
         "relocking cannot revive the old notice"
     );
     sandbox.pin_action(pin_view::Action::UnlockAll, &ctx);
-    sandbox.open_menu(&ctx, 1, egui::pos2(600.0, 400.0));
+    sandbox.pin_action(pin_view::Action::MenuPin(1, egui::pos2(600.0, 400.0)), &ctx);
     sandbox.close_pin(1, &ctx);
     assert!(pin_view::MenuInput::current(&ctx).is_none());
     assert_eq!(

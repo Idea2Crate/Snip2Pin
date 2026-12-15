@@ -1,6 +1,6 @@
 //! Desktop entry points. The selected system owns OS APIs and coordinate conventions.
 use eframe::egui;
-use snip2pin::capture::{DESKTOP_UNITS, Display};
+use snip2pin::capture::Display;
 use snip2pin::i18n::Message;
 use std::sync::Arc;
 
@@ -31,14 +31,6 @@ pub mod shortcuts;
 pub mod pin_menu;
 
 pub mod pin_window;
-
-/// Convert the native viewport's observed coordinates at the desktop seam.
-pub fn pin_input_space(ui: &egui::Ui) -> snip2pin::ui::pin::InputSpace {
-    snip2pin::ui::pin::InputSpace {
-        origin: ui.input(|input| input.viewport().inner_rect.map(|rect| rect.min)),
-        scale: DESKTOP_UNITS.viewport_scale(ui.ctx()),
-    }
-}
 
 pub mod clipboard;
 

@@ -20,10 +20,6 @@ impl Services {
 
     pub(crate) fn resolve_quit(&self, _: bool) {}
 
-    pub(crate) fn edit(&mut self, _: u64, _: bool, _: bool, _: bool) -> Result<(), Message> {
-        Ok(())
-    }
-
     pub(crate) fn begin_drag(&self, _: u64, _: PressId) {}
 
     pub(crate) fn commands(&self, _: u64, _: bool) -> Commands {
@@ -62,9 +58,9 @@ impl PinPresentation {
         initial: egui::Rect,
         resizable: bool,
     ) -> egui::ViewportBuilder {
-        let builder = pin_builder(platform::pin_window::title(id), initial, resizable);
-        #[cfg(target_os = "windows")]
-        let builder = builder.with_maximize_button(false);
-        builder
+        egui::ViewportBuilder {
+            maximize_button: platform::PIN_MAXIMIZE_BUTTON,
+            ..pin_builder(platform::pin_window::title(id), initial, resizable)
+        }
     }
 }

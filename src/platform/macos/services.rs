@@ -2,13 +2,11 @@
 use super::*;
 use std::cell::Cell;
 
-#[path = "dock.rs"]
 mod dock;
 pub(crate) use platform::macos_drag::PressId;
 
 #[derive(Default)]
 pub(crate) struct Services {
-    editor_lock: Option<platform::PinLock>,
     _display_observer: Option<platform::macos_displays::DisplayChanges>,
     pub(crate) pin_drag: platform::macos_drag::DragEvents,
     dock: Option<dock::Dock>,
@@ -21,54 +19,34 @@ impl Services {
         display_generation: &Arc<AtomicU64>,
         message: &mut Option<Message>,
     ) -> Self {
-        let dock = {
-            let sender = sender.clone();
-            let ctx = ctx.clone();
-            match dock::Dock::new(move |action| {
-                let _ = sender.send(Event::Tray(action));
-                ctx.request_repaint_of(ViewportId::ROOT);
-            }) {
-                Ok(mut dock) => {
-                    if let Err(error) = dock.load_menu() {
-                        *message = Some(error);
-                    }
-                    Some(dock)
-                }
-                Err(error) => {
-                    *message = Some(error);
-                    None
-                }
-            }
-        };
-        let pin_drag = platform::macos_drag::DragEvents::install().unwrap_or_else(|error| {
-            *message = Some(error);
-            platform::macos_drag::DragEvents::default()
-        });
-        let display_observer = {
-            let generation = display_generation.clone();
-            let sender = sender.clone();
-            let ctx = ctx.clone();
-            match platform::macos_displays::DisplayChanges::install(move || {
-                generation.fetch_add(1, Ordering::AcqRel);
-                let _ = sender.send(Event::DisplaysChanged);
-                ctx.send_viewport_cmd_to(
-                    ViewportId::ROOT,
-                    ViewportCommand::RequestPaintWhileHidden,
-                );
-                ctx.request_repaint_of(ViewportId::ROOT);
-            }) {
-                Ok(observer) => Some(observer),
-                Err(error) => {
-                    *message = Some(error);
-                    None
-                }
-            }
-        };
+        let mut report = |error| *message = Some(error);
+        let mut dock = dock::Dock::new(menu_callback(ctx, sender))
+            .map_err(&mut report)
+            .ok();
+        if let Some(dock) = &mut dock
+            && let Err(error) = dock.load_menu()
+        {
+            report(error);
+        }
+        let pin_drag = platform::macos_drag::DragEvents::install()
+            .map_err(&mut report)
+            .unwrap_or_default();
+
+        let generation = display_generation.clone();
+        let sender = sender.clone();
+        let ctx = ctx.clone();
+        let display_observer = platform::macos_displays::DisplayChanges::install(move || {
+            generation.fetch_add(1, Ordering::AcqRel);
+            let _ = sender.send(Event::DisplaysChanged);
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::RequestPaintWhileHidden);
+            ctx.request_repaint_of(ViewportId::ROOT);
+        })
+        .map_err(report)
+        .ok();
         Self {
             dock,
             pin_drag,
             _display_observer: display_observer,
-            editor_lock: None,
         }
     }
 
@@ -82,25 +60,6 @@ impl Services {
         if let Some(dock) = &self.dock {
             dock.resolve_quit(approved);
         }
-    }
-
-    pub(crate) fn edit(
-        &mut self,
-        id: u64,
-        editing: bool,
-        isolated: bool,
-        exists: bool,
-    ) -> Result<(), Message> {
-        if editing {
-            if !isolated {
-                platform::set_pin_locked(id, true, &mut self.editor_lock)?;
-            }
-        } else if let Some(limits) = self.editor_lock.take()
-            && exists
-        {
-            platform::set_pin_locked(id, false, &mut Some(limits))?;
-        }
-        Ok(())
     }
 
     pub(crate) fn begin_drag(&self, id: u64, press: PressId) {
@@ -155,7 +114,7 @@ impl PinPresentation {
         locked: bool,
         isolated: bool,
     ) -> Result<(), Message> {
-        if !isolated {
+        if !isolated && self.lock_limits.is_some() != locked {
             platform::set_pin_locked(id, locked, &mut self.lock_limits)?;
         }
         Ok(())

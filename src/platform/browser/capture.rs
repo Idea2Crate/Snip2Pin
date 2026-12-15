@@ -1,4 +1,4 @@
-use super::BrowserHost;
+use super::{BrowserHost, PinHost};
 use crate::app::capture::{
     self, CaptureHost, CaptureIntent, SelectionOutcome, consume_escape, resolve_selection,
 };

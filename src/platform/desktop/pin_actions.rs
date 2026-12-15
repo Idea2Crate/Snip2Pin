@@ -52,79 +52,6 @@ impl Snip2Pin {
         self.reset_capture(ctx);
     }
 
-    pub(super) fn copy_image_text(
-        &mut self,
-        id: u64,
-        selection: Option<pin::ImageTextSelection>,
-        ctx: &egui::Context,
-    ) {
-        match self
-            .session
-            .pins
-            .copy_text(ctx, id, selection.as_ref(), |text| {
-                self.clipboard.write_text(ctx, text)
-            }) {
-            Ok(true) => {
-                self.close_pin_menu(ctx);
-                self.session.message = None;
-            }
-            Ok(false) => {}
-            Err(error) => {
-                self.tray_action(crate::tray::Action::Home, ctx);
-                self.session.message = Some(error);
-            }
-        }
-    }
-
-    pub(super) fn transfer_pin_image(&mut self, id: u64, ctx: &egui::Context, cut: bool) {
-        let bounds = observed_pin_bounds(ctx, id);
-        let removed = match self.session.pins.transfer_image(
-            id,
-            |_| bounds,
-            cut,
-            |pixels| self.clipboard.write(ctx, pixels),
-        ) {
-            Ok(ImageTransfer::Copied) => None,
-            Ok(ImageTransfer::Cut(pin)) => Some(pin),
-            Ok(ImageTransfer::Skipped) => return,
-            Err(error) => {
-                self.tray_action(crate::tray::Action::Home, ctx);
-                self.session.message = Some(error);
-                return;
-            }
-        };
-        if matches!(
-            self.session.message,
-            Some(Message::Text(Text::ClipboardError, _))
-        ) {
-            self.session.message = None;
-        }
-        if let Some(pin) = removed {
-            self.finish_pin_close(id, pin, ctx);
-        }
-    }
-
-    pub(super) fn paste(&mut self, image: Option<Arc<ColorImage>>, ctx: &egui::Context) {
-        let max_edge = ctx.input(|input| input.max_texture_side);
-        let pixels = image.map_or_else(|| self.clipboard.read(ctx, max_edge), Ok);
-        let isolated = self.uses_test_fixtures();
-        let result = self.session.pins.paste(pixels, max_edge, |id, image| {
-            Self::place_pasted_pin(ctx, id, image, isolated)
-        });
-        match result {
-            Ok(id) => {
-                self.pending_paste_focus = Some(id);
-                ctx.request_repaint_of(ViewportId::ROOT);
-                self.session.message = None;
-                self.close_pin_menu(ctx);
-            }
-            Err(error) => {
-                self.session.message = Some(error);
-                self.tray_action(crate::tray::Action::Home, ctx);
-            }
-        }
-    }
-
     pub(super) fn place_pasted_pin(
         ctx: &egui::Context,
         id: u64,
@@ -166,82 +93,6 @@ impl Snip2Pin {
         ))
     }
 
-    pub(super) fn close_pin(&mut self, id: u64, ctx: &egui::Context) {
-        if let Some(pin) = self.session.pins.take_unlocked(id) {
-            self.finish_pin_close(id, pin, ctx);
-        }
-    }
-
-    pub(super) fn finish_pin_close(&mut self, id: u64, pin: Pin, ctx: &egui::Context) {
-        self.pending_paste_focus.take_if(|pending| *pending == id);
-        if self.session.editing_pin() == Some(id) {
-            self.end_editor(false, ctx);
-        }
-        if pin.release(id, ctx) {
-            self.close_pin_menu_window(ctx);
-        }
-        if matches!(&self.phase, Phase::Selecting(PinSelection { pending_pin: Some(pending), .. }) if *pending == id)
-        {
-            self.reset_capture(ctx);
-        }
-    }
-
-    pub(super) fn close_pins(&mut self, ctx: &egui::Context) {
-        self.close_pin_menu(ctx);
-        for id in self.session.pins.ids_with_lock(false) {
-            self.close_pin(id, ctx);
-        }
-    }
-
-    pub(super) fn toggle_pin_lock(&mut self, id: u64, ctx: &egui::Context) {
-        if let Some(pin) = self.session.pins.get(&id) {
-            self.set_pin_locked(id, !pin.locked(), ctx);
-        }
-    }
-
-    pub(super) fn unlock_pins(&mut self, ctx: &egui::Context) {
-        for id in self.session.pins.ids_with_lock(true) {
-            self.set_pin_locked(id, false, ctx);
-        }
-    }
-
-    pub(super) fn set_pin_locked(&mut self, id: u64, locked: bool, ctx: &egui::Context) {
-        let isolated = self.uses_test_fixtures();
-        if self
-            .session
-            .pins
-            .get(&id)
-            .is_none_or(|pin| pin.locked() == locked)
-        {
-            return;
-        }
-        if locked && self.session.editing_pin() == Some(id) {
-            self.end_editor(false, ctx);
-        }
-        let Some(pin) = self.session.pins.get_mut(&id) else {
-            return;
-        };
-        if let Err(error) = pin
-            .window
-            .presentation
-            .set_locked(ctx, id, locked, isolated)
-        {
-            self.session.message = Some(error);
-            return;
-        }
-        pin.set_locked(ctx, id, locked);
-        if !locked && self.layer_presentation.as_ref().is_some_and(|presentation| matches!(presentation.purpose, LayerPurpose::Hint { pin } if pin == id)) {
-            self.clear_layer_presentation(ctx);
-        }
-        self.close_pin_menu(ctx);
-        ctx.request_repaint_of(pin_id(id));
-        ctx.request_repaint_of(ViewportId::ROOT);
-    }
-
-    pub(super) fn select_pin(&mut self, id: u64, ctx: &egui::Context) {
-        self.activate_pin(id, platform::pin_window::Activation::Locate, ctx);
-    }
-
     pub(super) fn activate_pin(
         &mut self,
         id: u64,
@@ -259,29 +110,10 @@ impl Snip2Pin {
         ctx.request_repaint_of(pin_id(id));
     }
 
-    pub(super) fn can_transform_pin(&self, id: u64) -> bool {
-        self.session
-            .pins
-            .get(&id)
-            .is_some_and(|pin| pin.content.can_transform())
-    }
-
     pub(super) fn update_text_recognition(&mut self, ctx: &egui::Context) {
         let can_start =
             !self.exiting && self.quit_confirmation.is_none() && !self.phase.blocks_input();
         self.session.update_recognition(ctx, can_start);
-    }
-
-    pub(super) fn zoom_pin(
-        &mut self,
-        id: u64,
-        commands: &[pin::Zoom],
-        observed: Option<ObservedSize>,
-        ctx: &egui::Context,
-    ) {
-        if self.can_transform_pin(id) {
-            self.apply_pin_zoom(id, commands, observed, ctx);
-        }
     }
 
     pub(super) fn apply_pin_zoom(
@@ -378,18 +210,141 @@ impl Snip2Pin {
         }
         self.close_pin_menu(ctx);
     }
+}
 
-    pub(super) fn move_pin(
-        &self,
+impl PinHost for Snip2Pin {
+    type Observation = PinObservation;
+
+    fn open_menu(&mut self, id: u64, _: egui::Pos2, observed: PinObservation, ctx: &egui::Context) {
+        let position = match observed {
+            PinObservation::MenuPosition(position) => Some(position),
+            _ => None,
+        };
+        self.open_pin_menu(id, position, ctx);
+    }
+
+    fn close_pin_menu(&mut self, ctx: &egui::Context) {
+        if self.pin_menu.is_some() {
+            ui::pin::MenuInput::close(ctx);
+            self.close_pin_menu_window(ctx);
+        }
+    }
+
+    fn unlock_hint(&mut self, id: u64, ctx: &egui::Context) {
+        self.show_unlock_hint(id, Self::read_pointer(self.uses_test_fixtures()), ctx);
+    }
+
+    fn request_paste(&mut self, _: u64, ctx: &egui::Context) {
+        self.paste(None, ctx);
+    }
+
+    fn copy_image_text(
+        &mut self,
         id: u64,
-        steps: [i32; 2],
-        observed: Option<ObservedPosition>,
+        selection: Option<&pin::ImageTextSelection>,
         ctx: &egui::Context,
     ) {
-        if !self.can_transform_pin(id) {
+        match self.session.pins.copy_text(ctx, id, selection, |text| {
+            self.clipboard.write_text(ctx, text)
+        }) {
+            Ok(true) => {
+                self.close_pin_menu(ctx);
+                self.session.message = None;
+            }
+            Ok(false) => {}
+            Err(error) => self.show_error(error, ctx),
+        }
+    }
+
+    fn transfer_pin_image(&mut self, id: u64, cut: bool, ctx: &egui::Context) {
+        let bounds = observed_pin_bounds(ctx, id);
+        let removed = match self.session.pins.transfer_image(
+            id,
+            |_| bounds,
+            cut,
+            |pixels| self.clipboard.write(ctx, pixels),
+        ) {
+            Ok(ImageTransfer::Copied) => None,
+            Ok(ImageTransfer::Cut(pin)) => Some(pin),
+            Ok(ImageTransfer::Skipped) => return,
+            Err(error) => {
+                self.show_error(error, ctx);
+                return;
+            }
+        };
+        if matches!(
+            self.session.message,
+            Some(Message::Text(Text::ClipboardError, _))
+        ) {
+            self.session.message = None;
+        }
+        if let Some(pin) = removed {
+            self.finish_pin_close(id, pin, ctx);
+        }
+    }
+
+    fn paste(&mut self, image: Option<Arc<ColorImage>>, ctx: &egui::Context) {
+        let max_edge = ctx.input(|input| input.max_texture_side);
+        let pixels = image.map_or_else(|| self.clipboard.read(ctx, max_edge), Ok);
+        let isolated = self.uses_test_fixtures();
+        let result = self.session.pins.paste(pixels, max_edge, |id, image| {
+            Self::place_pasted_pin(ctx, id, image, isolated)
+        });
+        match result {
+            Ok(id) => {
+                self.pending_paste_focus = Some(id);
+                ctx.request_repaint_of(ViewportId::ROOT);
+                self.session.message = None;
+                self.close_pin_menu(ctx);
+            }
+            Err(error) => self.show_error(error, ctx),
+        }
+    }
+
+    fn release_pin(&mut self, id: u64, pin: Pin, ctx: &egui::Context) {
+        self.pending_paste_focus.take_if(|pending| *pending == id);
+        if pin.release(id, ctx) {
+            self.close_pin_menu_window(ctx);
+        }
+        if matches!(&self.phase, Phase::Selecting(PinSelection { pending_pin: Some(pending), .. }) if *pending == id)
+        {
+            self.reset_capture(ctx);
+        }
+    }
+
+    fn dismiss_unlock_hint(&mut self, id: u64, ctx: &egui::Context) {
+        if let Some(presentation) = &self.layer_presentation
+            && matches!(presentation.purpose, LayerPurpose::Hint { pin } if pin == id)
+        {
+            self.clear_layer_presentation(ctx);
+        }
+    }
+
+    fn zoom_pin(
+        &mut self,
+        id: u64,
+        commands: &[pin::Zoom],
+        observed: PinObservation,
+        ctx: &egui::Context,
+    ) {
+        if self.session.pins.transform_target(id).is_some() {
+            let size = match observed {
+                PinObservation::ContentSize(size) => Some(size),
+                _ => None,
+            };
+            self.apply_pin_zoom(id, commands, size, ctx);
+        }
+    }
+
+    fn move_pin(&self, id: u64, steps: [i32; 2], observed: PinObservation, ctx: &egui::Context) {
+        if self.session.pins.transform_target(id).is_none() {
             return;
         }
         let zoom = ctx.zoom_factor();
+        let observed = match observed {
+            PinObservation::OuterPosition(position) => Some(position),
+            _ => None,
+        };
         let geometry = observed.or_else(|| {
             ctx.input(|input| {
                 let viewport = input.raw.viewports.get(&pin_id(id))?;

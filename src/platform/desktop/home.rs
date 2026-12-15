@@ -2,6 +2,114 @@
 use super::*;
 
 impl Snip2Pin {
+    pub(super) fn show_home(&mut self, ctx: &egui::Context) {
+        self.home_visible = true;
+        let level = if self.quit_confirmation.is_some() {
+            egui::WindowLevel::AlwaysOnTop
+        } else {
+            egui::WindowLevel::Normal
+        };
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::WindowLevel(level));
+        home_window::prepare(ctx);
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Minimized(false));
+        if !self.uses_test_fixtures()
+            && let Err(error) = Native::activate()
+        {
+            self.session.message = Some(error);
+        }
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+    }
+
+    pub(super) fn show_error(&mut self, error: Message, ctx: &egui::Context) {
+        self.show_home(ctx);
+        self.session.message = Some(error);
+    }
+
+    pub(super) fn prepare_home(&mut self, ctx: &egui::Context) -> bool {
+        let booting = std::mem::take(&mut self.booting);
+        if !self.home_visible {
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
+            if booting {
+                ctx.request_repaint();
+            }
+        } else if booting {
+            home_window::prepare(ctx);
+        }
+        self.home_visible
+    }
+
+    pub(super) fn restart(&mut self, ctx: &egui::Context) {
+        if self.uses_test_fixtures() {
+            return;
+        }
+        match platform::relaunch_command() {
+            Ok(command) => {
+                if let Ok(mut relaunch) = self.relaunch.lock() {
+                    *relaunch = Some(command);
+                } else {
+                    self.session.message = Some(Text::RestartError.into());
+                    return;
+                }
+                self.request_quit(ctx);
+            }
+            Err(error) => self.session.message = Some(error),
+        }
+    }
+
+    pub(super) fn request_quit(&mut self, ctx: &egui::Context) {
+        if self.exiting {
+            self.services.resolve_quit(true);
+            return;
+        }
+        if self.quit_confirmation.is_some() {
+            return;
+        }
+        self.session.launcher.recording.cancel();
+        self.reset_capture(ctx);
+        if !self.session.pins.values().any(Pin::locked) {
+            self.quit(ctx);
+            return;
+        }
+        self.next_quit_request = self.next_quit_request.wrapping_add(1);
+        self.quit_confirmation = Some(QuitConfirmation {
+            id: self.next_quit_request,
+            presentation: if self.uses_test_fixtures() {
+                QuitPresentation::Fallback
+            } else {
+                QuitPresentation::AwaitingHost
+            },
+        });
+        self.show_home(ctx);
+    }
+
+    pub(super) fn show_quit_modal(&mut self, ctx: &egui::Context, locale: Locale) {
+        if !matches!(
+            self.quit_confirmation
+                .as_ref()
+                .map(|request| &request.presentation),
+            Some(QuitPresentation::Fallback)
+        ) {
+            return;
+        }
+        let response = egui::Modal::new(egui::Id::unique("quit-locked-pins")).show(ctx, |ui| {
+            ui.heading(locale.text(Text::QuitLockedTitle));
+            ui.label(locale.text(Text::QuitLockedHelp));
+            ui.horizontal(|ui| {
+                if ui.button(locale.text(Text::Cancel)).clicked() {
+                    ui.close();
+                }
+                ui.button(locale.text(Text::QuitConfirm)).clicked()
+            })
+            .inner
+        });
+        if response.inner {
+            self.quit(ctx);
+        } else if response.should_close() {
+            self.cancel_quit(ctx);
+        }
+    }
+
     pub(super) fn quit(&mut self, ctx: &egui::Context) {
         let closing = self.session.pins.take_all();
         self.end_editor(false, ctx);
@@ -60,7 +168,7 @@ impl Snip2Pin {
             {
                 ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::CancelClose);
             }
-            self.tray_action(crate::tray::Action::Quit, ctx);
+            self.request_quit(ctx);
         }
     }
 
@@ -138,6 +246,18 @@ impl Snip2Pin {
                 QuitPresentation::Fallback
             }
         };
+    }
+
+    pub(super) fn set_startup(&mut self, enabled: bool) {
+        if let Some(startup) = &self.startup {
+            match startup.set_enabled(enabled) {
+                Ok(enabled) => {
+                    self.startup_enabled = enabled;
+                    self.session.message = None;
+                }
+                Err(error) => self.session.message = Some(error),
+            }
+        }
     }
 
     pub(super) fn apply_recorded_binding(&mut self, binding: Binding, ctx: &egui::Context) {

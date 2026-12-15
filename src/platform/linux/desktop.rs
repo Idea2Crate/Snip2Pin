@@ -1,5 +1,7 @@
 use super::egui;
 
+pub(crate) const PIN_MAXIMIZE_BUTTON: Option<bool> = None;
+
 pub(super) const CJK_FONTS: &[&str] = &[
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",

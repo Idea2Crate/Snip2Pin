@@ -1,8 +1,22 @@
 use super::*;
 
-// Never expose the transparent HWND until each target has painted a visible frame.
-pub(crate) const STAGED_REVEAL: bool = true;
 pub(crate) const RETAIN_IDLE: bool = false;
+
+// Keep every HWND transparent until all target displays have painted a visible frame.
+pub(crate) fn capture_areas(layers: &BTreeMap<u32, Layer>) -> Option<BTreeMap<u32, egui::Rect>> {
+    Some(
+        layers
+            .iter()
+            .map(|(&id, layer)| (id, layer.display.logical_bounds()))
+            .collect(),
+    )
+}
+
+impl LayerPresentation {
+    pub(crate) fn needs_frame(&self, display: u32) -> bool {
+        !self.visible_ready.contains(&display)
+    }
+}
 
 pub(crate) fn bounds(
     active: bool,

@@ -23,8 +23,7 @@ impl Snip2Pin {
                 ui::editor::active(ctx, id),
                 &pin.content.bitmap().recognition(),
             ) {
-                self.session.message = Some(error);
-                self.tray_action(crate::tray::Action::Home, ctx);
+                self.show_error(error, ctx);
             }
             return;
         }
@@ -34,13 +33,6 @@ impl Snip2Pin {
         });
         ui::pin::MenuInput::open(ctx, id, position);
         ctx.request_repaint_of(pin_menu_id());
-    }
-
-    pub(super) fn close_pin_menu(&mut self, ctx: &egui::Context) {
-        if self.pin_menu.is_some() {
-            ui::pin::MenuInput::close(ctx);
-            self.close_pin_menu_window(ctx);
-        }
     }
 
     pub(super) fn close_pin_menu_window(&mut self, ctx: &egui::Context) {
@@ -65,17 +57,12 @@ impl Snip2Pin {
         let fallback_menu = self.uses_test_fixtures() || integration::NATIVE_MENU.is_none();
         self.session.launcher.recording.sync_input(ctx);
         for (&id, pin) in self.session.pins.iter() {
-            if ui::pin::publish_image_text(ctx, id, pin.content.bitmap()) {
-                ctx.request_repaint_of(pin_id(id));
-            }
-            let bitmap = Arc::downgrade(pin.content.bitmap());
-            let orientation = pin.content.orientation;
+            let read_frame = pin.frame_reader(ctx, id);
             let events = self.sender.clone();
             let first_frame_drawn = pin.window.first_frame_drawn.clone();
             let work_areas = pin.window.work_areas.clone();
             let fallback_area = pin.window.fallback_area;
             let initial = pin.window.initial;
-            let read_locked = pin.content.lock_reader();
             let commands = self.services.commands(id, self.uses_test_fixtures());
             let builder = self.window_icon(pin.window.presentation.builder(
                 ctx,
@@ -84,8 +71,7 @@ impl Snip2Pin {
                 pin.content.can_transform(),
             ));
             ctx.show_viewport_deferred(pin_id(id), builder, move |ui, _| {
-                // A shared bitmap can outlive this pin, so also check its live lock.
-                let (Some(locked), Some(bitmap)) = (read_locked(), bitmap.upgrade()) else {
+                let Some(frame) = read_frame(ui, DESKTOP_UNITS.viewport_scale(ui.ctx())) else {
                     return;
                 };
                 let recording = ui::shortcut::Recorder::input_blocked(ui.ctx());
@@ -98,7 +84,7 @@ impl Snip2Pin {
                     }
                 }
                 let ctx = ui.ctx().clone();
-                let space = platform::pin_input_space(ui);
+                let space = frame.interaction.space;
                 let dispatch = |action| {
                     if blocked {
                         return;
@@ -123,41 +109,15 @@ impl Snip2Pin {
                     let _ = events.send(event);
                     ctx.request_repaint_of(ViewportId::ROOT);
                 };
-                if blocked {
-                    ui::pin::forget_input(&ctx, id);
-                } else if ui::shortcut::take_unlock_request(&ctx) {
+                if !blocked && ui::shortcut::take_unlock_request(&ctx) {
                     dispatch(PinAction::UnlockAll);
                 }
-                if ui::editor::active(&ctx, id) {
-                    editor::observe_viewport(ui, pin_id(id));
-                    if !blocked {
-                        route_toolbar_focus(ui, id);
+                frame.show(ui, &dispatch, |command| {
+                    if !blocked && let Some(press) = commands.send(&ctx, command) {
+                        let _ = events.send(Event::BeginPinDrag { pin_id: id, press });
+                        ctx.request_repaint_of(ViewportId::ROOT);
                     }
-                }
-                ui::pin::route_gesture(ui, &dispatch);
-                let focused = ctx.input(|input| input.viewport().focused == Some(true));
-                ui::pin::show(
-                    ui,
-                    id,
-                    &bitmap.texture,
-                    ui::pin::Interaction {
-                        locked,
-                        orientation,
-                        focused,
-                        space,
-                    },
-                    &dispatch,
-                    |command| {
-                        if blocked {
-                            return;
-                        }
-                        if let Some(press) = commands.send(&ctx, command) {
-                            let _ = events.send(Event::BeginPinDrag { pin_id: id, press });
-                            ctx.request_repaint_of(ViewportId::ROOT);
-                        }
-                    },
-                );
-                ui::pin::route_clipboard(ui, focused.then_some((id, locked)), Some(id), &dispatch);
+                });
                 if ui.input(|input| {
                     input
                         .events

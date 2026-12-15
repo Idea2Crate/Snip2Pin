@@ -29,20 +29,20 @@
 - `src/geometry.rs`: validated pixel selection and original-position pin placement.
 - `src/pin.rs`: initial proportional fitting, display coordinate conversion, immutable image orientation and clipboard placement.
 - `src/capture/session.rs`, `src/editor/panels.rs`: capture commands and selection results, editor viewports, and their common presentation rules.
-- `src/app/session.rs`: shared application state and input ownership checks when consuming pin commands.
+- `src/app/session.rs` dispatches pin commands once for both hosts. It checks input ownership and coordinates locking, editing, and closing. An editor hands its resize constraint to a new lock without briefly enabling resize.
 - `src/editor/host.rs`: editor entry, cancellation, completion, and toolbar commands shared by both hosts. Platform adapters apply focus, window constraints, and crop geometry.
-- `src/pin/session.rs`: pin creation, capture placement, clipboard metadata, OCR queue order and lock-aware removal. Hosts supply work areas and manage windows.
+- `src/pin/session.rs` owns capture placement, clipboard metadata, OCR order and pin removal. `PinFrame` checks the live pin and its bitmap before routing gestures, editor focus and clipboard input in a deferred viewport.
 - `src/home/`, `src/capture/overlay.rs`, `src/pin/ui/`, and `src/editor/ui/`: shared feature views. `src/ui/` exposes these views and contains the shared style, input, and icon helpers.
 - `src/ui/tooltip.rs` uses egui tooltip timing, popup frames and deferred viewports for Home, OCR and editor controls. Native hosts supply screen work areas. Virtual Desktop handles the same non-activating, pointer-transparent viewport on its canvas.
 - `src/ocr/` schedules recognition and implements portable OCR. `src/platform/ocr/` selects the same engine for warm-up and recognition and locates model files. `src/platform/macos/ocr.rs` integrates Vision.
 - `src/main.rs`, `src/app/mod.rs`: the `snip2pin` binary and shared app factory. Virtual Desktop owns the browser desktop and sample documents. eframe handles browser system font fallback.
 - `idea2crate-virtual-desktop`: browser observation and in-memory test environment maintained in `Idea2Crate/Idea2Crate`, consumed through an immutable Git revision. Keep the semantic protocol versioned. Virtual Desktop owns desktop and protocol tests. Snip2Pin owns its Web adapter and `tests/browser/` integration tests, which use real browser input in isolated contexts without native services or system clipboard access.
 - `src/app/tests/`, `src/pin/ui/tests.rs`, `src/home/tests.rs`: lifecycle and view regressions.
-- `src/platform/<name>/`: platform integration. `desktop/` contains shared native adapters, and `browser/` contains Virtual Desktop adapters. Platform-specific OS code belongs in its OS directory.
+- `src/platform/desktop/` contains shared native adapters. Each OS directory owns its system APIs. `src/platform/browser/` uses egui for window and clipboard operations. Its capture adapter asks Virtual Desktop to composite wallpaper, other applications and window bounds after permission is granted.
 - `src/platform/keyboard.rs` uses the host reported by egui for shortcut defaults, menu accelerators and modifier labels, including inside the browser.
 - `src/platform/desktop/app.rs` coordinates events. `home.rs`, `pin_actions.rs` and `pin_views.rs` own launcher state changes, pin operations and pin viewports. `integration.rs` selects the native window and application services.
 - Each OS directory supplies capture coordinates, display scheduling, pointer queries and window behavior. `src/platform/desktop/layer_window.rs` adapts layer geometry and visibility to the compositor.
-- `src/platform/desktop/capture_session.rs` and `src/platform/desktop/layers.rs`: native capture lifecycle and native overlay presentation.
+- `src/platform/desktop/capture_session.rs` runs native captures. `layers.rs` accepts measurements, visible frames and errors only from the current presentation. Windows waits for every participating display before revealing its layers.
 - `src/platform/macos/window.rs`: explicit application activation and floating levels, preserving backend classes and observation lifecycle.
 - `src/platform/macos/drag.rs`: retain the original press and bind deferred native drag requests to it, without computing movement.
 - `src/platform/desktop/pin_window.rs` and `pin_zoom.rs`: shared native window entry points. OS directories implement same-process focus and atomic geometry changes using the corresponding window manager.

@@ -1,9 +1,8 @@
 use std::{convert::Infallible, sync::Arc};
 
 use super::capture::CaptureHost;
-use super::editor::route_toolbar_focus;
 use super::editor_host::EditorHost;
-use super::session::AppSession;
+use super::session::{AppSession, PinHost};
 use super::window::{ImageTransfer, PinWindow, pin_builder, pin_id};
 use eframe::egui::{self, Pos2, Rect, ViewportCommand, ViewportId};
 use snip2pin::{
@@ -12,9 +11,7 @@ use snip2pin::{
     settings::Preferences,
     ui::{launcher, pin as pin_view, shortcut, tooltip},
 };
-#[path = "capture.rs"]
 mod capture;
-#[path = "editor.rs"]
 mod editor;
 
 use capture::CapturePhase;
@@ -120,110 +117,54 @@ impl BrowserHost {
         }
     }
 
-    fn transform_target(&self, id: u64) -> Option<&Pin> {
-        self.session
-            .pins
-            .get(&id)
-            .filter(|pin| pin.content.can_transform())
-    }
-
-    fn set_pin_locked(&mut self, id: u64, locked: bool, ctx: &egui::Context) {
-        if locked && self.session.editing_pin() == Some(id) {
-            self.end_editor(false, ctx);
-        }
-        if self
-            .session
-            .pins
-            .get(&id)
-            .is_some_and(|pin| pin.set_locked(ctx, id, locked))
-        {
-            self.unlock_hint.take_if(|(pin, _)| !locked && *pin == id);
-        }
-    }
-
     fn pin_action(&mut self, action: pin_view::Action, ctx: &egui::Context) {
-        let Some((action, _)) =
-            self.session
-                .route_pin_action(ctx, action, self.capture_phase.blocks_input())
-        else {
-            return;
-        };
-        match action {
-            pin_view::Action::LocatePin(id) => {
-                if self.session.pins.contains_key(&id) {
-                    focus_pin(ctx, id);
-                }
-            }
-            pin_view::Action::RenamePin(id, name) => self.session.pins.rename(id, name),
-            pin_view::Action::Flip(id, horizontal) => {
-                self.session.pins.flip(id, horizontal, ctx);
-            }
-            pin_view::Action::EditPin(id) => self.begin_editor(id, ctx),
-            pin_view::Action::Editor(id, generation, command) => {
-                self.editor_command(id, generation, command, ctx)
-            }
-            pin_view::Action::UnlockHint(id) => {
-                if self
-                    .session
-                    .pins
-                    .get(&id)
-                    .is_some_and(|pin| pin.content.locked())
-                {
-                    let duration = snip2pin::ui::screen_hint::UNLOCK_DURATION;
-                    self.unlock_hint =
-                        Some((id, ctx.input(|input| input.time) + duration.as_secs_f64()));
-                }
-            }
-            pin_view::Action::UnlockAll => {
-                for id in self.session.pins.ids_with_lock(true) {
-                    self.set_pin_locked(id, false, ctx);
-                }
-            }
-            pin_view::Action::ClosePin(id) => self.close_pin(id, ctx),
-            pin_view::Action::ClosePins => {
-                for id in self.session.pins.ids_with_lock(false) {
-                    self.close_pin(id, ctx);
-                }
-            }
-            pin_view::Action::ToggleLock(id) => {
-                if let Some(pin) = self.session.pins.get(&id) {
-                    self.set_pin_locked(id, !pin.locked(), ctx);
-                }
-            }
-            pin_view::Action::TransferImage { id, cut } => self.transfer_pin_image(id, cut, ctx),
-            pin_view::Action::CopyImageText { id, selection } => {
-                let _ = self
-                    .session
-                    .pins
-                    .copy_text(ctx, id, selection.as_ref(), |text| {
-                        ctx.copy_text(text);
-                        Ok::<_, Infallible>(())
-                    });
-            }
-            pin_view::Action::RetryImageText(id) => self.session.pins.retry_image_text(ctx, id),
-            pin_view::Action::RequestPaste(id) => {
-                ctx.send_viewport_cmd_to(pin_id(id), ViewportCommand::RequestPaste)
-            }
-            pin_view::Action::Paste { image, .. } => self.paste(image, ctx),
-            pin_view::Action::MenuPin(id, position) => self.open_menu(ctx, id, position),
-            pin_view::Action::Move(id, steps) => {
-                let scale = pin::DesktopUnits::Pixels.window_scale(ctx.pixels_per_point());
-                if let Some(pin) = self.transform_target(id)
-                    && let Some(target) = pin::moved_origin(pin.bounds(ctx, id).min, steps, scale)
-                {
-                    ctx.send_viewport_cmd_to(pin_id(id), ViewportCommand::OuterPosition(target));
-                }
-            }
-            pin_view::Action::Zoom(id, commands) => {
-                if let Some(pin) = self.transform_target(id) {
-                    pin.apply_zoom(ctx, id, &commands);
-                }
-            }
+        self.dispatch_pin(action, (), self.capture_phase.blocks_input(), ctx);
+    }
+}
+
+impl PinHost for BrowserHost {
+    type Observation = ();
+
+    fn dismiss_unlock_hint(&mut self, id: u64, _: &egui::Context) {
+        self.unlock_hint.take_if(|(pin, _)| *pin == id);
+    }
+
+    fn unlock_hint(&mut self, id: u64, ctx: &egui::Context) {
+        if self.session.pins.get(&id).is_some_and(Pin::locked) {
+            let duration = snip2pin::ui::screen_hint::UNLOCK_DURATION;
+            self.unlock_hint = Some((id, ctx.time() + duration.as_secs_f64()));
         }
+    }
+
+    fn move_pin(&self, id: u64, steps: [i32; 2], _: (), ctx: &egui::Context) {
+        let scale = pin::DesktopUnits::Pixels.window_scale(ctx.pixels_per_point());
+        if let Some(pin) = self.session.pins.transform_target(id)
+            && let Some(target) = pin::moved_origin(pin.bounds(ctx, id).min, steps, scale)
+        {
+            ctx.send_viewport_cmd_to(pin_id(id), ViewportCommand::OuterPosition(target));
+        }
+    }
+
+    fn zoom_pin(&mut self, id: u64, commands: &[pin::Zoom], _: (), ctx: &egui::Context) {
+        if let Some(pin) = self.session.pins.transform_target(id) {
+            pin.apply_zoom(ctx, id, commands);
+        }
+    }
+
+    fn copy_image_text(
+        &mut self,
+        id: u64,
+        selection: Option<&pin::ImageTextSelection>,
+        ctx: &egui::Context,
+    ) {
+        let _ = self.session.pins.copy_text(ctx, id, selection, |text| {
+            ctx.copy_text(text);
+            Ok::<_, Infallible>(())
+        });
     }
 
     fn transfer_pin_image(&mut self, id: u64, cut: bool, ctx: &egui::Context) {
-        if let Ok(ImageTransfer::Cut(_)) = self.session.pins.transfer_image(
+        if let Ok(ImageTransfer::Cut(pin)) = self.session.pins.transfer_image(
             id,
             |pin| Some(pin.bounds(ctx, id)),
             cut,
@@ -232,8 +173,12 @@ impl BrowserHost {
                 Ok::<_, Infallible>(())
             },
         ) {
-            self.finish_pin_close(id, ctx);
+            self.finish_pin_close(id, pin, ctx);
         }
+    }
+
+    fn request_paste(&mut self, id: u64, ctx: &egui::Context) {
+        ctx.send_viewport_cmd_to(pin_id(id), ViewportCommand::RequestPaste);
     }
 
     fn paste(&mut self, image: Option<Arc<egui::ColorImage>>, ctx: &egui::Context) {
@@ -260,26 +205,23 @@ impl BrowserHost {
         }
     }
 
-    fn open_menu(&mut self, ctx: &egui::Context, id: u64, position: Pos2) {
+    fn open_menu(&mut self, id: u64, position: Pos2, _: (), ctx: &egui::Context) {
         if self.session.pins.contains_key(&id) {
             pin_view::MenuInput::open(ctx, id, Some(position));
             ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
         }
     }
 
-    fn close_pin(&mut self, id: u64, ctx: &egui::Context) {
-        if self.session.pins.take_unlocked(id).is_some() {
-            self.finish_pin_close(id, ctx);
-        }
+    fn close_pin_menu(&mut self, ctx: &egui::Context) {
+        pin_view::MenuInput::close(ctx);
     }
 
-    fn finish_pin_close(&mut self, id: u64, ctx: &egui::Context) {
-        if self.session.editing_pin() == Some(id) {
-            self.end_editor(false, ctx);
-        }
+    fn release_pin(&mut self, id: u64, _: Pin, ctx: &egui::Context) {
         pin_view::forget(ctx, id);
     }
+}
 
+impl BrowserHost {
     fn record_key(&mut self, ctx: &egui::Context) {
         if let Some(binding) = self.session.launcher.recording.update(ctx) {
             self.session.launcher.confirm_binding(binding);
@@ -452,19 +394,15 @@ impl BrowserHost {
     fn show_pins(&self, ctx: &egui::Context, enabled: bool) {
         let binding = self.session.launcher.preferences.binding;
         for (&id, pin) in self.session.pins.iter() {
-            pin_view::publish_image_text(ctx, id, pin.content.bitmap());
-            let bitmap = Arc::downgrade(pin.content.bitmap());
-            let orientation = pin.content.orientation;
-            let locked = pin.content.lock_reader();
+            let read_frame = pin.frame_reader(ctx, id);
             let actions = self.window_actions.clone();
             let builder = pin_builder(format!("pin-{id}"), pin.window, pin.content.can_transform());
             ctx.show_viewport_deferred(pin_id(id), builder, move |ui, _| {
-                let (Some(locked), Some(bitmap)) = (locked(), bitmap.upgrade()) else {
+                let Some(frame) = read_frame(ui, ui.ctx().pixels_per_point()) else {
                     return;
                 };
                 let ctx = ui.ctx().clone();
-                let focused = ui.input(|input| input.viewport().focused == Some(true));
-                let origin = ui.input(|input| input.viewport().inner_rect.map(|rect| rect.min));
+                let origin = frame.interaction.space.origin;
                 let emit = |event| {
                     actions.lock().push(event);
                     ctx.request_repaint_of(ViewportId::ROOT);
@@ -483,7 +421,6 @@ impl BrowserHost {
                 };
                 if !enabled {
                     ui.disable();
-                    pin_view::forget_input(&ctx, id);
                     if pin_view::MenuInput::current(&ctx).is_some()
                         && ui.input(|input| input.pointer.any_pressed())
                     {
@@ -494,27 +431,7 @@ impl BrowserHost {
                 } else if shortcut::take_capture_request(&ctx, binding) {
                     emit(WindowAction::Capture);
                 }
-                if enabled && focused {
-                    route_toolbar_focus(ui, id);
-                }
-                pin_view::route_gesture(ui, &dispatch);
-                pin_view::show(
-                    ui,
-                    id,
-                    &bitmap.texture,
-                    pin_view::Interaction {
-                        locked,
-                        orientation,
-                        focused,
-                        space: pin_view::InputSpace {
-                            origin,
-                            scale: ctx.pixels_per_point(),
-                        },
-                    },
-                    &dispatch,
-                    |command| ctx.send_viewport_cmd(command),
-                );
-                pin_view::route_clipboard(ui, focused.then_some((id, locked)), Some(id), &dispatch);
+                frame.show(ui, &dispatch, |command| ctx.send_viewport_cmd(command));
             });
         }
     }

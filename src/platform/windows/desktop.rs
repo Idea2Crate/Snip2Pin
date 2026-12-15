@@ -1,6 +1,8 @@
 use super::{egui, pin_window};
 use snip2pin::i18n::Message;
 
+pub(crate) const PIN_MAXIMIZE_BUTTON: Option<bool> = Some(false);
+
 pub(super) const CJK_FONTS: &[&str] = &["C:\\Windows\\Fonts\\msyh.ttc"];
 
 #[allow(unsafe_code)]
