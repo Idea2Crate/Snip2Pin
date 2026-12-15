@@ -93,8 +93,9 @@ macOS 测试可使用不带证书的 ad-hoc 完整性签名，不访问本机或
 WASM 检查编译共享 UI 和网页入口。`cargo test --workspace` 直接驱动网页宿主的 Rust 界面，
 验证焦点、菜单、快捷键录制、晚到截图结果、锁定与主题变化。跨端改动还需验证各宿主的实际事件流。
 通用观察与内存测试环境由 [Idea2Crate Virtual Desktop](https://github.com/Idea2Crate/Idea2Crate)
-提供。本地联调从同级 `Idea2Crate` 工作区加载 crate。公开构建使用经过审核的 Git 提交，
-更新 `Cargo.toml` 和 `Cargo.lock` 后，从 Snip2Pin 仓库单独验证 WASM 构建。
+提供。本地与 CI 都按 `Cargo.toml` 的 `rev` 和 `Cargo.lock` 固定 Rust 依赖。联调时可用
+`VIRTUAL_DESKTOP_CLI` 指定同一提交构建的 `i2app`，默认从 `PATH` 查找。
+切换 CLI 不会更换 crate。升级依赖时同时更新清单和锁文件，再从 Snip2Pin 仓库单独验证 WASM 构建。
 两个平台均构建 `snip2pin` 二进制目标，并使用 [`src/platform/mod.rs`](../src/platform/mod.rs) 中的 `create_app`。
 原生启动器在创建应用时提供重启通道。Virtual Desktop 的宏为同一个工厂导出 WASM 入口。
 浏览器宿主与原生共用主页会话、界面组件和数据模型。网页端通过 egui 的窗口命令和剪贴板事件管理窗口、
