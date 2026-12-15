@@ -1,7 +1,7 @@
 use std::{convert::Infallible, sync::Arc};
 
 use super::capture::CaptureHost;
-use super::editor_host::EditorHost;
+use super::editor_host::{EditExit, EditorHost};
 use super::session::{AppSession, PinHost};
 use super::window::{ImageTransfer, PinWindow, pin_builder, pin_id};
 use eframe::egui::{self, Pos2, Rect, ViewportCommand, ViewportId};
@@ -317,7 +317,7 @@ impl BrowserHost {
             Some(launcher::Action::Capture) => self.capture_command(ui.ctx()),
             Some(launcher::Action::Pin(action)) => self.pin_action(action, ui.ctx()),
             Some(launcher::Action::RecordShortcut) => {
-                self.end_editor(false, ui.ctx());
+                self.end_editor(EditExit::Cancel, ui.ctx());
                 self.session.launcher.recording.toggle(ui.ctx());
             }
             Some(launcher::Action::ViewPreferences(preferences)) => {

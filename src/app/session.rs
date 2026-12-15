@@ -1,7 +1,7 @@
 //! Long-lived application state used by both window hosts.
 use super::{
     editor::Panels,
-    editor_host::EditorHost,
+    editor_host::{EditExit, EditorHost},
     ocr,
     window::{PinSession, PinWindow, pin_id},
 };
@@ -129,7 +129,7 @@ pub(crate) trait PinHost: EditorHost {
 
     fn finish_pin_close(&mut self, id: u64, pin: PinWindow<Self::Window>, ctx: &Context) {
         if self.session().editing_pin() == Some(id) {
-            self.end_editor(false, ctx);
+            self.end_editor(EditExit::Cancel, ctx);
         }
         self.release_pin(id, pin, ctx);
     }
@@ -162,18 +162,16 @@ pub(crate) trait PinHost: EditorHost {
         {
             return;
         }
-        // An editor already holds the resize constraint. Transfer it to the lock
-        // without briefly making the window resizable.
-        let editing = session.editing_pin() == Some(id);
-        if !editing && let Err(error) = self.constrain_pin(id, locked, ctx) {
+        if session.editing_pin() == Some(id) {
+            self.end_editor(EditExit::CancelAndLock, ctx);
+        } else if let Err(error) = self.constrain_pin(id, locked, ctx) {
             self.session().message = Some(error);
             return;
-        }
-        self.session().pins[&id].content.set_locked(locked);
-        if editing {
-            self.end_editor(false, ctx);
         } else {
             pin::forget_input(ctx, id);
+        }
+        if let Some(pin) = self.session().pins.get(&id) {
+            pin.content.set_locked(locked);
         }
         if !locked {
             self.dismiss_unlock_hint(id, ctx);

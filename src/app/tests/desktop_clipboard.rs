@@ -116,7 +116,7 @@ fn copied_pins_share_recognition_even_if_the_original_closes_before_it_finishes(
                 egui::pos2(0.0, 1.0),
                 egui::pos2(4.0, 5.0),
             ));
-        app.end_editor(true, ctx);
+        app.end_editor(EditExit::Apply, ctx);
         app.handle_event(Event::Pin(PinAction::ClosePin(1), Default::default()), ctx);
         app.update_text_recognition(ctx);
         completion.finish(Ok(pin::ImageText(vec![pin::TextLine {
@@ -168,7 +168,7 @@ fn copied_pins_share_recognition_even_if_the_original_closes_before_it_finishes(
                 text_box: Default::default(),
                 transform: Default::default(),
             });
-        app.end_editor(true, ctx);
+        app.end_editor(EditExit::Apply, ctx);
         app.update_text_recognition(ctx);
         app.show_pins(ctx);
     });
@@ -246,7 +246,7 @@ fn pasted_edited_pins_preserve_crop_orientation_and_independent_annotations() {
                     egui::pos2(3.0, 5.0),
                 ));
             }
-            app.end_editor(true, ui.ctx());
+            app.end_editor(EditExit::Apply, ui.ctx());
         });
         setup.textures_delta.clear();
         let original_texture = app.session.pins[&1].content.bitmap().texture.id();
@@ -284,7 +284,7 @@ fn pasted_edited_pins_preserve_crop_orientation_and_independent_annotations() {
                 session.selected = Some(Selection::Mark(0));
                 session.nudge(egui::vec2(1.0, 0.0));
             }
-            app.end_editor(true, ui.ctx());
+            app.end_editor(EditExit::Apply, ui.ctx());
             app.handle_event(paste_event(None), ui.ctx());
         });
         edit.textures_delta.clear();

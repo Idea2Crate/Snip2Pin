@@ -2,7 +2,7 @@ use super::{BrowserHost, PinHost};
 use crate::app::capture::{
     self, CaptureHost, CaptureIntent, SelectionOutcome, consume_escape, resolve_selection,
 };
-use crate::app::editor_host::EditorHost;
+use crate::app::editor_host::{EditExit, EditorHost};
 use eframe::egui;
 use idea2crate_virtual_desktop::desktop::{
     CaptureError, CaptureRequest, CapturedDesktop, request_capture,
@@ -22,7 +22,7 @@ impl CaptureHost for BrowserHost {
     }
 
     fn begin_desktop_capture(&mut self, ctx: &egui::Context) {
-        self.end_editor(false, ctx);
+        self.end_editor(EditExit::Cancel, ctx);
         self.capture_phase = match request_capture(ctx) {
             Ok(readback) => CapturePhase::Reading(readback),
             Err(error) => {

@@ -11,6 +11,12 @@ use snip2pin::{
     ui::editor::{self, Command, CommandEffect},
 };
 
+pub(crate) enum EditExit {
+    Apply,
+    Cancel,
+    CancelAndLock,
+}
+
 pub(crate) trait EditorHost {
     type Window;
 
@@ -40,14 +46,14 @@ pub(crate) trait EditorHost {
             }
             None => return,
         }
-        self.end_editor(false, ctx);
+        self.end_editor(EditExit::Cancel, ctx);
         let session = self.session();
         let Some(generation) = session.pins.begin_edit(ctx, id) else {
             return;
         };
         session.editing = Some(Panels::new(id, generation));
         if let Err(error) = self.constrain_pin(id, true, ctx) {
-            self.end_editor(false, ctx);
+            self.end_editor(EditExit::Cancel, ctx);
             self.session().message = Some(error);
             return;
         }
@@ -55,25 +61,28 @@ pub(crate) trait EditorHost {
         ctx.request_repaint_of(ViewportId::ROOT);
     }
 
-    fn end_editor(&mut self, apply: bool, ctx: &Context) {
+    fn end_editor(&mut self, exit: EditExit, ctx: &Context) {
         let session = self.session();
-        let Some(panels) = session.editing.take() else {
+        let Some(id) = session.editing_pin() else {
             return;
         };
         editor::set_toolbar_space_hint(&mut session.message, false);
-        if session
+        // Keep the editor's viewport and resize constraint until the final
+        // crop (including a rollback) has been applied to the image window.
+        if let Some(resize) = session
             .pins
-            .get(&panels.id)
-            .is_some_and(|pin| !pin.locked())
-            && let Err(error) = self.constrain_pin(panels.id, false, ctx)
+            .finish_edit(ctx, id, matches!(exit, EditExit::Apply))
+        {
+            self.resize_editor_pin(id, resize, ctx);
+        }
+        if !matches!(exit, EditExit::CancelAndLock)
+            && let Err(error) = self.constrain_pin(id, false, ctx)
         {
             self.session().message = Some(error);
         }
-        if let Some(resize) = self.session().pins.finish_edit(ctx, panels.id, apply) {
-            // The host may need the panel's observations for the final crop.
-            self.resize_editor_pin(panels.id, resize, ctx);
+        if let Some(panels) = self.session().editing.take() {
+            panels.close(ctx);
         }
-        panels.close(ctx);
     }
 
     fn editor_command(&mut self, id: u64, generation: u64, command: Command, ctx: &Context) {
@@ -87,7 +96,12 @@ pub(crate) trait EditorHost {
         };
         match effect {
             CommandEffect::Finish { apply } => {
-                self.end_editor(apply, ctx);
+                let exit = if apply {
+                    EditExit::Apply
+                } else {
+                    EditExit::Cancel
+                };
+                self.end_editor(exit, ctx);
                 return;
             }
             CommandEffect::ResizeForCrop(resize) => self.resize_editor_pin(id, resize, ctx),

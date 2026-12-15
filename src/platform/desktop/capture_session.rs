@@ -14,7 +14,7 @@ impl CaptureHost for Snip2Pin {
         if !self.display_layout_is_current() {
             return;
         }
-        self.end_editor(false, ctx);
+        self.end_editor(EditExit::Cancel, ctx);
         self.session.pins.forget_input(ctx);
         self.clear_layer_presentation(ctx);
         if !self.check_capture_permission(

@@ -63,8 +63,14 @@ fn fullscreen_editor_viewports_use_the_observed_image_screen_at_each_ui_scale() 
 }
 
 #[test]
-fn native_crop_undo_and_redo_callback_restore_geometry_without_unlocking_editor_input() {
-    for (zoom, positioned) in [(1.0, true), (1.25, true), (2.0, true), (1.25, false)] {
+fn crop_undo_and_redo_restore_geometry_on_cancel_and_lock() {
+    for (zoom, positioned, lock) in [
+        (1.0, true, false),
+        (1.25, true, false),
+        (2.0, true, false),
+        (1.25, false, false),
+        (1.25, true, true),
+    ] {
         let ctx = egui::Context::default();
         ctx.set_embed_viewports(false);
         ctx.set_zoom_factor(zoom);
@@ -101,7 +107,7 @@ fn native_crop_undo_and_redo_callback_restore_geometry_without_unlocking_editor_
                 .unwrap()
                 .document
                 .crop(crop);
-            app.end_editor(true, ui.ctx());
+            app.end_editor(EditExit::Apply, ui.ctx());
         });
         setup.textures_delta.clear();
         let mut setup = ctx.run_ui(input(cropped), |ui| {
@@ -166,15 +172,24 @@ fn native_crop_undo_and_redo_callback_restore_geometry_without_unlocking_editor_
             assert!(app.session.editing.is_some());
         }
         let mut cancelled = ctx.run_ui(input(original), |ui| {
-            app.end_editor(false, ui.ctx());
+            if lock {
+                app.set_pin_locked(1, true, ui.ctx());
+            } else {
+                app.end_editor(EditExit::Cancel, ui.ctx());
+            }
             app.show_pins(ui.ctx());
         });
         cancelled.textures_delta.clear();
+        let commands = &cancelled.viewport_output[&pin_id(1)].commands;
         assert!(
-            cancelled.viewport_output[&pin_id(1)]
-                .commands
-                .contains(&ViewportCommand::InnerSize(cropped.size() / zoom))
+            commands.contains(&ViewportCommand::InnerSize(cropped.size() / zoom)),
+            "lock={lock}, zoom={zoom}, commands={commands:?}"
         );
+        assert!(commands.contains(&ViewportCommand::OuterPosition(cropped.min / zoom)));
+        if lock {
+            assert!(!commands.contains(&ViewportCommand::Resizable(true)));
+            assert!(app.session.pins[&1].locked());
+        }
     }
 }
 
@@ -231,7 +246,7 @@ fn native_editor_routes_queued_image_clipboard_events_to_marks_and_never_cuts_th
         assert_eq!(shared.lock().unwrap().document.revision().marks.len(), 1);
         app.handle_event(super::clipboard::paste_event(None), ui.ctx());
         assert_eq!(shared.lock().unwrap().document.revision().marks.len(), 2);
-        app.end_editor(false, ui.ctx());
+        app.end_editor(EditExit::Cancel, ui.ctx());
         app.editor_command(
             1,
             generation,
@@ -593,7 +608,9 @@ fn toolbar_click_opens_an_outside_style_viewport_and_cancel_releases_both_callba
         shared.lock().unwrap().style_open,
         "the dismissed callback cannot close a reopened panel in the same edit"
     );
-    let mut closed = ctx.run_ui(root.clone(), |ui| app.end_editor(false, ui.ctx()));
+    let mut closed = ctx.run_ui(root.clone(), |ui| {
+        app.end_editor(EditExit::Cancel, ui.ctx())
+    });
     closed.textures_delta.clear();
     for viewport in [palette_id, reopened_id] {
         assert!(
@@ -799,7 +816,7 @@ fn edit_apply_updates_pixels_once_and_cancel_lock_and_stale_commands_preserve_th
             "stale palette cannot finish the next transaction"
         );
         shared.lock().unwrap().document.undo();
-        app.end_editor(false, ui.ctx());
+        app.end_editor(EditExit::Cancel, ui.ctx());
         assert_eq!(
             app.session.pins[&1].content.bitmap().pixels.resolution(),
             [2, 3]

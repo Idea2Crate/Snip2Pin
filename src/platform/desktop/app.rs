@@ -23,7 +23,7 @@ use snip2pin::{
 use super::capture::{
     CaptureHost, CaptureIntent, CapturePhase, SelectionOutcome, consume_escape, resolve_selection,
 };
-use super::editor_host::EditorHost;
+use super::editor_host::{EditExit, EditorHost};
 use super::session::{AppSession, PinHost};
 use super::window::{ImageTransfer, PinWindow, pin_builder, pin_id};
 use crate::platform::home_window::{self, HomeWindowBackend, Native};
@@ -749,7 +749,7 @@ impl eframe::App for Snip2Pin {
         match action {
             Some(launcher::Action::Capture) => self.capture_command(&ctx),
             Some(launcher::Action::RecordShortcut) => {
-                self.end_editor(false, &ctx);
+                self.end_editor(EditExit::Cancel, &ctx);
                 self.session.launcher.recording.toggle(&ctx);
             }
             Some(launcher::Action::ViewPreferences(preferences)) => {
