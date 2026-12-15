@@ -6,7 +6,7 @@ use x11rb::{
     protocol::xproto::{AtomEnum, ConnectionExt, MapState},
 };
 
-use super::WindowBounds;
+use super::{WindowBounds, x11::existing_atom};
 
 pub(in crate::capture) fn visible(cancelled: &AtomicBool) -> Vec<WindowBounds> {
     // An XWayland-only list cannot tell when a native Wayland window covers it.
@@ -21,14 +21,7 @@ pub(in crate::capture) fn visible(cancelled: &AtomicBool) -> Vec<WindowBounds> {
 fn enumerate(cancelled: &AtomicBool) -> Option<Vec<WindowBounds>> {
     let (connection, screen) = x11rb::connect(None).ok()?;
     let root = connection.setup().roots[screen].root;
-    let atom = |name: &[u8]| {
-        connection
-            .intern_atom(true, name)
-            .ok()?
-            .reply()
-            .ok()
-            .map(|reply| reply.atom)
-    };
+    let atom = |name: &[u8]| existing_atom(&connection, name).ok();
     let stacking = atom(b"_NET_CLIENT_LIST_STACKING")?;
     if stacking == 0 {
         return None;

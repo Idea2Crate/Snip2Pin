@@ -1,4 +1,5 @@
 use super::{Display, Rect, on_displays};
+use crate::platform::x11::existing_atom;
 use eframe::egui::{Pos2, Vec2};
 
 pub(crate) fn read_many(displays: &[Display]) -> Vec<Option<Rect>> {
@@ -12,19 +13,11 @@ fn desktop_area() -> Option<Rect> {
     };
     let (connection, screen) = x11rb::connect(None).ok()?;
     let root = connection.setup().roots.get(screen)?.root;
-    let atom = |name: &[u8]| {
-        connection
-            .intern_atom(true, name)
-            .ok()?
-            .reply()
-            .ok()
-            .map(|reply| reply.atom)
-    };
     let desktop = connection
         .get_property(
             false,
             root,
-            atom(b"_NET_CURRENT_DESKTOP")?,
+            existing_atom(&connection, b"_NET_CURRENT_DESKTOP").ok()?,
             AtomEnum::CARDINAL,
             0,
             1,
@@ -39,7 +32,7 @@ fn desktop_area() -> Option<Rect> {
         .get_property(
             false,
             root,
-            atom(b"_NET_WORKAREA")?,
+            existing_atom(&connection, b"_NET_WORKAREA").ok()?,
             AtomEnum::CARDINAL,
             offset,
             4,

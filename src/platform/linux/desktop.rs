@@ -1,5 +1,7 @@
 use super::egui;
 
+pub(crate) mod x11;
+
 pub(crate) const PIN_MAXIMIZE_BUTTON: Option<bool> = None;
 
 pub(super) const CJK_FONTS: &[&str] = &[

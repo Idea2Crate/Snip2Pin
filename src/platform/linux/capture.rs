@@ -1,6 +1,7 @@
 use super::{DesktopUnits, WindowBounds};
 
 mod windows;
+mod x11;
 pub(super) use windows::visible;
 
 pub const DESKTOP_UNITS: DesktopUnits = DesktopUnits::Pixels;
