@@ -198,7 +198,8 @@ GitHub Pages 部署 `.build/site/`，入口页默认打开 Snip2Pin。保留整�
 打包时按 `assets/ocr-model.toml` 核对文件大小和 SHA-256，并附上 PaddleOCR 许可证。
 Windows 和 Linux 打包时附带 `ocr/` 模型目录。便携包和 Windows 安装版将它放在可执行文件旁，
 Linux 系统包安装到 `/usr/share/snip2pin/ocr/`。桌面应用启动后在独立线程预加载模型。
-macOS 用内置中英文样图预热系统 Vision，不读取屏幕或剪贴板。预热失败后首次贴图仍可正常发起识别。
+macOS 用内置中英文样图预热系统 Vision，不读取屏幕或剪贴板。首次识别可能触发设备端模型编译。
+如果预热尚未完成，首张贴图的识别会在后台等待。预热失败后仍可发起识别。模型缓存由系统管理。
 网页导出把同一套模型放在 `files/ocr/`。Virtual Desktop 挂载到应用的文件系统，后台线程首次识别时通过 `std::fs` 读取模型。
 原生和网页共用 `std::thread` 调度和结果处理。启动识别后，界面在等待结果期间安排重绘，线程本身只发送结果。
 关闭贴图后，识别任务不会延长位图生命周期，旧结果也不会写入替代的位图。网页、Windows 和 Linux 会跳过检测器无法处理的极小贴图。
@@ -251,7 +252,9 @@ python3 -m http.server 8767 --bind 127.0.0.1 --directory .build/site
 VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ npm test --prefix tests/browser
 ```
 
-验证跨应用截图时，按上一节打包可安装版 Snip2Pin。停止上面的站点服务，在同一端口启动虚拟桌面。
+验证跨应用截图和鼠标穿透时，用 `Cargo.toml` 中 Virtual Desktop 的 `rev` 构建 CLI 和 Notes，
+再按上一节打包 Snip2Pin。鼠标穿透依赖宿主对不同应用的点击区域进行合成。
+停止上面的站点服务，在同一端口启动虚拟桌面。
 添加 `--no-system-clipboard` 将复制操作限定在测试页面内。Virtual Desktop 会加载 CLI 同目录下
 `apps/` 中的 Notes，也可把 Notes 包作为参数传给 `run`。
 
@@ -259,7 +262,8 @@ VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ npm test --prefix tests/browser
 "$desktop_cli" run --no-system-clipboard --bind 127.0.0.1 -p 8767
 ```
 
-在另一个终端运行多应用回归。脚本会安装 Snip2Pin、截取 Notes 并复制识别文字。
+在另一个终端运行多应用回归。脚本会等待授权、截取 Notes 和壁纸、复制识别文字，
+并验证小贴图外的 OCR 提示不遮挡下方 Notes 的点击和输入。
 
 ```sh
 VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ SNIP2PIN_BUNDLE=target/wasm32-unknown-unknown/web/snip2pin.i2app \
