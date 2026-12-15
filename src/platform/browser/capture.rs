@@ -94,7 +94,7 @@ impl BrowserHost {
     }
 
     pub(super) fn finish_capture(&mut self, ctx: &egui::Context) {
-        self.capture_phase.finish_frame(ctx);
+        self.capture_phase.finish(Some(ctx));
         if let Some(id) = self
             .capture_focus
             .take()

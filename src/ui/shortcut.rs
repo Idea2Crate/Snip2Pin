@@ -195,21 +195,8 @@ impl Recorder {
 
     pub fn live_label(&self, ctx: &egui::Context) -> String {
         let os = ctx.os();
-        let is_mac = os.is_mac();
         ctx.input(|input| {
-            let names = egui::ModifierNames {
-                concat: " + ",
-                mac_cmd: "Command",
-                mac_alt: "Alt",
-                ..egui::ModifierNames::NAMES
-            };
-            let mut modifiers = input.modifiers;
-            let meta = Binding::meta_pressed(modifiers);
-            modifiers.command = is_mac && meta;
-            let mut parts = vec![names.format(&modifiers, is_mac)];
-            if !is_mac && meta {
-                parts.push(Binding::meta_label(os).into());
-            }
+            let mut parts = crate::keyboard::modifier_labels(os, input.modifiers);
             let mut keys = input.keys_down.iter().copied().collect::<Vec<_>>();
             keys.sort();
             parts.extend(

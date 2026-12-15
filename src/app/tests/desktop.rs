@@ -23,8 +23,7 @@ mod work_area;
 fn app() -> Snip2Pin {
     let (sender, events) = mpsc::channel();
     Snip2Pin {
-        #[cfg(target_os = "macos")]
-        editor_lock: None,
+        services: Default::default(),
         session: AppSession {
             editing: None,
             launcher: launcher::State::new(
@@ -44,16 +43,12 @@ fn app() -> Snip2Pin {
         capture_worker: None,
         display_generation: Arc::new(AtomicU64::new(0)),
         applied_display_generation: 0,
-        #[cfg(target_os = "macos")]
-        _display_observer: None,
         layers: BTreeMap::new(),
         active_display: None,
         pin_menu: None,
         layer_presentation: None,
         quit_confirmation: None,
         next_quit_request: 0,
-        #[cfg(target_os = "macos")]
-        pin_drag: platform::macos_drag::DragEvents::default(),
         pending_paste_focus: None,
         shortcut: None,
         icon_data: None,
@@ -61,8 +56,6 @@ fn app() -> Snip2Pin {
         suppress_shortcut_until: Instant::now(),
         test_fixtures: true,
         tray: None,
-        #[cfg(target_os = "macos")]
-        dock: None,
         startup: None,
         startup_enabled: false,
         exiting: false,

@@ -34,11 +34,14 @@
 - `src/pin/session.rs`: pin creation, capture placement, clipboard metadata, OCR queue order and lock-aware removal. Hosts supply work areas and manage windows.
 - `src/home/`, `src/capture/overlay.rs`, `src/pin/ui/`, and `src/editor/ui/`: shared feature views. `src/ui/` exposes these views and contains the shared style, input, and icon helpers.
 - `src/ui/tooltip.rs` owns pointer hint timing, layout, and placement for Home, OCR, and editor controls. Native hosts supply screen work areas for click-through windows. The browser paints the same hints above all virtual windows on the root canvas.
-- `src/ocr/`: recognition scheduling, model-file lookup, and portable OCR. `src/platform/macos/ocr.rs` integrates Vision and `src/platform/linux/model_path.rs` supplies the Linux install location.
+- `src/ocr/` schedules recognition and implements portable OCR. `src/platform/ocr/` selects the same engine for warm-up and recognition and locates model files. `src/platform/macos/ocr.rs` integrates Vision.
 - `src/main.rs`, `src/app/mod.rs`: the `snip2pin` binary and shared app factory. Virtual Desktop owns the browser desktop and sample documents. eframe handles browser system font fallback.
 - `idea2crate-virtual-desktop`: browser observation and in-memory test environment maintained in `Idea2Crate/Idea2Crate`, consumed through an immutable Git revision. Keep the semantic protocol versioned. Virtual Desktop owns desktop and protocol tests. Snip2Pin owns its Web adapter and `tests/browser/` integration tests, which use real browser input in isolated contexts without native services or system clipboard access.
 - `src/app/tests/`, `src/pin/ui/tests.rs`, `src/home/tests.rs`: lifecycle and view regressions.
 - `src/platform/<name>/`: platform integration. `desktop/` contains shared native adapters, and `browser/` contains Virtual Desktop adapters. Platform-specific OS code belongs in its OS directory.
+- `src/platform/keyboard.rs` uses the host reported by egui for shortcut defaults, menu accelerators and modifier labels, including inside the browser.
+- `src/platform/desktop/app.rs` coordinates events. `home.rs`, `pin_actions.rs` and `pin_views.rs` own launcher state changes, pin operations and pin viewports. `integration.rs` selects the native window and application services.
+- Each OS directory supplies capture coordinates, display scheduling, pointer queries and window behavior. `src/platform/desktop/layer_window.rs` adapts layer geometry and visibility to the compositor.
 - `src/platform/desktop/capture_session.rs` and `src/platform/desktop/layers.rs`: native capture lifecycle and native overlay presentation.
 - `src/platform/macos/window.rs`: explicit application activation and floating levels, preserving backend classes and observation lifecycle.
 - `src/platform/macos/drag.rs`: retain the original press and bind deferred native drag requests to it, without computing movement.
@@ -53,7 +56,7 @@
 - `src/permission.rs`: user-driven authorization state without native calls or polling.
 - `src/platform/macos/access.rs`: main-thread permission requests, settings navigation, and installation/identity migration checks.
 - `src/platform/desktop/tray.rs`: event-driven native menu bar/tray commands and status artwork.
-- `src/platform/desktop/startup.rs`: explicit current-user login registration with atomic, escaped file entries or Windows Run registry values.
+- `src/platform/desktop/startup.rs`: current-user login registration. macOS and Linux share atomic file writes in `startup_file.rs` and supply their own formats. Windows uses the Run registry key.
 - `assets/icons/`, `src/icon.rs`: vector sources, LFS PNG assets, and icon selection.
 - `tests/`: deterministic checks using generated images.
 - `packaging/`: platform packaging metadata and scripts.

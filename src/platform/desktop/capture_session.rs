@@ -19,7 +19,7 @@ impl CaptureHost for Snip2Pin {
         self.clear_layer_presentation(ctx);
         if !self.check_capture_permission(
             ctx,
-            platform::capture_permission,
+            capture::capture_permission,
             platform::request_capture_permission,
         ) {
             return;
@@ -119,7 +119,7 @@ impl Snip2Pin {
             layer.paint_pending = true;
             ctx.send_viewport_cmd_to(layer.viewport_id(), ViewportCommand::MousePassthrough(true));
         }
-        self.phase = Phase::Idle;
+        self.phase.finish(None);
         self.active_display = None;
         if was_selecting && !self.uses_test_fixtures() {
             platform::finish_capture(ctx);
@@ -255,7 +255,7 @@ impl Snip2Pin {
                     id,
                     pending_pin: None,
                 });
-                if cfg!(target_os = "windows") {
+                if layer_window::STAGED_REVEAL {
                     self.layer_presentation = Some(LayerPresentation {
                         purpose: LayerPurpose::Capture,
                         areas: self
@@ -278,7 +278,7 @@ impl Snip2Pin {
             result => {
                 self.session.message =
                     Some(result.err().unwrap_or_else(|| Text::NoDisplays.into()));
-                if !self.uses_test_fixtures() && !platform::capture_permission() {
+                if !self.uses_test_fixtures() && !capture::capture_permission() {
                     self.permission = ScreenPermission::Required;
                 }
                 self.reset_capture(ctx);

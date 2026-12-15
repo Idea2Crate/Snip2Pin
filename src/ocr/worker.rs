@@ -2,14 +2,8 @@ use egui::ColorImage;
 use snip2pin::pin::{RecognitionBackend, RecognitionCompletion};
 use std::sync::Arc;
 
-#[cfg(target_os = "macos")]
-use crate::platform::ocr as backend;
-#[cfg(not(target_os = "macos"))]
-#[path = "portable.rs"]
+#[path = "../platform/ocr/mod.rs"]
 mod backend;
-#[cfg(not(target_os = "macos"))]
-#[path = "model_path.rs"]
-mod model_path;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) use backend::warm_up;

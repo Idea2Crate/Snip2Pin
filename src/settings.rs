@@ -22,11 +22,7 @@ impl Default for Binding {
 
 impl Binding {
     fn standard(os: OperatingSystem, key: Code, modifiers: Modifiers) -> Self {
-        let primary = if os.is_mac() {
-            Modifiers::META
-        } else {
-            Modifiers::CONTROL
-        };
+        let primary = crate::keyboard::primary(os);
         Self(HotKey::new(Some(primary | modifiers), key))
     }
 
@@ -71,7 +67,7 @@ impl Binding {
         if modifiers.shift {
             parts.push("Shift");
         }
-        if Self::meta_pressed(modifiers) {
+        if crate::keyboard::meta_pressed(modifiers) {
             parts.push("Meta");
         }
         parts.push(match key {
@@ -89,24 +85,12 @@ impl Binding {
             if Self::from_key(physical_key.unwrap_or(*key), *modifiers).ok() == Some(self))
     }
 
-    pub(crate) fn meta_pressed(modifiers: egui::Modifiers) -> bool {
-        modifiers.mac_cmd || (modifiers.command && !modifiers.ctrl)
-    }
-
-    pub(crate) fn meta_label(os: OperatingSystem) -> &'static str {
-        match os {
-            OperatingSystem::Mac | OperatingSystem::IOS => "Command",
-            OperatingSystem::Windows => "Windows",
-            _ => "Super",
-        }
-    }
-
     pub fn label(self, os: OperatingSystem) -> String {
         self.0
             .to_string()
             .split('+')
             .map(|token| match token {
-                "meta" => Self::meta_label(os),
+                "meta" => crate::keyboard::meta_label(os),
                 "control" => "Ctrl",
                 "shift" => "Shift",
                 "alt" => "Alt",

@@ -2,7 +2,7 @@ use snip2pin::ocr::model_files::DIRECTORY;
 use std::path::PathBuf;
 
 #[cfg(target_os = "linux")]
-#[path = "../platform/linux/model_path.rs"]
+#[path = "../linux/model_path.rs"]
 mod linux;
 #[cfg(target_os = "linux")]
 use linux::installed_directory;

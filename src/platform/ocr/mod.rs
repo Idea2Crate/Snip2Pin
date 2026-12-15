@@ -1,0 +1,13 @@
+//! Select one recognition engine for both warm-up and recognition.
+#[cfg(target_os = "macos")]
+pub(crate) use crate::platform::ocr::{recognize, supports_size, warm_up};
+
+#[cfg(not(target_os = "macos"))]
+mod model_path;
+#[cfg(not(target_os = "macos"))]
+#[path = "../../ocr/portable.rs"]
+mod portable;
+#[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
+pub(crate) use portable::warm_up;
+#[cfg(not(target_os = "macos"))]
+pub(crate) use portable::{recognize, supports_size};

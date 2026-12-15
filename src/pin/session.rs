@@ -94,18 +94,6 @@ impl<W> Deref for PinSession<W> {
 }
 
 impl<W> PinSession<W> {
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn get_mut(&mut self, id: &u64) -> Option<&mut PinWindow<W>> {
-        self.pins.get_mut(id)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn iter_mut(
-        &mut self,
-    ) -> std::collections::btree_map::IterMut<'_, u64, PinWindow<W>> {
-        self.pins.iter_mut()
-    }
-
     pub(crate) fn entries(
         &self,
         focused: Option<u64>,
@@ -117,12 +105,6 @@ impl<W> PinSession<W> {
             .filter(|(_, pin)| visible(pin))
             .map(|(&id, pin)| PinEntry::new(id, &pin.content, focused == Some(id)))
             .collect()
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn clipboard_target(&self, focused: Option<u64>) -> Option<(u64, bool)> {
-        let id = focused?;
-        self.pins.get(&id).map(|pin| (id, pin.locked()))
     }
 
     pub(crate) fn forget_input(&self, ctx: &Context) {
@@ -230,11 +212,6 @@ impl<W> PinSession<W> {
             .collect()
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn take_all(&mut self) -> BTreeMap<u64, PinWindow<W>> {
-        std::mem::take(&mut self.pins)
-    }
-
     pub(crate) fn rename(&mut self, id: u64, name: String) {
         if let Some(pin) = self.pins.get_mut(&id) {
             pin.content.name = name;
@@ -249,11 +226,6 @@ impl<W> PinSession<W> {
         {
             ctx.request_repaint_of(pin_id(id));
         }
-    }
-
-    #[cfg(any(target_arch = "wasm32", test))]
-    pub(crate) fn clear_clipboard(&mut self) {
-        self.clipboard.clear();
     }
 
     /// A cut removes the pin only after the clipboard accepts the image.
@@ -310,5 +282,35 @@ impl<W> PinSession<W> {
         let pin = place(id, image)?;
         self.insert(id, pin);
         Ok(id)
+    }
+}
+
+// Only the desktop host manages independent native windows.
+#[cfg(not(target_arch = "wasm32"))]
+impl<W> PinSession<W> {
+    pub(crate) fn get_mut(&mut self, id: &u64) -> Option<&mut PinWindow<W>> {
+        self.pins.get_mut(id)
+    }
+
+    pub(crate) fn iter_mut(
+        &mut self,
+    ) -> std::collections::btree_map::IterMut<'_, u64, PinWindow<W>> {
+        self.pins.iter_mut()
+    }
+
+    pub(crate) fn clipboard_target(&self, focused: Option<u64>) -> Option<(u64, bool)> {
+        let id = focused?;
+        self.pins.get(&id).map(|pin| (id, pin.locked()))
+    }
+
+    pub(crate) fn take_all(&mut self) -> BTreeMap<u64, PinWindow<W>> {
+        std::mem::take(&mut self.pins)
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+impl<W> PinSession<W> {
+    pub(crate) fn clear_clipboard(&mut self) {
+        self.clipboard.clear();
     }
 }

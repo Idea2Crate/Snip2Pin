@@ -1,0 +1,52 @@
+//! How the native compositor presents a capture or a measured hint.
+use super::*;
+
+#[cfg_attr(target_os = "windows", path = "../windows/layer_window.rs")]
+#[cfg_attr(target_os = "macos", path = "../macos/layer_window.rs")]
+#[cfg(not(target_os = "linux"))]
+mod backend;
+#[cfg(not(target_os = "linux"))]
+pub(super) use backend::*;
+#[cfg(target_os = "linux")]
+pub(super) const RETAIN_IDLE: bool = false;
+
+#[cfg(not(target_os = "windows"))]
+pub(super) const STAGED_REVEAL: bool = false;
+
+#[cfg(not(target_os = "windows"))]
+pub(super) fn bounds(_: bool, display: egui::Rect, _: Option<egui::Rect>) -> Option<egui::Rect> {
+    Some(display)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(super) fn builder_bounds(
+    _: &egui::Context,
+    _: ViewportId,
+    _: &Display,
+    bounds: egui::Rect,
+) -> egui::Rect {
+    bounds
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(super) fn hint_rect(local: egui::Rect, viewport: egui::Rect) -> egui::Rect {
+    local.intersect(viewport)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn position_ready(
+    ui: &egui::Ui,
+    first: bool,
+    position: egui::Pos2,
+    _: egui::Vec2,
+    scale: f32,
+    _: bool,
+) -> bool {
+    // Correct position after the window resolves its actual monitor DPI.
+    if first {
+        let target = position * (scale / ui.ctx().pixels_per_point());
+        ui.ctx()
+            .send_viewport_cmd(ViewportCommand::OuterPosition(target));
+    }
+    true
+}

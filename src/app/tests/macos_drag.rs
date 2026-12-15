@@ -62,7 +62,7 @@ impl Fixture {
     }
 
     fn observe(&self, kind: NSEventType, window: isize, number: isize, point: egui::Pos2) {
-        self.app.pin_drag.record_for_test(
+        self.app.services.pin_drag.record_for_test(
             native_event(
                 kind,
                 window,
@@ -136,6 +136,7 @@ fn first_press_keeps_its_native_event_across_multiple_ui_passes() {
     fixture.observe(NSEventType::LeftMouseDown, 22, 42, point);
     let token = fixture
         .app
+        .services
         .pin_drag
         .requests()
         .current()
@@ -153,6 +154,7 @@ fn first_press_keeps_its_native_event_across_multiple_ui_passes() {
     assert_eq!(requests, [(1, token)]);
     let selected = fixture
         .app
+        .services
         .pin_drag
         .take_for_test(requests[0].1, 22, true)
         .expect("original down");
@@ -164,6 +166,7 @@ fn first_press_keeps_its_native_event_across_multiple_ui_passes() {
     assert!(
         fixture
             .app
+            .services
             .pin_drag
             .take_for_test(token, 22, true)
             .is_none()
@@ -200,12 +203,14 @@ fn an_old_pin_request_preserves_another_pins_current_drag() {
     assert!(
         fixture
             .app
+            .services
             .pin_drag
             .take_for_test(old[0].1, 22, true)
             .is_none()
     );
     let selected = fixture
         .app
+        .services
         .pin_drag
         .take_for_test(new[0].1, 33, true)
         .expect("second pin press");
@@ -248,6 +253,7 @@ fn older_ui_input_cannot_adopt_another_windows_native_press() {
     assert!(fixture.requests().is_empty());
     let current = fixture
         .app
+        .services
         .pin_drag
         .requests()
         .current()
@@ -255,6 +261,7 @@ fn older_ui_input_cannot_adopt_another_windows_native_press() {
     assert_eq!(
         fixture
             .app
+            .services
             .pin_drag
             .take_for_test(current, 33, true)
             .expect("not consumed")

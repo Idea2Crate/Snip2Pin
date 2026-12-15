@@ -14,7 +14,7 @@ mod native;
 mod worker;
 #[cfg(not(target_arch = "wasm32"))]
 pub use {
-    native::{DESKTOP_UNITS, Display, Snapshot, desktop, displays},
+    native::{DESKTOP_UNITS, Display, Snapshot, capture_permission, desktop, displays},
     worker::Worker,
 };
 

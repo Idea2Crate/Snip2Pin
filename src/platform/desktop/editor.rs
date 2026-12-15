@@ -32,19 +32,12 @@ impl EditorHost for Snip2Pin {
         if editing {
             self.close_pin_menu(ctx);
         }
-        #[cfg(target_os = "macos")]
-        if editing {
-            if !self.uses_test_fixtures() {
-                platform::set_pin_locked(id, true, &mut self.editor_lock)?;
-            }
-        } else if let Some(limits) = self.editor_lock.take()
-            && self.session.pins.contains_key(&id)
-        {
-            platform::set_pin_locked(id, false, &mut Some(limits))?;
-        }
-        #[cfg(not(target_os = "macos"))]
-        let _ = id;
-        Ok(())
+        self.services.edit(
+            id,
+            editing,
+            self.uses_test_fixtures(),
+            self.session.pins.contains_key(&id),
+        )
     }
 }
 

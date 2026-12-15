@@ -136,7 +136,7 @@ impl Snip2Pin {
             let events = self.sender.clone();
             let active = current && selection.is_some();
             let preparing_capture = active
-                && cfg!(target_os = "windows")
+                && layer_window::STAGED_REVEAL
                 && self
                     .layer_presentation
                     .as_ref()
@@ -160,13 +160,7 @@ impl Snip2Pin {
                 .as_ref()
                 .is_some_and(|hint| hint.visible_ready.contains(&display_id));
             let display_bounds = display.logical_bounds();
-            // Only the painted notice is mapped on Windows. The work area is
-            // used for hidden measurement, not as a screen-sized passive window.
-            let bounds = if cfg!(target_os = "windows") && !active {
-                hint_panel
-            } else {
-                Some(display_bounds)
-            };
+            let bounds = layer_window::bounds(active, display_bounds, hint_panel);
             let position = bounds.unwrap_or(display_bounds).min;
             let size = bounds.unwrap_or(display_bounds).size();
             let mut builder = self
@@ -179,34 +173,16 @@ impl Snip2Pin {
                 .with_always_on_top()
                 .with_active(false)
                 .with_taskbar(false)
-                // Dock overlays cover X11 panels without reserving work space.
+                // Set the X11 role on every builder so overlays cover panels without reserving space.
                 .with_window_type(egui::X11WindowType::Dock)
                 .with_visible(
                     current
-                        && (cfg!(target_os = "macos")
+                        && (layer_window::RETAIN_IDLE
                             || (active && !preparing_capture)
                             || hint_ready),
                 );
             if let Some(bounds) = bounds {
-                let bounds = if cfg!(target_os = "windows") {
-                    let native_scale = ctx
-                        .input(|input| {
-                            input
-                                .raw
-                                .viewports
-                                .get(&viewport_id)
-                                .and_then(|viewport| viewport.native_pixels_per_point)
-                        })
-                        .unwrap_or(display.scale);
-                    let ratio = DESKTOP_UNITS.coordinate_ratio(
-                        display.scale,
-                        ctx.zoom_factor(),
-                        native_scale * ctx.zoom_factor(),
-                    );
-                    egui::Rect::from_min_max(bounds.min * ratio, bounds.max * ratio)
-                } else {
-                    bounds
-                };
+                let bounds = layer_window::builder_bounds(ctx, viewport_id, &display, bounds);
                 builder = builder
                     .with_position(bounds.min)
                     .with_inner_size(bounds.size());
@@ -246,36 +222,15 @@ impl Snip2Pin {
                     {
                         return;
                     }
-                    if cfg!(target_os = "macos") && !positioned.swap(true, Ordering::AcqRel) {
-                        // AppKit can relocate a retained layer when a display is
-                        // disconnected. An unchanged builder does not restore it
-                        // after reconnection. Apply this capture's topology once,
-                        // before waiting for native resize input.
-                        let zoom = ui.ctx().zoom_factor();
-                        ui.ctx()
-                            .send_viewport_cmd(ViewportCommand::InnerSize(size / zoom));
-                        ui.ctx()
-                            .send_viewport_cmd(ViewportCommand::OuterPosition(position / zoom));
-                    }
-                    if cfg!(target_os = "macos") && !isolated {
-                        // Native bounds can change after this frame's input was
-                        // collected. Wait for the resize event instead of squeezing
-                        // the whole desktop into a menu-bar-constrained viewport.
-                        let expected = egui::vec2(size[0], size[1]) / ui.ctx().zoom_factor();
-                        let actual = ui.max_rect().size();
-                        if (actual.x - expected.x).abs() > OVERLAY_SIZE_TOLERANCE
-                            || (actual.y - expected.y).abs() > OVERLAY_SIZE_TOLERANCE
-                        {
-                            return;
-                        }
-                    }
-                    // Correct initial placement after the native window resolves
-                    // its actual monitor/DPI (especially mixed-DPI Windows).
-                    if !cfg!(target_os = "macos") && !positioned.swap(true, Ordering::AcqRel) {
-                        let scale = ui.ctx().pixels_per_point();
-                        let target = position * (display.scale / scale);
-                        ui.ctx()
-                            .send_viewport_cmd(ViewportCommand::OuterPosition(target));
+                    if !layer_window::position_ready(
+                        ui,
+                        !positioned.swap(true, Ordering::AcqRel),
+                        position,
+                        size,
+                        display.scale,
+                        isolated,
+                    ) {
+                        return;
                     }
                     if !active {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
@@ -290,19 +245,13 @@ impl Snip2Pin {
                                 (area.min - origin) * ratio,
                                 (area.max - origin) * ratio,
                             );
-                            // Keep the original available width and top offset
-                            // when the same HWND shrinks to the measured panel.
-                            let local = if cfg!(target_os = "windows") {
-                                local
-                            } else {
-                                local.intersect(ui.max_rect())
-                            };
+                            let local = layer_window::hint_rect(local, ui.max_rect());
                             let panel = ui::screen_hint::show(
                                 ui,
                                 local,
                                 &ui::screen_hint::unlock_text(ui.ctx()),
                             );
-                            if (!hint_ready || (cfg!(target_os = "windows") && !hint_visible_ready))
+                            if (!hint_ready || (layer_window::STAGED_REVEAL && !hint_visible_ready))
                                 && !ui.ctx().will_discard()
                                 && let Some(hint) = &hint_raised
                             {

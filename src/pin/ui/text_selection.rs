@@ -171,7 +171,7 @@ pub(super) fn interact(
         ctx.set_cursor_icon(egui::CursorIcon::Text);
         if !interaction.locked && !ctx.input(|input| input.modifiers.alt) {
             tooltip::show(response, || {
-                let modifier = if ctx.os().is_mac() { "Option" } else { "Alt" };
+                let modifier = crate::keyboard::alt_label(ctx.os());
                 Text::SelectImageTextHint
                     .with(modifier)
                     .render(i18n::locale(ctx))

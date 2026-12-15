@@ -19,6 +19,9 @@ pub const HELP_URL: &str = match option_env!("SNIP2PIN_HELP_URL") {
 /// Stable backend identity, independent of the UI language.
 pub const SELECTION_WINDOW_TITLE: &str = "Snip2Pin · 框选";
 
+#[path = "platform/keyboard.rs"]
+mod keyboard;
+
 pub mod capture;
 pub mod editor;
 pub mod geometry;
