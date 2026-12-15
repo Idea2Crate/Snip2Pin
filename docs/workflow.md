@@ -273,8 +273,9 @@ VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ SNIP2PIN_BUNDLE=target/wasm32-unknown
 浏览器测试用 `tests/browser/i18n.mjs` 的 `translations(locale)` 按 `Text` 键读取项目翻译。
 截图像素验证使用 Chromium 进程级缩放，并核对画布缓冲区尺寸。只用 CDP 更改页面报告的 DPR 时，画布缓冲区可能不会同比例变化。
 
-`pages.yml` 在 PR 中使用锁定的 Virtual Desktop CLI 和配套标准库构建，并在 Pages 仓库子路径验证产物和许可链接。
-另用构建生成的 `.i2app` 验证随包模型的文字识别。`.i2app` 往返导出由 Virtual Desktop 仓库的测试覆盖。
+`pages.yml` 在 PR 中使用校验过的发布版 Virtual Desktop CLI 和配套标准库构建，在 Pages 仓库子路径验证产物和许可链接。
+它先用发布版 CLI 验证 `.i2app` 的随包 OCR 模型，再从 Cargo 锁定的源码构建宿主和 Notes，用同一个包跑多应用回归。
+`.i2app` 往返导出由 Virtual Desktop 仓库的测试覆盖。
 部署直接使用通过测试的站点产物。
 在 `main` 更新或手动运行时部署。仓库 Pages 来源设置为
 GitHub Actions，`github-pages` 环境仅允许 `main`；只有部署任务持有 Pages 写权限与
