@@ -59,6 +59,7 @@ impl Snip2Pin {
             Some(worker) => worker,
             slot @ None => {
                 let sender = self.sender.clone();
+                let desktop = ctx.clone();
                 let repaint = ctx.clone();
                 slot.insert(capture::Worker::new(
                     move |cancelled| {
@@ -66,6 +67,7 @@ impl Snip2Pin {
                         if isolated {
                             return Ok(vec![fixtures::windows()]);
                         }
+                        platform::tooltip::wait_for_dismissal(&desktop, cancelled);
                         capture::desktop(cancelled)
                     },
                     move |id, result| {

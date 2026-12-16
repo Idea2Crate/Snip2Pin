@@ -82,6 +82,9 @@ fn dismiss(ctx: &Context) -> bool {
     ACTIVE.take().is_some()
 }
 
+// AppKit and Common Controls remove the tooltip on the UI thread.
+pub(crate) fn wait_for_dismissal(_: &Context, _: &std::sync::atomic::AtomicBool) {}
+
 fn show(response: &Response, text: String) {
     let ctx = &response.ctx;
     let Some(rect) = egui::PopupAnchor::from(response).rect(response.id, ctx) else {

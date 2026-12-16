@@ -6,7 +6,15 @@ use eframe::egui::{
 use snip2pin::{capture::DESKTOP_UNITS, ui::tooltip};
 use std::sync::Arc;
 
+#[cfg(target_os = "linux")]
+#[path = "tooltip/repaint.rs"]
+mod repaint;
+#[cfg(target_os = "linux")]
+pub(crate) use repaint::wait_for_dismissal;
+
 pub(crate) fn configure(ctx: &Context, areas: impl FnOnce() -> Arc<[Rect]>) {
+    #[cfg(target_os = "linux")]
+    ctx.plugin_or_default::<repaint::Repaint>();
     let areas = areas();
     ctx.data_mut(|d| d.insert_temp(egui::Id::NULL, areas));
     tooltip::install(ctx, show, dismiss);
@@ -37,6 +45,10 @@ fn dismiss(ctx: &Context) -> bool {
             .filter(|&id| windows.contains_key(&hint_id(id)))
             .collect::<Vec<_>>()
     });
+    #[cfg(target_os = "linux")]
+    if !owners.is_empty() {
+        ctx.plugin::<repaint::Repaint>().lock().watch();
+    }
     for &owner in &owners {
         ctx.send_viewport_cmd_to(hint_id(owner), ViewportCommand::Visible(false));
         ctx.send_viewport_cmd_to(owner, ViewportCommand::RequestPaintWhileHidden);
