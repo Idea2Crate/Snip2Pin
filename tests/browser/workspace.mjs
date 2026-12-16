@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {translations} from './i18n.mjs';
 import {assertClipboardIsolated, copyPinText, demoUrl, drag, inspect, launchBrowser, openDesktopApp, openVirtualDesktopPage, resetDemo, settle, waitForCapture, waitForKey, waitForPin} from './helpers.mjs';
 
 const bundle = process.env.SNIP2PIN_BUNDLE;
@@ -124,7 +125,8 @@ try {
   await page.mouse.move(x + 25, y + 9);
   await waitForHint(true);
   const hovered = await inspect(snip.frame);
-  const hint = hovered.controls.find(c => c.label === 'Hold Option and drag to select text');
+  const message = translations('en-US').SelectImageTextHint.replace('{value}', 'Option');
+  const hint = hovered.controls.find(c => c.label === message);
   const smallPin = hovered.windows.find(w => w.title === 'pin-2');
   assert.ok(hint && hint.bounds[2] > smallPin.bounds[2], 'The full OCR label extends past the pin');
   assert.equal(hint.window, null, 'The hint belongs to the desktop overlay');
