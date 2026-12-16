@@ -1,6 +1,6 @@
 [package]
 name = "snip2pin"
-version = "1.0.0-alpha.1"
+version = "1.0.0-alpha.2"
 edition = "2024"
 rust-version = "1.95"
 description = "A tiny cross-platform screenshot pinning app"
