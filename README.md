@@ -60,7 +60,7 @@ In the demo, click **Capture & pin** and drag over part of the sample report. Th
 
 macOS 可在「关于本机」查看芯片或处理器类型。Windows 安装版提供开始菜单入口，可选择创建桌面快捷方式，并可从系统设置卸载。
 
-文件名带 `-unverified` 的包在 macOS 上未经公证，在 Windows 上未签名，系统或组织策略可能阻止打开。macOS 用户可按 [Apple 指引](https://support.apple.com/zh-cn/102445)确认打开。更新此类包后，可能需要重新授权截屏。
+文件名带 `-unverified` 的包在 macOS 上未经公证，在 Windows 上未签名，系统或组织策略可能阻止打开。请从「应用程序」打开 Snip2Pin。若 macOS 无法验证开发者，请先核对来源和下载校验值。确认可信后，可按 [Apple 指引](https://support.apple.com/zh-cn/102445)在「系统设置」→「隐私与安全性」中为 Snip2Pin 选择「仍要打开」。
 
 <details>
 <summary>校验下载（可选）</summary>
@@ -84,6 +84,8 @@ macOS 可在「关于本机」查看芯片或处理器类型。Windows 安装版
 3. 截图会自动复制到剪贴板，并在原位置顶。拖动图片即可移动。
 
 macOS 首次截图时，按提示点击「打开授权设置」，允许 Snip2Pin 录制屏幕，再返回应用点击「重试截图」。若已授权但仍无法截图，重新打开应用。
+
+若更新后授权列表里已勾选 Snip2Pin，重开后仍无法截图，请退出应用。在[录屏权限列表](https://support.apple.com/zh-cn/guide/mac-help/mchld6aa7d23/mac)中只移除旧的 Snip2Pin 条目，再点「+」添加「应用程序」中的 Snip2Pin，允许录屏并重新打开。
 
 | 操作 | 方式 |
 | --- | --- |
@@ -145,7 +147,7 @@ Open the [latest release](https://github.com/Idea2Crate/Snip2Pin/releases/latest
 
 On macOS, check About This Mac for your chip or processor type. The Windows installer adds a Start menu entry and offers a desktop shortcut. Use Windows Settings to uninstall it.
 
-Packages marked `-unverified` are not notarized on macOS or signed on Windows. The OS or device policy may block them. Follow [Apple's instructions](https://support.apple.com/en-us/102445) if opening is blocked. Updates may require screen-capture permission again.
+Packages marked `-unverified` are not notarized on macOS or signed on Windows. The OS or device policy may block them. Open Snip2Pin from Applications. If macOS cannot verify the developer, check the source and download checksum. Only if you trust the app, follow [Apple's instructions](https://support.apple.com/en-us/102445) to choose **Open Anyway** for Snip2Pin in **System Settings → Privacy & Security**.
 
 <details>
 <summary>Verify the download (optional)</summary>
@@ -169,6 +171,8 @@ This guide follows the source code. For an installed release, open its version t
 3. Snip2Pin copies the screenshot to the clipboard and pins it in place. Drag the image to move it.
 
 On your first macOS capture, click **Open permission settings** when prompted, allow Snip2Pin to record the screen, then return to the app and click **Retry capture**. If capture still fails after granting access, reopen Snip2Pin.
+
+If Snip2Pin is already allowed but reopening it after an update does not restore capture, quit the app. Remove only the old Snip2Pin entry from the [screen recording list](https://support.apple.com/guide/mac-help/mchld6aa7d23/mac). Click **+**, add Snip2Pin from Applications, allow recording and reopen the app.
 
 | Action | How |
 | --- | --- |

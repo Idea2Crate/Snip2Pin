@@ -100,9 +100,12 @@ cleanup on failure. No credentials in caches/artifacts; no signing on PRs or
 automatic push/merge events. Do not attach a public-PR self-hosted runner to the
 user's everyday computer. Missing/invalid production credentials must fail closed;
 never fall back to ad-hoc/development signatures in `signed` mode. No automatic
-version bump/release. `publish.yml` defaults to the `prepare` operation and explicit `unverified` distribution,
-without secrets; it validates candidate run/source/digests, prepares packages
-without rebuilding, checks native integrity and creates only a draft. Manifests
+version bump/release. `publish.yml` defaults to `prepare` and `unverified`.
+Only the macOS signing step uses the dedicated self-signed release identity.
+Both preparation and publication must verify the pinned identity. Reject ad-hoc
+validation images even when their filenames match. The workflow validates
+candidate provenance and digests, packages without rebuilding, checks native
+integrity and creates only a draft. Manifests
 record the distribution mode. Never mix modes or publish unverified files using
 signed names/checks. Preserve the bilingual trust notice in unverified Releases.
 Actual publication remains a separate manual request with native acceptance and

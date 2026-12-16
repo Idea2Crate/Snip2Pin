@@ -1779,8 +1779,8 @@ dependencies = [
 
 [[package]]
 name = "idea2crate-virtual-desktop"
-version = "1.0.0-alpha.2"
-source = "git+https://github.com/Idea2Crate/Idea2Crate?rev=e901d87819d510d301d8d902af9d474781c159ea#e901d87819d510d301d8d902af9d474781c159ea"
+version = "1.0.0-alpha.3"
+source = "git+https://github.com/Idea2Crate/Idea2Crate?rev=d0221014d53af6e545cb0f59785e4664b461bcd6#d0221014d53af6e545cb0f59785e4664b461bcd6"
 dependencies = [
  "eframe",
  "egui",
@@ -1795,8 +1795,8 @@ dependencies = [
 
 [[package]]
 name = "idea2crate-virtual-desktop-macros"
-version = "1.0.0-alpha.2"
-source = "git+https://github.com/Idea2Crate/Idea2Crate?rev=e901d87819d510d301d8d902af9d474781c159ea#e901d87819d510d301d8d902af9d474781c159ea"
+version = "1.0.0-alpha.3"
+source = "git+https://github.com/Idea2Crate/Idea2Crate?rev=d0221014d53af6e545cb0f59785e4664b461bcd6#d0221014d53af6e545cb0f59785e4664b461bcd6"
 dependencies = [
  "proc-macro-crate",
  "quote",
@@ -3791,7 +3791,7 @@ dependencies = [
 
 [[package]]
 name = "snip2pin"
-version = "1.0.0-alpha.1"
+version = "1.0.0-alpha.2"
 dependencies = [
  "arboard",
  "block2 0.6.2",

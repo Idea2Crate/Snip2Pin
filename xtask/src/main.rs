@@ -80,6 +80,7 @@ fn run() -> Result {
             Ok(())
         }
         ["verify-native", directory, target, distribution] => package::verify_native(Path::new(directory), target, package::Distribution::parse(distribution)?),
+        ["check-unverified", candidate, destination, target] => package::check_unverified(Path::new(candidate), Path::new(destination), target),
         ["prepare-unverified", candidate, destination, target] => package::prepare_unverified(Path::new(candidate), Path::new(destination), target),
         ["finalize", candidate, destination, distribution] => package::finalize(Path::new(candidate), Path::new(destination), package::Distribution::parse(distribution)?),
         ["dmg", app, destination] => package::create_dmg(Path::new(app), Path::new(destination)),
@@ -96,7 +97,7 @@ fn run() -> Result {
         ["publish", version, revision, run_id, directory, distribution, "--confirm"] => {
             release::publish(version, revision, run_id, Path::new(directory), package::Distribution::parse(distribution)?)
         }
-        _ => Err("usage: cargo xtask check | lint | icons | preview-package | preview-site | preview-i18n | binary-path TARGET debug|release|web | wasm-bindgen-version | check-release-size TARGET | check-msrv [--web] [--install] | check-messages BASE_SHA HEAD_SHA PR_TITLE | candidate-check VERSION SHA RUN | verify-candidate DIR TARGET | package TARGET debug|release | bundle-macos BINARY DEST line|metal | verify DIR | verify-release VERSION SHA DIR signed|unverified | verify-native DIR TARGET signed|unverified | prepare-unverified CANDIDATE_DIR OUTPUT_DIR TARGET | prepare-linux CANDIDATE_DIR OUTPUT_DIR signed|unverified | dmg APP OUTPUT_DMG | finalize CANDIDATE_DIR OUTPUT_DIR signed|unverified | aur-package FINAL_DIR NEW_OUTPUT_DIR | release-check VERSION SHA | stage VERSION SHA DIR NOTES signed|unverified --confirm | publish VERSION SHA BUILD_RUN DIR signed|unverified --confirm".into()),
+        _ => Err("usage: cargo xtask check | lint | icons | preview-package | preview-site | preview-i18n | binary-path TARGET debug|release|web | wasm-bindgen-version | check-release-size TARGET | check-msrv [--web] [--install] | check-messages BASE_SHA HEAD_SHA PR_TITLE | candidate-check VERSION SHA RUN | verify-candidate DIR TARGET | package TARGET debug|release | bundle-macos BINARY DEST line|metal | verify DIR | verify-release VERSION SHA DIR signed|unverified | verify-native DIR TARGET signed|unverified | check-unverified CANDIDATE_DIR OUTPUT_DIR TARGET | prepare-unverified CANDIDATE_DIR OUTPUT_DIR TARGET | prepare-linux CANDIDATE_DIR OUTPUT_DIR signed|unverified | dmg APP OUTPUT_DMG | finalize CANDIDATE_DIR OUTPUT_DIR signed|unverified | aur-package FINAL_DIR NEW_OUTPUT_DIR | release-check VERSION SHA | stage VERSION SHA DIR NOTES signed|unverified --confirm | publish VERSION SHA BUILD_RUN DIR signed|unverified --confirm".into()),
     }
 }
 

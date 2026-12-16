@@ -43,10 +43,10 @@ jobs:
       - name: Verify and extract the Virtual Desktop release
         shell: bash
         run: |
-          archive="$RUNNER_TEMP/i2app-v1.0.0-alpha.2-x86_64-unknown-linux-gnu.tar.gz"
+          archive="$RUNNER_TEMP/i2app-v1.0.0-alpha.3-x86_64-unknown-linux-gnu.tar.gz"
           curl --fail --location --silent --show-error --retry 3 --output "$archive" \
-            "https://github.com/Idea2Crate/Idea2Crate/releases/download/v1.0.0-alpha.2/${archive##*/}"
-          printf '%s  %s\n' '4ed3b5704296767663e6162caa421e1250039aa96cf1e4466f17ca8282774460' "$archive" | sha256sum --check --strict
+            "https://github.com/Idea2Crate/Idea2Crate/releases/download/v1.0.0-alpha.3/${archive##*/}"
+          printf '%s  %s\n' '7e8652cbfe41f9562160e3fc9151df6df677d3b010a7fa7c0adfd0c625d2dfc2' "$archive" | sha256sum --check --strict
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           echo "VIRTUAL_DESKTOP_CLI=$RUNNER_TEMP/virtual-desktop/bin/i2app" >> "$GITHUB_ENV"
       - name: Build optimized demo and license notices

@@ -19,6 +19,8 @@ pub const LINUX_ICON_SIZE: u32 = 256;
 pub enum Distribution {
     Signed,
     Unverified,
+    // Only for credential-free macOS checks. Never accepted as a release input.
+    AdHoc,
 }
 
 impl Distribution {
@@ -70,6 +72,9 @@ impl Manifest {
         crate::release::validate_inputs(&self.version, &self.revision)?;
         if self.final_package != self.distribution.is_some() {
             return Err("candidate/final distribution state mismatch".into());
+        }
+        if self.distribution == Some(Distribution::AdHoc) && !self.target.contains("apple") {
+            return Err("ad-hoc validation requires a macOS target".into());
         }
         if self.final_package != self.candidate_sha256.is_some()
             || self
@@ -149,7 +154,7 @@ pub fn artifact_filename(
     let suffix = match distribution {
         None => "-unsigned",
         Some(Distribution::Signed) => "",
-        Some(Distribution::Unverified) => "-unverified",
+        Some(Distribution::Unverified | Distribution::AdHoc) => "-unverified",
     };
     let extension = match format {
         Format::Zip => "zip",
@@ -547,7 +552,20 @@ pub fn finalize(candidate: &Path, destination: &Path, distribution: Distribution
     write_manifest(destination, &data)
 }
 
+pub fn check_unverified(candidate: &Path, destination: &Path, target: &str) -> Result {
+    let distribution = if target.contains("apple") {
+        Distribution::AdHoc
+    } else {
+        Distribution::Unverified
+    };
+    prepare(candidate, destination, target, distribution)?;
+    verify_native(destination, target, distribution)
+}
+
 pub fn prepare_unverified(candidate: &Path, destination: &Path, target: &str) -> Result {
+    if target.contains("apple") {
+        return Err("macOS releases require the independent signing step".into());
+    }
     prepare(candidate, destination, target, Distribution::Unverified)
 }
 
@@ -685,11 +703,17 @@ fn assemble_final(
     Ok(())
 }
 
+const DMG_GUIDE: &str = "安装说明 - Install.txt";
+
 pub fn create_dmg(app: &Path, destination: &Path) -> Result {
     if destination.exists() {
         return Err("refusing to replace a disk image".into());
     }
     let staging = tempfile::tempdir()?;
+    fs::copy(
+        app.join("Contents/Resources/README.txt"),
+        staging.path().join(DMG_GUIDE),
+    )?;
     execute(
         Command::new("ditto")
             .arg(app)
@@ -866,6 +890,12 @@ pub fn verify_native(directory: &Path, target: &str, distribution: Distribution)
                     .args(["--assess", "--type", "execute"])
                     .arg(&app),
             )?;
+        } else if distribution == Distribution::Unverified {
+            execute(
+                Command::new("bash")
+                    .args(["packaging/macos/self-sign.sh", "--verify"])
+                    .arg(&app),
+            )?;
         } else {
             let signature = Command::new("codesign")
                 .args(["--display", "--verbose=2"])
@@ -876,7 +906,7 @@ pub fn verify_native(directory: &Path, target: &str, distribution: Distribution)
                     .lines()
                     .any(|line| line == "Signature=adhoc")
             {
-                return Err("unverified macOS package requires an ad-hoc bundle seal".into());
+                return Err("macOS validation requires an ad-hoc bundle seal".into());
             }
         }
         let plist = app.join("Contents/Info.plist");
@@ -884,6 +914,9 @@ pub fn verify_native(directory: &Path, target: &str, distribution: Distribution)
             return Err("macOS package is missing its native Dock menu".into());
         }
         let resources = app.join("Contents/Resources");
+        if fs::read(unpacked.join(DMG_GUIDE))? != fs::read(resources.join("README.txt"))? {
+            return Err("disk image guide differs from the bundled instructions".into());
+        }
         for locale in ["en", "zh-Hans"] {
             let strings = app.join(format!(
                 "Contents/Resources/{locale}.lproj/InfoPlist.strings"
@@ -1101,7 +1134,8 @@ mod tests {
     fn disk_image_contains_generated_app_and_applications_link_without_opening_finder() {
         let directory = tempfile::tempdir().expect("disk image fixture");
         let app = directory.path().join("fixture.app");
-        fs::create_dir_all(app.join("Contents")).expect("fixture app");
+        fs::create_dir_all(app.join("Contents/Resources")).expect("fixture app");
+        fs::write(app.join("Contents/Resources/README.txt"), b"install guide").expect("guide");
         fs::write(app.join("Contents/payload"), b"inert fixture").expect("payload");
         let image = directory.path().join("fixture.dmg");
         create_dmg(&app, &image).expect("create generated disk image");
@@ -1122,6 +1156,10 @@ mod tests {
         )
         .expect("read-only fixture mount");
         let mounted = MountedImage(mount.clone());
+        assert_eq!(
+            fs::read(mount.join(DMG_GUIDE)).expect("guide"),
+            b"install guide"
+        );
         assert_eq!(
             fs::read(mount.join("Snip2Pin.app/Contents/payload")).expect("mounted payload"),
             b"inert fixture"

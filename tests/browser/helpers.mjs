@@ -155,9 +155,13 @@ export async function waitForCapture(target) {
     getComputedStyle(document.querySelector(selector)).cursor === 'crosshair', clientFor(target.frame).canvas);
 }
 
-export async function drag(page, from, to) {
+export async function drag(page, from, to, beforeRelease) {
   await page.mouse.move(...from);
   await page.mouse.down();
-  await page.mouse.move(...to, {steps: 12});
-  await page.mouse.up();
+  try {
+    await page.mouse.move(...to, {steps: 12});
+    return await beforeRelease?.();
+  } finally {
+    await page.mouse.up();
+  }
 }

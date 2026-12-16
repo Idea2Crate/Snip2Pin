@@ -28,6 +28,7 @@ pub(crate) fn lint() -> Result {
     for script in [
         "packaging/macos/build.sh",
         "packaging/macos/signing.sh",
+        "packaging/macos/self-sign.sh",
         "packaging/macos/distribute.sh",
         "packaging/macos/ci-sign.sh",
         "packaging/macos/test-signing.sh",
