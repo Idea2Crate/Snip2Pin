@@ -1099,6 +1099,14 @@ fn display_changes_cancel_capturing_and_selecting_without_losing_existing_pins()
         );
         // The old native callback must not focus, reposition or revive a layer.
         let viewport = layer_id(9);
+        if !selecting {
+            assert_idle_layer(&old, viewport);
+            if !old.viewport_output.contains_key(&viewport) {
+                // No callback can survive if the host never mapped an idle layer.
+                assert!(app.events.try_recv().is_err());
+                continue;
+            }
+        }
         let mut input = egui::RawInput {
             viewport_id: viewport,
             ..Default::default()
