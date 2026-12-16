@@ -11,6 +11,9 @@ pub(super) use backend::*;
 const GROUP_MULTI_DISPLAY_CAPTURE: bool = false;
 
 #[cfg(not(target_os = "linux"))]
+pub(super) fn probe_focus() {}
+
+#[cfg(not(target_os = "linux"))]
 pub(super) fn can_focus(_: &egui::Ui) -> bool {
     true
 }

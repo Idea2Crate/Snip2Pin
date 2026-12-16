@@ -142,6 +142,9 @@ fn paint_background(ui: &egui::Ui, selection: &Selection, bounds: Rect) {
 }
 
 pub fn show(ui: &mut egui::Ui, selection: &mut Selection, active: bool) -> Option<Action> {
+    if std::env::var_os("S2P_FOCUS_QA").is_some() && active && !selection.focus_requested {
+        eprintln!("[focus-qa] egui request");
+    }
     if active && !selection.focus_requested {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
     }

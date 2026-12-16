@@ -22,6 +22,9 @@ impl LayerPresentation {
 
 impl Snip2Pin {
     pub(super) fn prepare_capture_layers(&mut self, ctx: &egui::Context) {
+        if let Ok(mode) = std::env::var("S2P_FOCUS_QA") {
+            eprintln!("[focus-qa] mode={mode} starting");
+        }
         if let Some(areas) = layer_window::capture_areas(&self.layers) {
             self.layer_presentation = Some(LayerPresentation::new(LayerPurpose::Capture, areas));
             for layer in self.layers.values_mut() {
@@ -309,9 +312,10 @@ impl Snip2Pin {
                     {
                         return;
                     }
+                    let first = !positioned.swap(true, Ordering::AcqRel);
                     if !layer_window::position_ready(
                         ui,
-                        !positioned.swap(true, Ordering::AcqRel),
+                        first,
                         position,
                         size,
                         display.scale,
@@ -366,14 +370,52 @@ impl Snip2Pin {
                     if let (Some(selection), Some(id)) = (&selection, session)
                         && let Ok(mut selection) = selection.lock()
                     {
+                        let probe = std::env::var("S2P_FOCUS_QA").ok();
+                        let mut accepts = layer_window::can_focus(ui);
+                        if let Some(mode) = probe.as_deref() {
+                            let arrived = ui.input(|i| {
+                                let mut edges = String::new();
+                                for e in &i.events {
+                                    match e {
+                                        egui::Event::PointerMoved(_) => edges.push('M'),
+                                        egui::Event::PointerGone => edges.push('G'),
+                                        egui::Event::PointerButton{..} => edges.push('B'),
+                                        egui::Event::WindowFocused(true) => edges.push('F'),
+                                        egui::Event::WindowFocused(false) => edges.push('L'),
+                                        _ => (),
+                                    }
+                                }
+                                eprintln!("[focus-qa] d={display_id} active={pointer_display} first={first} pointer={accepts} focus={:?} visible={:?} edges={edges}", i.viewport().focused, i.viewport().visible());
+                                edges.contains(['M','B'])
+                            });
+                            if mode != "normal" {
+                                let key = egui::Id::unique(("focus-qa", id, display_id));
+                                let entered = ui.ctx().data_mut(|d| {
+                                    let seen = d.get_temp_mut_or_default::<bool>(key);
+                                    *seen |= arrived;
+                                    *seen
+                                });
+                                accepts &= entered;
+                                if mode == "notify" && arrived && pointer_display {
+                                    ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
+                                    eprintln!("[focus-qa] request on motion");
+                                }
+                                if mode == "native" && pointer_display && (first || arrived) {
+                                    layer_window::probe_focus();
+                                }
+                                if !entered {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
+                                    overlay::prepare(ui, &selection, false);
+                                    return;
+                                }
+                            }
+                        }
                         if preparing_capture {
                             overlay::prepare(ui, &selection, pointer_display);
                             report_frame(ui, display_bounds);
-                        } else if let Some(action) = overlay::show(
-                            ui,
-                            &mut selection,
-                            pointer_display && layer_window::can_focus(ui),
-                        ) {
+                        } else if let Some(action) =
+                            overlay::show(ui, &mut selection, pointer_display && accepts)
+                        {
                             let _ = events.send(Event::Selection {
                                 request_id: id,
                                 display_id,

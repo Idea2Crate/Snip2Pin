@@ -12,7 +12,7 @@ pub use backend::activate;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) use backend::find;
 #[cfg(target_os = "linux")]
-pub(super) use backend::named_x11_windows;
+pub(crate) use backend::named_x11_windows;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 pub(super) use backend::raise_selection;
 #[cfg(target_os = "windows")]
