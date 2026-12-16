@@ -25,7 +25,7 @@ catalogue! {
     PermissionTitle => ("Screen recording access needed", "需要屏幕录制权限"),
     PermissionHelp => (app_text!("Allow {app} in system settings, then retry capture here."), app_text!("在系统设置中允许 {app}，然后返回这里重试截图。")),
     OpenSettings => ("Open permission settings", "打开授权设置"),
-    RestartHelp => ("If access is allowed but capture still fails, reopen the app.", "已允许但仍不可用时，请重新打开应用。"),
+    RestartHelp => (app_text!("Already allowed? Reopen {app}. If capture still fails after an update, remove the old entry and add the app again."), app_text!("已允许？请重新打开 {app}。更新后若仍无法截图，请在授权列表中移除旧条目，再添加当前应用。")),
     Restart => ("Reopen app", "重新打开应用"),
     RestartWarning => ("Reopening closes all current pins.", "重新打开会关闭当前贴图。"),
     Theme => ("Theme", "主题"),

@@ -685,11 +685,17 @@ fn assemble_final(
     Ok(())
 }
 
+const DMG_GUIDE: &str = "安装说明 - Install.txt";
+
 pub fn create_dmg(app: &Path, destination: &Path) -> Result {
     if destination.exists() {
         return Err("refusing to replace a disk image".into());
     }
     let staging = tempfile::tempdir()?;
+    fs::copy(
+        app.join("Contents/Resources/README.txt"),
+        staging.path().join(DMG_GUIDE),
+    )?;
     execute(
         Command::new("ditto")
             .arg(app)
@@ -884,6 +890,9 @@ pub fn verify_native(directory: &Path, target: &str, distribution: Distribution)
             return Err("macOS package is missing its native Dock menu".into());
         }
         let resources = app.join("Contents/Resources");
+        if fs::read(unpacked.join(DMG_GUIDE))? != fs::read(resources.join("README.txt"))? {
+            return Err("disk image guide differs from the bundled instructions".into());
+        }
         for locale in ["en", "zh-Hans"] {
             let strings = app.join(format!(
                 "Contents/Resources/{locale}.lproj/InfoPlist.strings"
@@ -1101,7 +1110,8 @@ mod tests {
     fn disk_image_contains_generated_app_and_applications_link_without_opening_finder() {
         let directory = tempfile::tempdir().expect("disk image fixture");
         let app = directory.path().join("fixture.app");
-        fs::create_dir_all(app.join("Contents")).expect("fixture app");
+        fs::create_dir_all(app.join("Contents/Resources")).expect("fixture app");
+        fs::write(app.join("Contents/Resources/README.txt"), b"install guide").expect("guide");
         fs::write(app.join("Contents/payload"), b"inert fixture").expect("payload");
         let image = directory.path().join("fixture.dmg");
         create_dmg(&app, &image).expect("create generated disk image");
@@ -1122,6 +1132,10 @@ mod tests {
         )
         .expect("read-only fixture mount");
         let mounted = MountedImage(mount.clone());
+        assert_eq!(
+            fs::read(mount.join(DMG_GUIDE)).expect("guide"),
+            b"install guide"
+        );
         assert_eq!(
             fs::read(mount.join("Snip2Pin.app/Contents/payload")).expect("mounted payload"),
             b"inert fixture"
