@@ -704,7 +704,7 @@ fn screen_layers_are_visible_only_for_capture_or_recovery_notice() {
 }
 
 #[test]
-fn selection_layer_does_not_retry_native_position_changes() {
+fn selection_layer_positions_once_and_waits_for_pointer_entry_on_x11() {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);
     let mut app = app();
@@ -726,6 +726,11 @@ fn selection_layer_does_not_retry_native_position_changes() {
             )),
             ..Default::default()
         };
+        if index == 1 {
+            input
+                .events
+                .push(egui::Event::PointerMoved(egui::pos2(40.0, 40.0)));
+        }
         input.viewports.insert(
             viewport,
             egui::ViewportInfo {
@@ -744,6 +749,14 @@ fn selection_layer_does_not_retry_native_position_changes() {
             .filter(|command| matches!(command, ViewportCommand::OuterPosition(_)))
             .count();
         assert_eq!(count, usize::from(index == 0));
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            output.viewport_output[&viewport]
+                .commands
+                .contains(&ViewportCommand::Focus),
+            index == 1,
+            "focus once after the layer receives pointer input"
+        );
     }
 }
 

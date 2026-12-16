@@ -10,6 +10,11 @@ pub(super) use backend::*;
 #[cfg(not(target_os = "linux"))]
 const GROUP_MULTI_DISPLAY_CAPTURE: bool = false;
 
+#[cfg(not(target_os = "linux"))]
+pub(super) fn can_focus(_: &egui::Ui) -> bool {
+    true
+}
+
 pub(super) fn show(
     ctx: &egui::Context,
     viewport: ViewportId,

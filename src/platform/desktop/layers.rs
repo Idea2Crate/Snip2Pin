@@ -27,12 +27,11 @@ impl Snip2Pin {
             for layer in self.layers.values_mut() {
                 layer.paint_pending = true;
             }
-            Self::request_layer_update(ctx);
         }
         for layer in self.layers.values() {
             ctx.request_repaint_of(layer.viewport_id());
         }
-        ctx.request_repaint_of(ViewportId::ROOT);
+        Self::request_layer_update(ctx);
     }
 
     pub(super) fn layer_report(
@@ -278,7 +277,7 @@ impl Snip2Pin {
                 viewport_id,
                 builder.with_mouse_passthrough(!active || preparing_capture),
                 active && self.layers.len() > 1,
-                move |ui, class| {
+                move |ui, _| {
                     if retire_stale_layer(ui.ctx(), display_generation, &current_display_generation)
                     {
                         return;
@@ -310,10 +309,9 @@ impl Snip2Pin {
                     {
                         return;
                     }
-                    let first = !positioned.swap(true, Ordering::AcqRel);
                     if !layer_window::position_ready(
                         ui,
-                        first,
+                        !positioned.swap(true, Ordering::AcqRel),
                         position,
                         size,
                         display.scale,
@@ -368,14 +366,14 @@ impl Snip2Pin {
                     if let (Some(selection), Some(id)) = (&selection, session)
                         && let Ok(mut selection) = selection.lock()
                     {
-                        // An immediate viewport paints before the native window is
-                        // mapped. Ask for focus only once the window can take it.
-                        if preparing_capture || (first && class == egui::ViewportClass::Immediate) {
+                        if preparing_capture {
                             overlay::prepare(ui, &selection, pointer_display);
                             report_frame(ui, display_bounds);
-                        } else if let Some(action) =
-                            overlay::show(ui, &mut selection, pointer_display)
-                        {
+                        } else if let Some(action) = overlay::show(
+                            ui,
+                            &mut selection,
+                            pointer_display && layer_window::can_focus(ui),
+                        ) {
                             let _ = events.send(Event::Selection {
                                 request_id: id,
                                 display_id,
