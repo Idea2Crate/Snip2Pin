@@ -37,6 +37,7 @@ mod fixtures;
 mod home;
 mod integration;
 mod launch;
+mod layer_probe;
 mod layer_window;
 mod layers;
 mod pin_actions;
@@ -371,6 +372,7 @@ impl Snip2Pin {
     }
 
     pub(super) fn from_context(cc: &eframe::CreationContext<'_>) -> Self {
+        layer_probe::init();
         platform::install_fonts(&cc.egui_ctx);
         let relaunch = launch::take_relaunch(&cc.egui_ctx);
         let clipboard = platform::clipboard::Clipboard::Native(None);
@@ -686,12 +688,17 @@ impl eframe::App for Snip2Pin {
         self.show_pins(ctx);
         self.show_editor(ctx);
         self.show_pin_menu(ctx);
-        self.show_layers(ctx);
+        if !layer_probe::immediate() {
+            self.show_layers(ctx);
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         route_pin_menu_input(&ctx, &self.sender);
+        if layer_probe::immediate() {
+            self.show_layers(&ctx);
+        }
         self.paint_pending_layers(&ctx);
         let target = ctx.input(focused_viewport).and_then(|viewport| {
             self.session

@@ -273,10 +273,15 @@ impl Snip2Pin {
                     .with_position(bounds.min)
                     .with_inner_size(bounds.size());
             }
-            ctx.show_viewport_deferred(
+            layer_probe::show(
+                ctx,
+                active && !preparing_capture,
                 viewport_id,
                 builder.with_mouse_passthrough(!active || preparing_capture),
                 move |ui, _| {
+                    if active {
+                        layer_probe::frame(ui, display_id, pointer_display, preparing_capture);
+                    }
                     if retire_stale_layer(ui.ctx(), display_generation, &current_display_generation)
                     {
                         return;
