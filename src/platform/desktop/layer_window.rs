@@ -22,10 +22,20 @@ pub(super) fn show(
     multi_display_capture: bool,
     paint: impl Fn(&mut egui::Ui, egui::ViewportClass) + Send + Sync + 'static,
 ) {
-    if multi_display_capture && GROUP_MULTI_DISPLAY_CAPTURE {
+    if !multi_display_capture || !GROUP_MULTI_DISPLAY_CAPTURE {
+        return ctx.show_viewport_deferred(viewport, builder, paint);
+    }
+    // The immediate renderer needs an initialized native window. Let eframe
+    // create it in the event loop before the first grouped paint takes input.
+    if ctx.input(|i| i.raw.viewports.contains_key(&viewport)) {
         ctx.show_viewport_immediate(viewport, builder, paint);
     } else {
-        ctx.show_viewport_deferred(viewport, builder, paint);
+        ctx.show_viewport_deferred(
+            viewport,
+            builder.with_visible(false).with_mouse_passthrough(true),
+            paint,
+        );
+        Snip2Pin::request_layer_update(ctx);
     }
 }
 
