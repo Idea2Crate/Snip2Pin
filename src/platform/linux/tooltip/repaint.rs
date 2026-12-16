@@ -15,7 +15,6 @@ use x11rb::{
         damage::{ConnectionExt as _, ReportLevel},
         xproto::{Atom, ChangeWindowAttributesAux, ConnectionExt as _, EventMask},
     },
-    rust_connection::RustConnection,
 };
 
 #[derive(Default)]
@@ -45,16 +44,7 @@ impl Repaint {
     pub(super) fn watch(&mut self) {
         // Subscribe before eframe unmaps the tooltip. Closing the one-shot connection
         // also ends the subscriptions if no capture follows.
-        self.0 = subscribe()
-            .ok()
-            .flatten()
-            .and_then(|(connection, clients)| {
-                thread::Builder::new()
-                    .spawn(move || {
-                        wait_for_repaint(&connection, clients);
-                    })
-                    .ok()
-            });
+        self.0 = subscribe().ok().flatten();
     }
 }
 
@@ -70,7 +60,7 @@ pub(crate) fn wait_for_dismissal(ctx: &Context, cancelled: &AtomicBool) {
     }
 }
 
-fn subscribe() -> Result<Option<(RustConnection, Atom)>, Box<dyn std::error::Error>> {
+fn subscribe() -> Result<Option<JoinHandle<()>>, Box<dyn std::error::Error>> {
     let (connection, screen) = x11rb::connect(None)?;
     let root = connection.setup().roots[screen].root;
     let manager = existing_atom(&connection, format!("_NET_WM_CM_S{screen}").as_bytes())?;
@@ -86,26 +76,43 @@ fn subscribe() -> Result<Option<(RustConnection, Atom)>, Box<dyn std::error::Err
     connection
         .damage_create(id, root, ReportLevel::RAW_RECTANGLES)?
         .check()?;
-    Ok(Some((connection, clients)))
-}
-
-fn wait_for_repaint(connection: &RustConnection, clients: Atom) -> Option<()> {
-    // Damage can refer to an older queued frame until the WM updates its list.
     // Bound the wait for compositors that do not report root damage.
     let deadline = Instant::now() + Duration::from_secs(3);
-    let mut retired = false;
-    loop {
-        let remaining = deadline.checked_duration_since(Instant::now())?;
-        match connection.poll_for_event().ok()? {
-            Some(Event::PropertyNotify(event)) if event.atom == clients => retired = true,
-            Some(Event::DamageNotify(_)) if retired => return Some(()),
-            Some(_) => {}
-            None => {
-                let mut fds = [PollFd::new(connection.stream(), PollFlags::IN)];
-                if poll(&mut fds, Some(&remaining.try_into().ok()?)).ok()? == 0 {
-                    return None;
-                }
+    let events = std::iter::from_fn(move || {
+        loop {
+            let remaining = deadline.checked_duration_since(Instant::now())?;
+            if let Some(event) = connection.poll_for_event().ok()? {
+                return Some(event);
+            }
+            let mut fds = [PollFd::new(connection.stream(), PollFlags::IN)];
+            if poll(&mut fds, Some(&remaining.try_into().ok()?)).ok()? == 0 {
+                return None;
             }
         }
-    }
+    });
+    Ok(Some(thread::Builder::new().spawn(move || {
+        repaint_after_close(events, clients);
+    })?))
+}
+
+// Damage before the window manager updates its client list can be an older frame.
+fn repaint_after_close(mut events: impl Iterator<Item = Event>, clients: Atom) -> bool {
+    events.any(|e| matches!(e, Event::PropertyNotify(p) if p.atom == clients))
+        && events.any(|e| matches!(e, Event::DamageNotify(_)))
+}
+
+#[test]
+fn queued_frame_does_not_clear_a_composited_tooltip() {
+    use x11rb::protocol::xproto::PropertyNotifyEvent;
+    let changed = |atom| {
+        Event::PropertyNotify(PropertyNotifyEvent {
+            atom,
+            ..Default::default()
+        })
+    };
+    let damage = || Event::DamageNotify(Default::default());
+    let mut events = vec![changed(1), damage(), changed(2)];
+    assert!(!repaint_after_close(events.iter().cloned(), 2));
+    events.push(damage());
+    assert!(repaint_after_close(events.into_iter(), 2));
 }
