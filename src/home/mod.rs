@@ -611,7 +611,7 @@ fn pin_row(
             .add_enabled_ui(!pin.locked, |ui| {
                 ui.put(
                     edit_rect,
-                    egui::Button::new(egui::RichText::new("✎").weak()).frame_when_inactive(false),
+                    egui::Button::new(egui::RichText::new("✏").weak()).frame_when_inactive(false),
                 )
             })
             .inner
