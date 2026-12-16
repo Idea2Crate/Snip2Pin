@@ -3,12 +3,41 @@ use super::*;
 
 #[cfg_attr(target_os = "windows", path = "../windows/layer_window.rs")]
 #[cfg_attr(target_os = "macos", path = "../macos/layer_window.rs")]
-#[cfg(not(target_os = "linux"))]
+#[cfg_attr(target_os = "linux", path = "../linux/layer_window.rs")]
 mod backend;
-#[cfg(not(target_os = "linux"))]
 pub(super) use backend::*;
-#[cfg(target_os = "linux")]
-pub(super) const RETAIN_IDLE: bool = false;
+
+#[cfg(not(target_os = "linux"))]
+const GROUP_MULTI_DISPLAY_CAPTURE: bool = false;
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn input_ready(_: &egui::Ui, _: &mut overlay::Selection, _: bool) -> bool {
+    true
+}
+
+pub(super) fn show(
+    ctx: &egui::Context,
+    viewport: ViewportId,
+    builder: egui::ViewportBuilder,
+    multi_display_capture: bool,
+    paint: impl Fn(&mut egui::Ui, egui::ViewportClass) + Send + Sync + 'static,
+) {
+    if !multi_display_capture || !GROUP_MULTI_DISPLAY_CAPTURE {
+        return ctx.show_viewport_deferred(viewport, builder, paint);
+    }
+    // The immediate renderer needs an initialized native window. Let eframe
+    // create it in the event loop before the first grouped paint takes input.
+    if ctx.input(|i| i.raw.viewports.contains_key(&viewport)) {
+        ctx.show_viewport_immediate(viewport, builder, paint);
+    } else {
+        ctx.show_viewport_deferred(
+            viewport,
+            builder.with_visible(false).with_mouse_passthrough(true),
+            paint,
+        );
+        Snip2Pin::request_layer_update(ctx);
+    }
+}
 
 #[cfg(not(target_os = "windows"))]
 pub(super) fn capture_areas(_: &BTreeMap<u32, Layer>) -> Option<BTreeMap<u32, egui::Rect>> {

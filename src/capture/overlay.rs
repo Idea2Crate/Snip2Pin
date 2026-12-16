@@ -66,6 +66,13 @@ impl Selection {
         }
     }
 
+    pub fn set_active(&mut self, ctx: &egui::Context, active: bool) {
+        if active && !self.focus_requested {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+        self.focus_requested = active;
+    }
+
     pub fn crop(&self, rect: PixelRect) -> Option<CaptureCrop> {
         CaptureCrop::new(&self.source, rect, self.surface.placement(), &self.texture)
     }
@@ -142,10 +149,7 @@ fn paint_background(ui: &egui::Ui, selection: &Selection, bounds: Rect) {
 }
 
 pub fn show(ui: &mut egui::Ui, selection: &mut Selection, active: bool) -> Option<Action> {
-    if active && !selection.focus_requested {
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
-    }
-    selection.focus_requested = active;
+    selection.set_active(ui.ctx(), active);
     show_selection(ui, selection, active, None)
 }
 

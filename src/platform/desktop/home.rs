@@ -27,14 +27,12 @@ impl Snip2Pin {
     }
 
     pub(super) fn prepare_home(&mut self, ctx: &egui::Context) -> bool {
-        let booting = std::mem::take(&mut self.booting);
-        if !self.home_visible {
-            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
-            if booting {
-                ctx.request_repaint();
+        if std::mem::take(&mut self.booting) {
+            if self.home_visible {
+                home_window::prepare(ctx);
+            } else {
+                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
             }
-        } else if booting {
-            home_window::prepare(ctx);
         }
         self.home_visible
     }

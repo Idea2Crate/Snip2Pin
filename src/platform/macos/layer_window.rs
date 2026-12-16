@@ -2,7 +2,7 @@ use super::*;
 
 const OVERLAY_SIZE_TOLERANCE: f32 = 0.5;
 
-pub(crate) const RETAIN_IDLE: bool = true;
+pub(crate) const IDLE_VISIBILITY: Option<bool> = Some(true);
 
 pub(crate) fn position_ready(
     ui: &egui::Ui,
