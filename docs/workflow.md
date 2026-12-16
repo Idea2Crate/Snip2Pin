@@ -398,6 +398,19 @@ UPX 等压缩壳掩盖体积，也不牺牲启动速度、可访问性或必要�
    正式凭据，缺少或无效则停止。GitHub 站外分发的 Developer ID/公证同样需要 Apple
    Developer Program 会员，不上 App Store 并不免除这项要求。
 
+## macOS 自签名覆盖安装实验
+
+仅在明确请求验证升级权限时，从 main 手动运行 `macos-signing-test.yml`。
+构建任务不接触凭据。核对提交和工作流后审批 `release` 环境，签名任务只从该环境读取
+`MACOS_SELF_SIGNED_P12_BASE64` 和 `MACOS_SELF_SIGNED_P12_PASSWORD`。
+使用固定的独立发行证书，指纹由脚本校验。不得使用 Dev 身份或在测试机导入、信任该证书。
+此自签名没有 Apple 公证，首次打开仍可能需要手动允许。实验不改变发版模式，不创建标签或 Release。
+
+在隔离的 Apple 芯片 Mac 上校验产物 SHA256SUMS，解压 A（已发布 alpha.1 重新签名），
+安装到 /Applications，允许录屏并确认能截图。完全退出后将 B（本次 main 构建）覆盖到同一路径，
+再次启动并截图。记录是否提示重新授权、实际截图是否成功，以及是否需要再次允许打开。
+证书要求双向匹配只是预检，不能替代实际截图。测试包仅保留一天，不用于发布。
+
 ## 可选：配置 signed 模式的发行凭据
 
 在仓库 Settings → Environments → `release` 配置下列 Secrets 和 Variables。

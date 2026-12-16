@@ -87,6 +87,9 @@ installation/upgrade acceptance and approval of the `release` Environment.
 Read paginated CI workflow history and match the full SHA, main branch, trusted
 workflow path, push/manual event and success locally. Bound the scan to its initial
 record count; missing/invalid records or API errors must block publication.
+The manual macOS upgrade experiment documented in docs/workflow.md requires an
+explicit signing test request and release Environment approval on main. Its
+self-signed validation archives expire after one day and cannot be published.
 Do not run candidate, signing, stage or publish commands without an explicit
 release request. Implementing/testing these workflows is not such a request.
 Production signing credentials may be provisioned once through the protected
