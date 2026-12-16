@@ -2,7 +2,6 @@
 mod identity;
 pub use identity::{APP_ID, APP_NAME, LOCAL_DEV};
 pub(crate) mod keyboard;
-pub(crate) mod tooltip;
 
 #[path = "../capture/mod.rs"]
 mod pixels;

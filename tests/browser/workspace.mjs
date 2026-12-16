@@ -111,7 +111,7 @@ try {
   await drag(page, [x - 4, y - 3], [x + 115, y + 30]);
   await waitForPin(snip.frame, 2);
   await settle(snip.frame);
-  const outside = {x: x + 36, y: y + 38, width: 110, height: 12};
+  const outside = {x: x + 132, y: y + 19, width: 78, height: 17};
   const background = await page.screenshot({clip: outside});
   async function waitForHint(expected) {
     const deadline = performance.now() + 5000;
@@ -121,6 +121,35 @@ try {
     } while (performance.now() < deadline);
     assert.fail(`OCR hint should ${expected ? 'appear outside the pin' : 'disappear on leave'}`);
   }
+  await page.mouse.move(x + 25, y + 9);
+  await waitForHint(true);
+  const hovered = await inspect(snip.frame);
+  const hint = hovered.controls.find(c => c.label === 'Hold Option and drag to select text');
+  const smallPin = hovered.windows.find(w => w.title === 'pin-2');
+  assert.ok(hint && hint.bounds[2] > smallPin.bounds[2], 'The full OCR label extends past the pin');
+  assert.equal(hint.window, null, 'The hint belongs to the desktop overlay');
+  await page.keyboard.press('Meta+Shift+Digit2');
+  await waitForCapture(snip);
+  await page.keyboard.press('Escape');
+  await waitForKey(snip.frame, 'Capture');
+  await settle(snip.frame);
+  await waitForHint(false);
+
+  await page.mouse.move(x + 21, y + 10);
+  await waitForHint(true);
+  await page.keyboard.press('Meta+Shift+Digit2');
+  await waitForCapture(snip);
+  assert.ok((await page.screenshot({clip: outside})).equals(background), 'The selection excludes the hint');
+  await drag(page, [outside.x - 6, outside.y - 6],
+    [outside.x + outside.width + 24, outside.y + outside.height + 24]);
+  await waitForPin(snip.frame, 3);
+  await settle(snip.frame);
+  assert.ok((await page.screenshot({clip: outside})).equals(background),
+    'The capture must reproduce the pixels under the hint, without the hint itself.');
+  await page.mouse.click(outside.x + 32, outside.y + 8);
+  await waitForPin(snip.frame, 3, {focused: true});
+  await page.keyboard.press('Escape');
+  await waitForPin(snip.frame, 3, {present: false});
   await page.mouse.move(x + 25, y + 9);
   await waitForHint(true);
   const point = [outside.x + 10, outside.y + 5];
@@ -138,7 +167,7 @@ try {
   await windowMenu.locator('#close-app').click();
   await snip.frame.surface().waitFor({state: 'detached'});
   await dockSnip.locator('img[src^="blob:"]').waitFor();
-  console.log('PASS: package icons, Mac screenshot shortcut, delayed permission, Notes and wallpaper captures, and OCR hint click-through.');
+  console.log('PASS: package icons, Mac screenshot shortcut, delayed permission, Notes and wallpaper captures, and OCR hints during cancellation, capture and click-through.');
 } finally {
   await browser.close();
 }

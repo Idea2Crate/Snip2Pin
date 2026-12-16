@@ -10,7 +10,7 @@ use idea2crate_virtual_desktop::desktop::{
 use snip2pin::{
     capture::{CaptureSurface, WindowBounds},
     i18n::{Message, Text},
-    ui::{overlay, pin as pin_view},
+    ui::{overlay, pin as pin_view, tooltip},
 };
 
 pub(super) type CapturePhase = capture::CapturePhase<CaptureRequest, overlay::Selection>;
@@ -31,6 +31,7 @@ impl CaptureHost for BrowserHost {
                 return;
             }
         };
+        tooltip::begin_capture(ctx);
         self.capture_focus = self.focused_pin(ctx);
         ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
         self.session.pins.forget_input(ctx);
@@ -94,6 +95,7 @@ impl BrowserHost {
     }
 
     pub(super) fn finish_capture(&mut self, ctx: &egui::Context) {
+        tooltip::end_capture(ctx);
         self.capture_phase.finish(Some(ctx));
         if let Some(id) = self
             .capture_focus

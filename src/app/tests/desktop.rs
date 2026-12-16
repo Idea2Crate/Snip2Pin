@@ -4374,7 +4374,7 @@ fn shortcut_dismisses_home_hint_before_readback_and_waits_for_a_new_hover() {
     });
     let mut app = app();
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(390.0, 640.0));
-    ui::tooltip::WorkAreas::Desktop(Arc::from([rect]), DESKTOP_UNITS).install(&ctx);
+    platform::viewport_tooltip::configure(&ctx, || Arc::from([rect]));
     let mut input = egui::RawInput {
         screen_rect: Some(rect),
         ..Default::default()
@@ -4401,7 +4401,7 @@ fn shortcut_dismisses_home_hint_before_readback_and_waits_for_a_new_hover() {
     let output = paint(&mut app, vec![]);
     let (&hint, _) = output
         .iter()
-        .find(|(_, v)| v.builder.title.as_deref() == Some(ui::tooltip::WINDOW_TITLE))
+        .find(|(_, v)| v.builder.window_type == Some(egui::X11WindowType::Tooltip))
         .expect("the capture button has a floating hint");
 
     // A shortcut can be delivered without a UI pass or a PointerGone.

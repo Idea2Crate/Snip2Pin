@@ -8,7 +8,7 @@ use crate::{
         ImageText, ImageTextSelection, OcrError, Orientation, PinBitmap, PinClipboard, TextCursor,
         TextRecognition,
     },
-    ui::{pointer::touch_cancelled, tooltip},
+    ui::{pointer::touch_cancelled, tooltip::HoverHint},
 };
 
 #[derive(Clone)]
@@ -156,9 +156,7 @@ pub(super) fn interact(
             return false;
         }
         Some(PinText::ModelMissing) if hover.is_some() => {
-            tooltip::show(response, || {
-                i18n::locale(ctx).text(Text::ImageTextModelMissing).into()
-            });
+            response.hint_with(|| i18n::locale(ctx).text(Text::ImageTextModelMissing).into());
             return false;
         }
         _ => return false,
@@ -170,7 +168,7 @@ pub(super) fn interact(
     if hover.is_some_and(|point| text.hit(to_image * point)) {
         ctx.set_cursor_icon(egui::CursorIcon::Text);
         if !interaction.locked && !ctx.input(|input| input.modifiers.alt) {
-            tooltip::show(response, || {
+            response.hint_with(|| {
                 let modifier = crate::keyboard::alt_label(ctx.os());
                 Text::SelectImageTextHint
                     .with(modifier)

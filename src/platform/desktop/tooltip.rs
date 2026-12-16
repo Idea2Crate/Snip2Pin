@@ -1,7 +1,8 @@
 //! Register the hovered egui control with the system. Native objects stay on
 //! the UI thread, including when a secondary viewport stops being painted.
 use egui::{Context, Rect, Response, ViewportId};
-use std::cell::RefCell;
+use snip2pin::{capture::DESKTOP_UNITS, ui::tooltip};
+use std::{cell::RefCell, sync::Arc};
 
 #[cfg_attr(target_os = "macos", path = "../macos/tooltip.rs")]
 #[cfg_attr(target_os = "windows", path = "../windows/tooltip.rs")]
@@ -11,6 +12,8 @@ mod backend;
 struct Hint {
     owner: ViewportId,
     rect: Rect,
+    scale: f32,
+    width: f32,
     text: String,
 }
 
@@ -44,7 +47,7 @@ impl egui::Plugin for Tooltips {
             }
             *slot = None;
             if let Some(hint) = pending
-                && let Some(tool) = backend::Tool::attach(ctx, hint.rect, &hint.text)
+                && let Some(tool) = hint.attach(ctx)
             {
                 *slot = Some((hint, tool));
             }
@@ -56,29 +59,48 @@ impl egui::Plugin for Tooltips {
     }
 }
 
-pub fn install(ctx: &Context) {
-    ctx.add_plugin(Tooltips::default());
+impl Hint {
+    fn attach(&self, ctx: &Context) -> Option<backend::Tool> {
+        // Deferred viewports have no raw handle. Resolve the window at the
+        // event's screen point and verify its client coordinates in the backend.
+        let (screen, local) = ctx.input(|i| {
+            let point = i.pointer.hover_pos()?;
+            Some((i.viewport().inner_rect?.min + point.to_vec2(), point))
+        })?;
+        backend::Tool::attach(self, screen * self.scale, local * self.scale)
+    }
 }
 
-pub(crate) fn dismiss(ctx: &Context) -> bool {
-    ctx.with_plugin::<Tooltips, _>(|tips| tips.0 = None);
-    ACTIVE.take().is_some()
+pub(crate) fn configure(ctx: &Context, _: impl FnOnce() -> Arc<[Rect]>) {
+    if ctx.plugin_opt::<Tooltips>().is_none() {
+        ctx.add_plugin(Tooltips::default());
+        tooltip::install(ctx, Native);
+    }
 }
 
-pub(crate) fn installed(ctx: &Context) -> bool {
-    ctx.plugin_opt::<Tooltips>().is_some()
-}
+struct Native;
 
-pub(crate) fn register(response: &Response, text: impl FnOnce() -> String) {
-    let ctx = &response.ctx;
-    ctx.with_plugin::<Tooltips, _>(|tips| {
-        tips.0 = Some(Hint {
+impl tooltip::Host for Native {
+    fn dismiss(&self, ctx: &Context) -> bool {
+        ctx.with_plugin::<Tooltips, _>(|tips| tips.0 = None);
+        ACTIVE.take().is_some()
+    }
+
+    fn show(&self, response: &Response, text: String) {
+        let ctx = &response.ctx;
+        let scale = DESKTOP_UNITS.viewport_scale(ctx);
+        let Some(rect) = egui::PopupAnchor::from(response).rect(response.id, ctx) else {
+            return;
+        };
+        let hint = Hint {
             owner: ctx.viewport_id(),
-            rect: ctx
-                .layer_transform_to_global(response.layer_id)
-                .unwrap_or_default()
-                * response.interact_rect,
-            text: text(),
+            rect: rect * scale,
+            scale,
+            width: ctx.global_style().spacing.tooltip_width * scale,
+            text,
+        };
+        ctx.with_plugin::<Tooltips, _>(|tips| {
+            tips.0.get_or_insert(hint);
         });
-    });
+    }
 }

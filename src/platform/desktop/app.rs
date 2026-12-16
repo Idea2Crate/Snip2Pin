@@ -411,9 +411,7 @@ impl Snip2Pin {
             message = Some(error.clone());
         }
         let displays = displays.unwrap_or_default();
-        ui::tooltip::install(&cc.egui_ctx);
-        ui::tooltip::WorkAreas::Desktop(platform::pin_work_areas(&displays).into(), DESKTOP_UNITS)
-            .install(&cc.egui_ctx);
+        platform::tooltip::configure(&cc.egui_ctx, || platform::pin_work_areas(&displays).into());
         let layers: BTreeMap<_, _> = displays
             .into_iter()
             .map(|display| (display.id, Layer::idle(display, 0)))

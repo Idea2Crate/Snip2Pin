@@ -14,7 +14,7 @@ default-members = ["."]
 resolver = "3"
 
 [workspace.dependencies]
-idea2crate-virtual-desktop = { git = "https://github.com/Idea2Crate/Idea2Crate", rev = "d0221014d53af6e545cb0f59785e4664b461bcd6", version = "=1.0.0-alpha.3", features = ["launcher"] }
+idea2crate-virtual-desktop = { git = "https://github.com/Idea2Crate/Idea2Crate", rev = "5c56a7d7e4c8799cba0a9cf24d39df367391853e", version = "=1.0.0-alpha.4", features = ["launcher"] }
 
 [features]
 # Separate identity for local macOS installs; never enabled by release packaging.

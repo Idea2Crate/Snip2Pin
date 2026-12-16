@@ -1,42 +1,16 @@
 //! AppKit tracks mouse entry, inactivity, occlusion and the lifetime of the help tag.
 #![allow(unsafe_code)]
 
-use std::ffi::c_void;
-
-use egui::{Context, Rect};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
-use objc2_app_kit::{NSApplication, NSScreen, NSToolTipTag, NSView, NSViewToolTipOwner, NSWindow};
-use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
-
-define_class!(
-    // SAFETY: NSObject has no further subclass requirements. The owner and its
-    // string live on the AppKit thread for the duration of the registration.
-    #[unsafe(super(NSObject))]
-    #[name = "Snip2PinTooltipOwner"]
-    #[thread_kind = MainThreadOnly]
-    #[ivars = Retained<NSString>]
-    struct Owner;
-
-    unsafe impl NSObjectProtocol for Owner {}
-
-    unsafe impl NSViewToolTipOwner for Owner {
-        #[unsafe(method_id(view:stringForToolTip:point:userData:))]
-        unsafe fn tooltip_text(
-            &self,
-            _view: &NSView,
-            _tag: NSToolTipTag,
-            _point: NSPoint,
-            _data: *mut c_void,
-        ) -> Retained<NSString> {
-            self.ivars().clone()
-        }
-    }
-);
+use super::Hint;
+use egui::{Pos2, Rect};
+use objc2::{MainThreadMarker, rc::Retained};
+use objc2_app_kit::{NSApplication, NSScreen, NSToolTipTag, NSView, NSWindow};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 pub(super) struct Tool {
     view: Retained<NSView>,
     tag: NSToolTipTag,
-    _owner: Retained<Owner>,
+    _owner: Retained<NSString>,
 }
 
 impl Drop for Tool {
@@ -46,26 +20,18 @@ impl Drop for Tool {
 }
 
 impl Tool {
-    pub(super) fn attach(ctx: &Context, rect: Rect, text: &str) -> Option<Self> {
+    pub(super) fn attach(hint: &Hint, desktop: Pos2, mut local: Pos2) -> Option<Self> {
         let thread = MainThreadMarker::new()?;
-        // Deferred egui viewports do not expose a raw handle. Resolve only the
-        // local event position and require an AppKit window of this application.
-        let (desktop, local) = ctx.input(|i| {
-            let point = i.pointer.hover_pos()?;
-            Some((i.viewport().inner_rect?.min + point.to_vec2(), point))
-        })?;
-        let scale = ctx.zoom_factor();
         let primary = NSScreen::screens(thread).firstObject()?.frame();
         let screen = NSPoint::new(
-            f64::from(desktop.x * scale),
-            primary.origin.y + primary.size.height - f64::from(desktop.y * scale),
+            f64::from(desktop.x),
+            primary.origin.y + primary.size.height - f64::from(desktop.y),
         );
         let number = NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(screen, 0, thread);
         let window = NSApplication::sharedApplication(thread).windowWithWindowNumber(number)?;
         let view = window.contentView()?;
         let point = view.convertPoint_fromView(window.convertPointFromScreen(screen), None);
-        let mut rect = rect * scale;
-        let mut local = local * scale;
+        let mut rect = hint.rect;
         if !view.isFlipped() {
             let height = view.bounds().size.height as f32;
             local.y = height - local.y;
@@ -80,17 +46,15 @@ impl Tool {
             NSPoint::new(rect.min.x.into(), rect.min.y.into()),
             NSSize::new(rect.width().into(), rect.height().into()),
         );
-        let owner = Owner::alloc(thread).set_ivars(NSString::from_str(text));
-        // SAFETY: The initialized owner implements NSViewToolTipOwner. The tag
-        // is removed before we release either object. No userData is passed.
-        unsafe {
-            let owner: Retained<Owner> = msg_send![super(owner), init];
-            let tag = view.addToolTipRect_owner_userData(bounds, &owner, std::ptr::null_mut());
-            Some(Self {
-                view,
-                tag,
-                _owner: owner,
-            })
-        }
+        let owner = NSString::from_str(&hint.text);
+        // SAFETY: AppKit accepts NSString as a tooltip owner and does not retain
+        // it. Drop removes the tag before releasing the string and its view.
+        let tag =
+            unsafe { view.addToolTipRect_owner_userData(bounds, &owner, std::ptr::null_mut()) };
+        Some(Self {
+            view,
+            tag,
+            _owner: owner,
+        })
     }
 }

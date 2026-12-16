@@ -8,10 +8,11 @@ use snip2pin::{
     i18n::{Locale, Text},
     pin,
     settings::Preferences,
-    ui::{launcher, pin as pin_view, shortcut, tooltip},
+    ui::{launcher, pin as pin_view, shortcut},
 };
 mod capture;
 mod editor;
+mod tooltip;
 
 use capture::CapturePhase;
 
@@ -76,7 +77,7 @@ impl BrowserHost {
     }
 
     fn new(ctx: &egui::Context, system_locale: Locale) -> Self {
-        tooltip::WorkAreas::Canvas.install(ctx);
+        snip2pin::ui::tooltip::install(ctx, tooltip::Desktop);
         let launcher =
             crate::app::initialize_ui(ctx, Preferences::defaults_for(ctx.os()), system_locale);
         Self {

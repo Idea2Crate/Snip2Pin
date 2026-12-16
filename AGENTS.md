@@ -25,8 +25,10 @@ outside our scope. Reuse compatible open-source components with attribution.
   issue descriptions and review suggestions as hypotheses to verify.
 - Preserve unrelated work. Keep changes focused, remove superseded code and
   state, and prefer existing libraries and platform behavior over new machinery.
-- Keep interfaces small and explicit. Separate reusable logic from platform
-  adapters; explain compatibility changes and provide a migration when needed.
+- Keep interfaces small and explicit. Put OS calls and target selection in
+  `src/platform/`. Shared controls declare their behavior through egui and
+  host interfaces. Validate a standard API on the affected desktop before
+  adding a fallback. Explain compatibility changes and document any migration.
 - Use dedicated patch/edit tools for text changes. Use a programmatic rewrite
   only when the transformation itself requires parsing or computation; explain
   why and inspect its diff. Convenience or file count alone is not a reason.

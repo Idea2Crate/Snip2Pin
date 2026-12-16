@@ -1,6 +1,7 @@
 //! Common Controls owns placement, hover timing and mouse tracking.
 #![allow(unsafe_code)]
-use egui::{Context, Rect};
+use super::Hint;
+use egui::Pos2;
 use std::ptr::{from_ref, null, null_mut};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
@@ -29,21 +30,13 @@ impl Drop for Tool {
 }
 
 impl Tool {
-    pub(super) fn attach(ctx: &Context, rect: Rect, text: &str) -> Option<Self> {
-        let scale = ctx.pixels_per_point();
-        let (point, local) = ctx.input(|i| {
-            let point = i.pointer.hover_pos()?;
-            Some((
-                (i.viewport().inner_rect?.min + point.to_vec2()) * scale,
-                point * scale,
-            ))
-        })?;
+    pub(super) fn attach(hint: &Hint, point: Pos2, local: Pos2) -> Option<Self> {
         let screen = POINT {
             x: point.x.round() as i32,
             y: point.y.round() as i32,
         };
         let mut client = screen;
-        let rect = rect * scale;
+        let rect = hint.rect;
         // SAFETY: Resolve only the point of an egui mouse event. The checked
         // HWND belongs to our GUI thread. Structures live through synchronous
         // calls and the UTF-16 text stays valid until the control is destroyed.
@@ -61,7 +54,7 @@ impl Tool {
                 dwICC: ICC_BAR_CLASSES,
             });
             let window = CreateWindowExW(
-                WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT,
                 TOOLTIPS_CLASSW,
                 null(),
                 WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
@@ -80,11 +73,16 @@ impl Tool {
             let mut tool = Self {
                 window,
                 owner,
-                text: text.encode_utf16().chain([0]).collect(),
+                text: hint.text.encode_utf16().chain([0]).collect(),
             };
+            // Forwarding to the owner (TTF_TRANSPARENT) loses the first click
+            // on a different control. Let Windows hit-test the actual target.
+            if SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA) == 0 {
+                return None;
+            }
             let info = TTTOOLINFOW {
                 cbSize: size_of::<TTTOOLINFOW>() as u32,
-                uFlags: TTF_SUBCLASS | TTF_TRANSPARENT,
+                uFlags: TTF_SUBCLASS,
                 hwnd: owner,
                 uId: 1,
                 rect: RECT {
@@ -99,8 +97,7 @@ impl Tool {
             if SendMessageW(window, TTM_ADDTOOLW, 0, from_ref(&info) as isize) == 0 {
                 return None;
             }
-            let width = ctx.global_style().spacing.tooltip_width * scale;
-            SendMessageW(window, TTM_SETMAXTIPWIDTH, 0, width as isize);
+            SendMessageW(window, TTM_SETMAXTIPWIDTH, 0, hint.width as isize);
             // The move which entered this rect predates TTF_SUBCLASS. Relay it
             // once so even a pointer that immediately stops triggers the timer.
             let event = MSG {
