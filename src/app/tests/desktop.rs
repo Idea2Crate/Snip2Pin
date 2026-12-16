@@ -513,6 +513,18 @@ fn missing_permission_keeps_capture_idle_and_opens_an_actionable_home() {
     assert_eq!(app.permission, ScreenPermission::Granted);
 }
 
+fn assert_idle_layer(output: &egui::FullOutput, id: ViewportId) {
+    let layer = output.viewport_output.get(&id);
+    assert_eq!(layer.is_none(), cfg!(target_os = "linux"));
+    if let Some(layer) = layer {
+        assert_eq!(layer.builder.transparent, Some(true));
+        assert_eq!(layer.builder.mouse_passthrough, Some(true));
+        assert_eq!(layer.builder.active, Some(false));
+        assert_ne!(layer.builder.fullscreen, Some(true));
+        assert!(!layer.commands.contains(&ViewportCommand::Focus));
+    }
+}
+
 #[test]
 fn background_bootstrap_keeps_capture_layers_available_without_painting_home() {
     let ctx = egui::Context::default();
@@ -551,11 +563,18 @@ fn background_bootstrap_keeps_capture_layers_available_without_painting_home() {
             .commands
             .contains(&ViewportCommand::Visible(false))
     );
-    let layer = &output.viewport_output[&layer_id(display_id)];
-    assert_eq!(layer.builder.transparent, Some(true));
-    assert_eq!(layer.builder.mouse_passthrough, Some(true));
-    assert_eq!(layer.builder.active, Some(false));
-    assert_ne!(layer.builder.fullscreen, Some(true));
+    assert_idle_layer(&output, layer_id(display_id));
+
+    // Reissuing a visibility command schedules yet another root repaint.
+    let mut idle = ctx.run_ui(egui::RawInput::default(), |ui| {
+        assert!(!app.prepare_home(ui.ctx()));
+    });
+    idle.textures_delta.clear();
+    assert!(
+        !idle.viewport_output[&ViewportId::ROOT]
+            .commands
+            .contains(&ViewportCommand::Visible(false))
+    );
 }
 
 #[test]
@@ -659,10 +678,10 @@ fn screen_layers_are_visible_only_for_capture_or_recovery_notice() {
     let visible = |app: &Snip2Pin| {
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.show_layers(ui.ctx()));
         output.textures_delta.clear();
-        output.viewport_output[&layer_id(0)]
-            .builder
-            .visible
-            .unwrap_or(true)
+        output
+            .viewport_output
+            .get(&layer_id(0))
+            .is_some_and(|v| v.builder.visible != Some(false))
     };
     assert!(!visible(&app), "an idle layer must not occupy the desktop");
     let request = app.start_capture_request();
@@ -693,7 +712,7 @@ fn screen_layers_are_visible_only_for_capture_or_recovery_notice() {
 }
 
 #[test]
-fn selection_layer_does_not_retry_native_position_changes() {
+fn selection_layer_positions_once_and_waits_for_pointer_entry_on_x11() {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);
     let mut app = app();
@@ -709,12 +728,18 @@ fn selection_layer_does_not_retry_native_position_changes() {
     for index in 0..3 {
         let mut input = egui::RawInput {
             viewport_id: viewport,
+            focused: index == 2,
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(680.0, 420.0),
             )),
             ..Default::default()
         };
+        if index == 1 {
+            input
+                .events
+                .push(egui::Event::PointerMoved(egui::pos2(40.0, 40.0)));
+        }
         input.viewports.insert(
             viewport,
             egui::ViewportInfo {
@@ -733,6 +758,20 @@ fn selection_layer_does_not_retry_native_position_changes() {
             .filter(|command| matches!(command, ViewportCommand::OuterPosition(_)))
             .count();
         assert_eq!(count, usize::from(index == 0));
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            output.platform_output.cursor_icon == egui::CursorIcon::Crosshair,
+            index == 2,
+            "the crosshair means Esc will reach the selection"
+        );
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            output.viewport_output[&viewport]
+                .commands
+                .contains(&ViewportCommand::Focus),
+            index == 1,
+            "focus once after the layer receives pointer input"
+        );
     }
 }
 
@@ -1057,12 +1096,7 @@ fn display_changes_cancel_capturing_and_selecting_without_losing_existing_pins()
             !output.viewport_output.contains_key(&layer_id(9)),
             "the backend must retire the removed display viewport"
         );
-        assert_eq!(
-            output.viewport_output[&app.layers[&0].viewport_id()]
-                .builder
-                .mouse_passthrough,
-            Some(true)
-        );
+        assert_idle_layer(&output, app.layers[&0].viewport_id());
         assert!(
             !output
                 .platform_output
@@ -1072,6 +1106,14 @@ fn display_changes_cancel_capturing_and_selecting_without_losing_existing_pins()
         );
         // The old native callback must not focus, reposition or revive a layer.
         let viewport = layer_id(9);
+        if !selecting {
+            assert_idle_layer(&old, viewport);
+            if !old.viewport_output.contains_key(&viewport) {
+                // No callback can survive if the host never mapped an idle layer.
+                assert!(app.events.try_recv().is_err());
+                continue;
+            }
+        }
         let mut input = egui::RawInput {
             viewport_id: viewport,
             ..Default::default()
@@ -1126,11 +1168,10 @@ fn display_notification_during_refresh_keeps_replacement_layers_stale() {
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.show_layers(ui.ctx()));
     output.textures_delta.clear();
     let stale = app.layers[&0].viewport_id();
-    assert_eq!(output.viewport_output[&stale].builder.visible, Some(false));
-    assert_eq!(
-        output.viewport_output[&stale].builder.mouse_passthrough,
-        Some(true)
-    );
+    assert_idle_layer(&output, stale);
+    if let Some(layer) = output.viewport_output.get(&stale) {
+        assert_eq!(layer.builder.visible, Some(false));
+    }
     let mut frame = eframe::Frame::_new_kittest();
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
         eframe::App::logic(&mut app, ui.ctx(), &mut frame);
@@ -1282,12 +1323,7 @@ fn display_reconfiguration_clears_every_capture_and_hint_state() {
             assert!(!output.viewport_output.contains_key(&old_viewport));
             for layer in app.layers.values() {
                 assert!(layer.selection.is_none());
-                assert_eq!(
-                    output.viewport_output[&layer.viewport_id()]
-                        .builder
-                        .mouse_passthrough,
-                    Some(true)
-                );
+                assert_idle_layer(&output, layer.viewport_id());
             }
             assert!(
                 app.capture_worker.is_none(),
@@ -1437,7 +1473,10 @@ fn display_notification_cannot_republish_a_highlight_from_the_old_capture() {
         current, viewport,
         "the new idle layer must not reuse the old painted window"
     );
-    assert!(!highlighted(&paint(&app, current)));
+    assert_idle_layer(&cleared, current);
+    if cleared.viewport_output.contains_key(&current) {
+        assert!(!highlighted(&paint(&app, current)));
+    }
 }
 
 #[test]
@@ -1569,12 +1608,7 @@ fn display_change_releases_input_even_when_home_only_runs_logic() {
     });
     complete.textures_delta.clear();
     assert!(!complete.viewport_output.contains_key(&layer_id(9)));
-    assert_eq!(
-        complete.viewport_output[&app.layers[&0].viewport_id()]
-            .builder
-            .mouse_passthrough,
-        Some(true)
-    );
+    assert_idle_layer(&complete, app.layers[&0].viewport_id());
     assert!(!app.home_visible, "hot-plug must not activate Home");
 }
 
@@ -1797,7 +1831,9 @@ fn clicking_a_recognized_window_pins_and_copies_the_frozen_region_once() {
         let mut layer = ctx.run_ui(input, |ui| paint(ui));
         layer.textures_delta.clear();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            eframe::App::logic(&mut app, ui.ctx(), &mut eframe::Frame::_new_kittest());
+            let mut frame = eframe::Frame::_new_kittest();
+            eframe::App::logic(&mut app, ui.ctx(), &mut frame);
+            eframe::App::ui(&mut app, ui, &mut frame);
         });
         output.textures_delta.clear();
         assert!(output.platform_output.commands.is_empty());
@@ -3122,6 +3158,10 @@ fn unlock_notice_uses_the_pointed_display_layer_without_focus_or_capture() {
         let mut setup = ctx.run_ui(egui::RawInput::default(), |ui| app.show_layers(ui.ctx()));
         setup.textures_delta.clear();
         for (&id, layer) in &app.layers {
+            if cfg!(target_os = "linux") && target.is_some_and(|target| id != target) {
+                assert!(!setup.viewport_output.contains_key(&layer_id(id)));
+                continue;
+            }
             let viewport = &setup.viewport_output[&layer_id(id)];
             assert_eq!(viewport.builder.mouse_passthrough, Some(true));
             assert_eq!(viewport.builder.active, Some(false));
@@ -3435,12 +3475,9 @@ fn notice_logic_only_start_publishes_the_callback_before_child_paint() {
         output.textures_delta.clear();
         output
     };
-    let _ = paint(
-        old.viewport_output[&layer_id(0)]
-            .viewport_ui_cb
-            .as_ref()
-            .unwrap(),
-    );
+    if let Some(idle) = old.viewport_output.get(&layer_id(0)) {
+        let _ = paint(idle.viewport_ui_cb.as_ref().unwrap());
+    }
     assert!(
         app.events
             .try_iter()
@@ -3543,6 +3580,10 @@ fn notice_logic_only_start_publishes_the_callback_before_child_paint() {
         eframe::App::ui(&mut app, ui, &mut frame);
     });
     cleared.textures_delta.clear();
+    if cfg!(target_os = "linux") {
+        assert!(!cleared.viewport_output.contains_key(&layer_id(0)));
+        return;
+    }
     assert!(
         cleared.viewport_output[&layer_id(0)]
             .commands

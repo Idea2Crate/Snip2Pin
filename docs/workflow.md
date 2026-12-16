@@ -317,8 +317,9 @@ VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ npm run test:desktops --prefix tests/
 | x86_64-unknown-linux-gnu | tar.gz、`.deb` | 动态库依赖、版本、Debian 元数据、命令执行权限及两种格式的有效载荷一致性 |
 
 macOS 最低部署目标为 13.0；最低系统仍须真实机器验收。Linux 构建基线为 Ubuntu
-24.04（glibc 2.39），不承诺可在更旧系统直接运行；Wayland 的置顶、快捷键和定位
-能力取决于合成器。`.deb` 在同一 Ubuntu 24.04 runner 上由 `dpkg-shlibdeps` 推导 ELF
+24.04（glibc 2.39），不承诺可在更旧系统直接运行。当前 Linux 截图后端通过 X11 枚举显示器。
+Wayland 会话需要 XWayland，使用应用内快捷键，截图、置顶与定位还取决于桌面环境。
+`.deb` 在同一 Ubuntu 24.04 runner 上由 `dpkg-shlibdeps` 推导 ELF
 依赖，并声明运行时加载的桌面库。不同 Debian 版本的兼容性需分别验收。
 
 `.deb` 的 `/usr/share/doc/snip2pin/copyright` 包含对应源码提交、项目许可证及第三方声明原文。

@@ -27,12 +27,11 @@ impl Snip2Pin {
             for layer in self.layers.values_mut() {
                 layer.paint_pending = true;
             }
-            Self::request_layer_update(ctx);
         }
         for layer in self.layers.values() {
             ctx.request_repaint_of(layer.viewport_id());
         }
-        ctx.request_repaint_of(ViewportId::ROOT);
+        Self::request_layer_update(ctx);
     }
 
     pub(super) fn layer_report(
@@ -241,6 +240,11 @@ impl Snip2Pin {
             let pointer_display = self.active_display == Some(display_id);
             let display = layer.display.clone();
             let hint_area = presentation.and_then(|p| p.areas.get(&display_id).copied());
+            if layer_window::IDLE_VISIBILITY.is_none() && selection.is_none() && hint_area.is_none()
+            {
+                positioned.store(false, Ordering::Release);
+                continue;
+            }
             let hint_panel = presentation.and_then(|p| p.ready.get(&display_id).copied());
             let pending = presentation
                 .filter(|p| p.needs_frame(display_id))
@@ -263,7 +267,7 @@ impl Snip2Pin {
                 .with_window_type(egui::X11WindowType::Dock)
                 .with_visible(
                     current
-                        && (layer_window::RETAIN_IDLE
+                        && (layer_window::IDLE_VISIBILITY == Some(true)
                             || (active && !preparing_capture)
                             || hint_panel.is_some()),
                 );
@@ -273,9 +277,11 @@ impl Snip2Pin {
                     .with_position(bounds.min)
                     .with_inner_size(bounds.size());
             }
-            ctx.show_viewport_deferred(
+            layer_window::show(
+                ctx,
                 viewport_id,
                 builder.with_mouse_passthrough(!active || preparing_capture),
+                active && self.layers.len() > 1,
                 move |ui, _| {
                     if retire_stale_layer(ui.ctx(), display_generation, &current_display_generation)
                     {
@@ -368,6 +374,8 @@ impl Snip2Pin {
                         if preparing_capture {
                             overlay::prepare(ui, &selection, pointer_display);
                             report_frame(ui, display_bounds);
+                        } else if !layer_window::input_ready(ui, &mut selection, pointer_display) {
+                            overlay::prepare(ui, &selection, false);
                         } else if let Some(action) =
                             overlay::show(ui, &mut selection, pointer_display)
                         {
