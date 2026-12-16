@@ -1,11 +1,61 @@
 //! Shared pointer hints for native windows and the virtual desktop.
 use egui::{
-    Frame, Rect, Response, TextStyle, Tooltip, ViewportBuilder, ViewportId, emath::RectAlign,
+    Context, Frame, Id, Rect, Response, TextStyle, Tooltip, ViewportBuilder, ViewportCommand,
+    ViewportId, emath::RectAlign,
 };
 
 pub use crate::platform::tooltip::WorkAreas;
 
 pub const WINDOW_TITLE: &str = "Snip2Pin · Tooltip";
+
+fn hint_id(owner: ViewportId) -> ViewportId {
+    ViewportId::from_hash_of(("pointer-tooltip", owner))
+}
+
+#[derive(Clone, Copy)]
+enum Suppression {
+    Capturing,
+    UntilMovement(f64),
+}
+
+fn suppression_key() -> Id {
+    Id::unique("tooltip-suppression")
+}
+
+/// Hide even the hints whose owner currently runs logic without painting.
+/// A true result means the host needs to apply window commands before readback.
+pub fn begin_capture(ctx: &Context) -> bool {
+    ctx.data_mut(|d| d.insert_temp(suppression_key(), Suppression::Capturing));
+    let owners = ctx.input(|i| {
+        let windows = &i.raw.viewports;
+        windows
+            .keys()
+            .copied()
+            .filter(|&id| windows.contains_key(&hint_id(id)))
+            .collect::<Vec<_>>()
+    });
+    for &owner in &owners {
+        ctx.send_viewport_cmd_to(hint_id(owner), ViewportCommand::Visible(false));
+        ctx.send_viewport_cmd_to(owner, ViewportCommand::RequestPaintWhileHidden);
+    }
+    !owners.is_empty()
+}
+
+pub fn end_capture(ctx: &Context) {
+    let now = ctx.input(|input| input.time);
+    ctx.data_mut(|d| d.insert_temp(suppression_key(), Suppression::UntilMovement(now)));
+}
+
+fn suppressed(ctx: &Context, owner: ViewportId) -> bool {
+    match ctx.data(|d| d.get_temp::<Suppression>(suppression_key())) {
+        Some(Suppression::Capturing) => true,
+        Some(Suppression::UntilMovement(end)) => ctx.input_for(owner, |i| {
+            // Each window retains its own last pointer event.
+            i.pointer.time_since_last_movement() >= (i.time - end) as f32
+        }),
+        None => false,
+    }
+}
 
 pub(crate) trait HoverHint {
     fn hint(self, text: impl Into<String>) -> Self;
@@ -20,7 +70,12 @@ impl HoverHint for Response {
 
 pub(crate) fn show(response: &Response, text: impl FnOnce() -> String) {
     let ctx = &response.ctx;
-    if !response.hovered() || !response.enabled() || ctx.input(|input| input.pointer.any_down()) {
+    let owner = ctx.viewport_id();
+    if !response.hovered()
+        || !response.enabled()
+        || suppressed(ctx, owner)
+        || ctx.input(|input| input.pointer.any_down() || input.viewport().visible() == Some(false))
+    {
         return;
     }
     let style = ctx.global_style();
@@ -41,9 +96,12 @@ pub(crate) fn show(response: &Response, text: impl FnOnce() -> String) {
         return;
     };
 
-    let id = ViewportId::from_hash_of(("pointer-tooltip", ctx.viewport_id()));
+    let id = hint_id(owner);
     let visible = ctx.input(|input| input.raw.viewports.contains_key(&id));
     if !visible && !Tooltip::should_show_tooltip(response, false) {
+        return;
+    }
+    if !crate::platform::tooltip::is_frontmost(ctx, anchor) {
         return;
     }
 
@@ -89,6 +147,10 @@ pub(crate) fn show(response: &Response, text: impl FnOnce() -> String) {
         .with_position(position)
         .with_inner_size(size);
     ctx.show_viewport_deferred(id, builder, move |ui, _| {
+        if suppressed(ui.ctx(), owner) {
+            ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false));
+            return;
+        }
         // Let the native host apply the floating window level after creation.
         if ui.ctx().cumulative_frame_nr() == 0 {
             ui.ctx().request_repaint_of(ViewportId::ROOT);

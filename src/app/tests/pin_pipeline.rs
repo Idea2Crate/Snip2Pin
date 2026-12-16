@@ -105,6 +105,33 @@ fn text_hint_escapes_a_small_pin_and_stays_on_the_pointed_display() {
     assert_eq!(hint.builder.active, Some(false));
     assert_eq!(hint.builder.mouse_passthrough, Some(true));
     assert!(geometry(&output, 1).is_empty());
+
+    // Another window can cover a stationary pointer without a PointerGone.
+    let mut covered = input(1, rect, scale, vec![egui::Event::WindowFocused(false)]);
+    covered.focused = false;
+    let source = covered.viewports.get_mut(&pin_id(1)).unwrap();
+    source.focused = Some(false);
+    source.occluded = Some(true);
+    assert!(
+        !paint_pin(&app, &ctx, covered.clone())
+            .viewport_output
+            .contains_key(id),
+        "a covered pin must retire its floating tooltip"
+    );
+    covered.events = vec![egui::Event::PointerMoved(point)];
+    assert!(
+        !paint_pin(&app, &ctx, covered.clone())
+            .viewport_output
+            .contains_key(id),
+        "stale movement over a hidden pin must not recreate the tooltip"
+    );
+    covered.viewports.get_mut(&pin_id(1)).unwrap().occluded = Some(false);
+    assert!(
+        paint_pin(&app, &ctx, covered)
+            .viewport_output
+            .contains_key(id),
+        "a visible pin can be hovered without keyboard focus"
+    );
     let gone = frame(vec![egui::Event::PointerGone]);
     assert!(!gone.viewport_output.contains_key(id));
 }

@@ -4365,6 +4365,84 @@ fn home_frame(
 }
 
 #[test]
+fn shortcut_dismisses_home_hint_before_readback_and_waits_for_a_new_hover() {
+    let ctx = egui::Context::default();
+    ctx.set_embed_viewports(false);
+    ctx.global_style_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    let mut app = app();
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(390.0, 640.0));
+    ui::tooltip::WorkAreas::Desktop(Arc::from([rect]), DESKTOP_UNITS).install(&ctx);
+    let mut input = egui::RawInput {
+        screen_rect: Some(rect),
+        ..Default::default()
+    };
+    input
+        .viewports
+        .get_mut(&ViewportId::ROOT)
+        .unwrap()
+        .inner_rect = Some(rect);
+    let paint = |app: &mut Snip2Pin, events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..input.clone()
+            },
+            |ui| eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest()),
+        );
+        output.textures_delta.clear();
+        output.viewport_output
+    };
+    let hover = egui::Event::PointerMoved(egui::pos2(195.0, 150.0));
+    paint(&mut app, vec![]);
+    paint(&mut app, vec![hover.clone()]);
+    let output = paint(&mut app, vec![]);
+    let (&hint, _) = output
+        .iter()
+        .find(|(_, v)| v.builder.title.as_deref() == Some(ui::tooltip::WINDOW_TITLE))
+        .expect("the capture button has a floating hint");
+
+    // A shortcut can be delivered without a UI pass or a PointerGone.
+    let mut hidden = input.clone();
+    hidden.viewports.insert(hint, egui::ViewportInfo::default());
+    hidden
+        .viewports
+        .get_mut(&ViewportId::ROOT)
+        .unwrap()
+        .occluded = Some(true);
+    queue_shortcut(
+        app.session.launcher.preferences.binding.0.id(),
+        &app.sender,
+        &ctx,
+    );
+    let output = ctx.run_logic(&hidden, |ctx| {
+        eframe::App::logic(&mut app, ctx, &mut eframe::Frame::_new_kittest());
+    });
+    assert!(app.phase.active());
+    assert!(
+        output
+            .viewport_commands
+            .get(&hint)
+            .is_some_and(|commands| commands.contains(&ViewportCommand::Visible(false)))
+    );
+    assert!(
+        app.capture_worker.is_none(),
+        "hide the hint before reading pixels"
+    );
+    assert!(!paint(&mut app, vec![hover.clone()]).contains_key(&hint));
+    app.cancel_capture(&ctx);
+    // The read queued by the shortcut must be harmless after cancellation.
+    let _ = ctx.run_logic(&input, |ctx| {
+        eframe::App::logic(&mut app, ctx, &mut eframe::Frame::_new_kittest());
+    });
+    assert!(app.capture_worker.is_none());
+    assert!(!paint(&mut app, vec![]).contains_key(&hint));
+    assert!(paint(&mut app, vec![hover]).contains_key(&hint));
+}
+
+#[test]
 fn queued_shortcuts_from_a_cancelled_recording_cannot_act_or_complete_a_new_recording() {
     for (recovery, restart) in [(false, false), (true, false), (false, true), (true, true)] {
         let ctx = egui::Context::default();

@@ -29,9 +29,11 @@ impl CaptureHost for Snip2Pin {
         let id = self.start_capture_request();
         self.close_pin_menu(ctx);
         self.session.message = None;
-        if let Err(error) = self.request_capture(id, ctx) {
-            self.session.message = Some(error);
-            self.reset_capture(ctx);
+        if ui::tooltip::begin_capture(ctx) {
+            // The window commands from this pass must reach the OS first.
+            let _ = self.sender.send(Event::ReadDesktop(id));
+        } else {
+            self.read_desktop(id, ctx);
         }
         ctx.request_repaint_of(ViewportId::ROOT);
     }
@@ -42,6 +44,15 @@ impl CaptureHost for Snip2Pin {
 }
 
 impl Snip2Pin {
+    pub(super) fn read_desktop(&mut self, id: u64, ctx: &egui::Context) {
+        if matches!(self.phase, Phase::Reading(current) if current == id)
+            && let Err(error) = self.request_capture(id, ctx)
+        {
+            self.session.message = Some(error);
+            self.reset_capture(ctx);
+        }
+    }
+
     pub(super) fn request_capture(&mut self, id: u64, ctx: &egui::Context) -> Result<(), Message> {
         let isolated = self.uses_test_fixtures();
         let worker = match &mut self.capture_worker {
@@ -108,6 +119,9 @@ impl Snip2Pin {
     }
 
     pub(super) fn reset_capture(&mut self, ctx: &egui::Context) {
+        if self.phase.active() {
+            ui::tooltip::end_capture(ctx);
+        }
         drop(self.release_layer_presentation());
         ctx.set_cursor_icon(egui::CursorIcon::Default);
         if let Some(worker) = &self.capture_worker {
