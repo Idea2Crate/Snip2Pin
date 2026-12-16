@@ -1,68 +1,65 @@
 # Snip2Pin 实现与结构
 
-## 需求理解与实现
+先写清用户要完成的操作与可观察结果。需求、评审意见或方案互相冲突时，说明依据并确认后再改有争议的部分，其余工作继续。优先复用系统和框架能力，共同规则只实现一次，平台差异留在适配层。
 
-- 实现前先弄清用户要解决什么问题、为什么需要这个行为，以及怎样才算使用顺畅。区分用户的目标与用户提出的具体做法，不能把具体做法当成需求的全部；实现和验证都要围绕目标展开。
-- 新方案或评审建议与用户先前指令、已确认需求冲突时，说明冲突、依据与推荐方案，向用户确认；确认前不实施冲突部分，其他独立工作继续。不能擅自覆盖旧要求，也不能仅因旧要求而默认否决新方案。
-- PR 标题保持简短；正文和进度评论只列出问题列表、修复列表，面向不了解内部沟通的贡献者，不展开调试过程或堆叠实现细节。技术评审发现放在对应 PR 评论中；仓库文档只保留当前使用方法、开发命令、架构与长期维护规范。
-- 公开引用 commit、PR、Issue、CI 运行或代码位置时使用可点击链接，便于追溯；commit 用短 SHA 作链接文字并指向完整 SHA，PR／Issue 使用编号作链接文字。发布前确认链接目标真实存在。
-- 不得将聊天内容、指令原文、个人信息、偏好与授权经过、本地调试细节、操作／安装记录、内部协作过程、agent 角色或模型配置写入公开 PR、Issue、提交说明等。公开内容须先提炼为必要的项目技术信息，不直接复制对话或内部评审报告；验收仅记录提交、平台、场景和技术结论。
-- 方案必须考虑通用性和可维护性，覆盖不同平台、显示器布局、DPI、缩放比例、图片尺寸和边缘位置。把共同规则封装在合适的模块中，平台差异留在适配层；保持项目简洁，不为假设中的需求增加抽象或功能。
-- 禁止通过硬编码位置、偏移量或针对某个场景的特殊数值修补现象。坐标和布局应从实际边界及统一的坐标换算推导，样式参数和阈值应有明确含义并集中管理。仅把散落数字改成常量，不能代替对模型和计算方式的改进。
-- 出现偏移或位置异常时，先定位坐标单位、DPI、缩放、窗口边框、原生系统约束及生命周期中的根因。不得用反复移动、缩放、重试或轮询来掩盖错误；之前用定位重试补偿偏移既未解决根因，又引入了死循环问题，不能再采用这种做法。
-- 验证用户最终能否完成操作，而不只验证中间数值或某个分支。涉及窗口行为时，检查真实的平台约束和完整交互路径；布局计算正确或隐藏窗口能设置位置，不代表用户拖动时一定正确。明确区分自动化验证与用户实际交互验证，发现缺口时补足测试。
-- 单元测试不新增依赖界面翻译字面值的断言。浏览器端到端测试使用项目 i18n 键定位或校验本地化控件，并显式设置浏览器语言。
-- 确认原始问题真正消失前不得合并或启用自动合并，证据不足的修复保持 Draft PR。闪烁、跳动、瞬时偏移须验证可见原生窗口连续操作的中间帧；自动检查、网页或隐藏缓冲区测试通过不能视为真实交互通过。用户不允许操控屏幕时先安装验证构建，等待用户明确确认；仍能复现就继续修复，不先合入或宣称完成。验收记录关联具体提交，后续影响该行为的改动须重新验证。
-- 原生窗口是当前几何的唯一权威；Rust 保留不可变原图、翻转方向和初始放置。主体拖动及边缘缩放交给系统，不缓存或补偿预计的窗口位置。显式键盘、滚轮和触摸板命令根据实际几何计算一次调整，跨 DPI 先统一单位；提交裁剪以一次原生窗口边界更新完成。
-- macOS 原生拖动使用所属窗口的原始鼠标按下事件，不能在延迟重绘后用 `NSApplication.currentEvent` 代替。应用内监听仅保留一次有效按下，松开或消费后释放；请求匹配原始按下点并绑定该次按下的代际和目标窗口，过期请求不能消费后来的点击。不安装全局监听，不吞掉事件，不自行求解拖动位置。
-- 窗口与渲染时序按实际后端验证，包括 egui 多 pass 重绘和连续原生事件。图片绘制不能产生主窗口几何副作用，不能依赖某个可能被丢弃的 UI pass 提交 drawable 补丁。不得用巨大透明窗口、手动更新 GL context 或定位重试掩盖问题。
-- 原生状态查询也要验证是否会改变窗口；macOS 贴图先在隐藏状态完成后端初始化，再显示，不能依赖隐藏窗口一定会绘制首帧。依赖优先使用官方发布包，不将第三方库源码整包复制到仓库，不修改本机依赖缓存或用构建脚本注入补丁；需要依赖修复时优先采用上游修复，不通过坐标补偿掩盖后端副作用。
-- Windows 持续输入会饿死其他窗口的重绘，当前固定上游 egui PR #8650 的完整提交修复调度。所有 egui 类型保持同一来源，只允许规范中明确的 Git 仓库并要求固定 rev；不能跟随浮动分支。此开发依赖还包含图像 API 与字体依赖变更，更新时须检查三平台、网页、原图复制、许可证与体积。正式发布包包含该修复且通过原生持续输入回归后，撤销 Git 覆盖并恢复注册表依赖。
-- 截图线程使用有界队列，取消立即恢复 UI、丢弃晚到结果并阻止尚未开始的后续屏幕采集，不承诺强停正在执行的系统调用。像素转换在工作线程完成，截图数据与纹理上传共享不可变图片；上传前验证 GPU 纹理边长上限。多屏并行不跨线程搬运非 Send 原生句柄，Linux Portal 不并发请求。
-- GUI 沙箱复用实际 Rust 视图和几何，不复制一套 HTML 产品界面；仅使用生成图片，禁止真实截图、系统剪贴板、权限、自启和全局快捷键操作。多 agent 评审使用各自独立的 headless 浏览器上下文；浏览器交互和隐藏原生几何验证都不能替代合成器视觉验收。
-- 原生版和网页演示共用排序、快捷键、选区映射和贴图编辑规则，关闭贴图统一调用 `ui::pin::forget` 清理列表、编辑和输入状态。剪贴板路由从共享编辑会话确定命令归属，原生贴图窗口只路由到自己的编辑器。原生采集和 Virtual Desktop 截图都只接收当前请求的结果。Esc 只关闭持有键盘焦点的贴图；菜单和快捷键录制不得透传输入，文本编辑按键不得操纵贴图。Virtual Desktop 提供虚拟窗口、焦点及合成截图，网页适配层连接这些接口。网页宿主回归使用生成数据覆盖完整输入到动作的路径；确需平台差异时在适配层说明原因，不为统一系统窗口行为引入补偿。
+## 从入口到平台
 
-## Structure
+原生与网页使用同一个 [snip2pin 入口](../src/main.rs) 和 [create_app 工厂](../src/platform/mod.rs)。原生启动器提供重启通道，Virtual Desktop 的宏导出 WASM 入口。`src/platform/library.rs` 组合库接口及原生扩展。共享业务代码不按操作系统分支。
 
-- `src/capture/mod.rs` crops images in memory. `src/capture/windows.rs` maps window regions to source pixels.
-- `src/platform/desktop/capture.rs`, `src/platform/{macos,windows,linux}/windows.rs`, and `src/capture/worker.rs`: monitor capture, visible-window enumeration, and cancellable worker scheduling. Generated scenes for native tests live in `src/app/tests/desktop_fixtures.rs`.
-- `src/geometry.rs`: validated pixel selection and original-position pin placement.
-- `src/pin.rs`: initial proportional fitting, display coordinate conversion, immutable image orientation and clipboard placement.
-- `src/app/capture.rs` handles capture commands and selection results. `src/app/editor.rs` presents the toolbar and style panel as egui viewports.
-- `src/app/session.rs` owns the active editor and dispatches pin commands for both hosts. Closing ends the edit before releasing the pin, so late toolbar callbacks cannot draw. A successful cut uses the same close path. Locking rolls back the crop before taking over the editor's resize constraint.
-- `src/app/pins.rs` owns capture placement, clipboard metadata and the open pins. `PinFrame` checks that the pin and its bitmap are still live before routing input. The host supplies focus, window constraints and crop geometry.
-- `src/home/`, `src/capture/overlay.rs`, `src/pin/ui/`, and `src/editor/ui/`: shared feature views. `src/ui/` exposes these views and contains the shared style, input, and icon helpers.
-- Call `.hint(text)` on the egui response, including for OCR. The host binds display and dismissal in `src/ui/tooltip.rs`. Capture hides the hint before readback and waits for fresh pointer input on cancellation or completion.
-- `src/platform/desktop/tooltip.rs` registers the hovered control with AppKit or Windows Common Controls. Deferred eframe windows expose no native handle, so registration checks the window under the event and its client coordinates. The OS manages timing and placement.
-- `src/platform/linux/tooltip.rs` uses the X11 tooltip window type. On composited X11, unmapping can precede the actual repaint. The capture worker waits for desktop damage after the window manager updates its client list. Without global coordinates, egui wraps the label inside the viewport.
-- The browser uses the desktop host's `desktop::tooltip` to paint outside the child clip.
-- `src/app/ocr.rs` schedules recognition. `src/platform/ocr/` selects the same engine for warm-up and recognition and locates model files. `src/platform/macos/ocr.rs` integrates Vision. `src/ocr/` implements portable inference.
-- `src/platform/mod.rs` selects the executable host for `src/main.rs` and exports the app factory on WASM. `src/platform/library.rs` exposes the shared library API and its native extensions. Virtual Desktop manages the browser desktop. eframe handles browser system font fallback.
-- `idea2crate-virtual-desktop`: browser observation and in-memory test environment maintained in `Idea2Crate/Idea2Crate`, consumed through an immutable Git revision. Keep the semantic protocol versioned. Virtual Desktop owns desktop and protocol tests. Snip2Pin owns its Web adapter and `tests/browser/` integration tests, which use real browser input in isolated contexts without native services or system clipboard access.
-- `src/app/tests/`, `src/pin/ui/tests.rs`, `src/home/tests.rs`: lifecycle and view regressions.
-- `src/platform/desktop/` contains shared native adapters. Each OS directory owns its system APIs. `src/platform/browser/` uses egui for window and clipboard operations. Its capture adapter asks Virtual Desktop to composite wallpaper, other applications and window bounds after permission is granted.
-- `src/platform/keyboard.rs` uses the host reported by egui for shortcut defaults, menu accelerators and modifier labels, including inside the browser.
-- `src/platform/desktop/app.rs` coordinates events. `home.rs`, `pin_actions.rs` and `pin_views.rs` own launcher state changes, pin operations and pin viewports. `integration.rs` selects the native window and application services.
-- Each OS directory supplies capture coordinates, display scheduling, pointer queries and window behavior. `src/platform/desktop/layer_window.rs` adapts layer geometry and visibility to the compositor.
-- `src/platform/desktop/capture_session.rs` runs native captures. `layers.rs` accepts measurements, visible frames and errors only from the current presentation. Windows waits for every participating display before revealing its layers.
-- `src/platform/macos/window.rs`: explicit application activation and floating levels, preserving backend classes and observation lifecycle.
-- `src/platform/macos/drag.rs`: retain the original press and bind deferred native drag requests to it, without computing movement.
-- `src/platform/desktop/pin_window.rs` and `pin_zoom.rs`: shared native window entry points. OS directories implement same-process focus and atomic geometry changes using the corresponding window manager.
-- `src/pin/ui/session.rs`: continuous input ownership and fixed zoom anchors, without window geometry prediction.
-- `src/pin/ui/keyboard.rs`: system-repeat-driven arrow steps with bounded stride growth, without animation or geometry prediction.
-- `src/platform/macos/dock.rs`, `packaging/macos/DockMenu.xib`: native Dock menu, system Quit and Reopen routing, independent of optional menu resource loading; Xcode compiles the NIB at bundle time.
-- `src/platform/<os>/quit_prompt.rs`: asynchronous native quit confirmation with an application-UI fallback.
-- `src/settings.rs`: shared shortcut validation, appearance, and language preferences.
-- `src/platform/desktop/settings.rs`: local settings paths, reading, and atomic saves.
-- `src/i18n.rs`: typed Chinese/English catalogue, deferred messages and locale matching.
-- `src/permission.rs`: user-driven authorization state without native calls or polling.
-- `src/platform/macos/access.rs`: main-thread permission requests, settings navigation, and installation/identity migration checks.
-- `src/platform/desktop/tray.rs`: event-driven native menu bar/tray commands and status artwork.
-- `src/platform/desktop/startup.rs`: current-user login registration. macOS and Linux share atomic file writes in `startup_file.rs` and supply their own formats. Windows uses the Run registry key.
-- `assets/icons/`, `src/icon.rs`: vector sources, LFS PNG assets, and icon selection.
-- `tests/`: deterministic checks using generated images.
-- `packaging/`: platform packaging metadata and scripts.
-- `.github/workflows/ci.yml`: format, Clippy, tests, and builds on all three OSes.
-- `xtask/`: shared Rust checks, package/manifest validation, license notices and manual release commands.
-- `docs/workflow.md`: contributor flow, native acceptance, approved CI signing and manual publication.
-- `.github/rulesets/`: versioned main/tag protection definitions, applied and verified through GitHub.
+| 位置 | 职责 |
+| --- | --- |
+| [app](../src/app/) | `session.rs` 路由贴图命令并管理当前编辑。`capture.rs` 处理截图与选区，`pins.rs` 管理贴图和剪贴板，`editor.rs` 展示工具条与样式面板，`ocr.rs` 调度识别。 |
+| [home](../src/home/)、[capture](../src/capture/)、[pin](../src/pin/)、[editor](../src/editor/)、[ocr](../src/ocr/) | 各功能的视图和规则。[ui](../src/ui/) 提供共用样式、图标和输入辅助。 |
+| [platform/desktop](../src/platform/desktop/) | `app.rs` 协调事件，`home.rs`、`pin_actions.rs`、`pin_views.rs` 分别处理主页、贴图操作与窗口。`integration.rs` 选择原生服务。 |
+| [macos](../src/platform/macos/)、[windows](../src/platform/windows/)、[linux](../src/platform/linux/) | 封装各系统的窗口、显示器、指针、采集、提示、退出确认及其他系统接口。 |
+| [platform/browser](../src/platform/browser/) | 接入 Virtual Desktop 的虚拟窗口、输入、实例剪贴板与合成截图。eframe 负责浏览器的系统字体回退。 |
+| [xtask](../xtask/)、[packaging](../packaging/)、[工作流](../.github/workflows/) | Rust 开发与打包命令、各平台资源与脚本、自动检查和手动发布。分支与标签保护定义在 [.github/rulesets](../.github/rulesets/)。 |
+
+## 截图和窗口
+
+- 用事件驱动状态变化，避免空闲轮询。只由界面线程创建或改变窗口。[工作线程](../src/capture/worker.rs)通过有界队列处理采集和像素转换。取消立即恢复界面、丢弃晚到结果，阻止尚未开始的后续采集。已经进入系统调用的任务可能继续执行。多屏并行时不跨线程传递非 `Send` 句柄，Linux Portal 请求串行执行。
+- `desktop/capture_session.rs` 管理采集和显示配置，`layers.rs` 只接收当前这一轮的测量、可见帧和错误。`layer_window.rs` 适配合成器几何。Windows 等所有参与的屏幕就绪再显示。截图以外的空层保持透明、鼠标穿透。采集与上传共用不可变图像，上传前检查 GPU 纹理边长，取消和关闭时释放不再使用的图像与纹理。
+- [CaptureSurface](../src/capture/mod.rs) 将选区映射到原图，预览、裁剪与贴图初始位置使用同一像素范围。`capture/windows.rs` 映射窗口区域，`geometry.rs` 校验边界。拖选和原生窗口按宿主网格向外取整，虚拟窗口按合成图像的像素边界就近取整。截图与粘贴共用工作区等比缩小和边界约束。原生首帧确认后复制截图，网页写入实例剪贴板。
+- 原生窗口决定当前几何。Rust 保存原图、方向和初始放置。主体拖动和边缘缩放交给窗口系统。键盘、滚轮和触摸板操作用实际几何换算一次，裁剪一次提交边界。`pin_window.rs` 和 `pin_zoom.rs` 提供共用入口，各系统实现进程内焦点和窗口调整。`pin/ui/session.rs` 管理输入归属和固定缩放锚点，`keyboard.rs` 按系统重复事件增长步长并设上限。
+- 定位异常先查坐标单位、DPI、界面缩放、边框、系统约束与窗口生命周期。覆盖不同屏幕布局、图片尺寸和屏幕边缘。样式参数与阈值要有明确含义。禁止用预测位置、硬编码偏移、反复定位或缩放、轮询、巨大透明窗口和手动更新 GL 上下文补偿。确认查询本身是否改变窗口。图片绘制不能改变主窗口几何，也不能靠可能被 egui 丢弃的绘制轮次修正渲染表面。
+
+### macOS 窗口约束
+
+- 框选窗口加入各桌面空间，覆盖菜单栏，禁止进入原生全屏空间。提高窗口层级后用 `NSScreen.frame` 恢复全屏范围，包含未激活层的预热。等视口报告完整尺寸再画图，禁止把截屏拉伸到工作区。结束后释放键盘焦点。贴图浮于普通窗口之上，低于程序坞和菜单栏。
+- 贴图在隐藏状态初始化后端再显示，不能假定隐藏时会绘制首帧。AppKit 管理 KVO 子类和观察者，禁止替换窗口运行时类。几何回归使用禁止激活的不可见真实 winit 窗口，覆盖创建、移动、外观切换和销毁。单独验证窗口排序时只用小型、全透明、鼠标穿透的窗口，退出前释放。
+- `macos/drag.rs` 仅在应用内保留所属窗口的一次原始按下事件。延迟请求必须匹配窗口、按下点和同一轮按下，松开或消费后释放。禁止使用重绘时的 `NSApplication.currentEvent` 代替原事件、安装全局监听、吞掉事件或自行计算拖动位置。
+
+## 悬停提示
+
+主页、贴图、识别结果和编辑器只在 egui 响应上调用 [`.hint(text)`](../src/ui/tooltip.rs)。宿主负责注册、更新和撤销。开始采集前先收起提示，取消或完成后等所属窗口收到新的指针移动再允许显示。提示不获取焦点、不接收点击，也不采集屏幕像素或监听全局鼠标移动。
+
+- macOS 和 Windows 通过 [desktop/tooltip.rs](../src/platform/desktop/tooltip.rs) 绑定当前控件。eframe 的延迟视口不提供原生句柄，适配层核对事件位置最上方的窗口和客户区坐标，允许未激活但露出的贴图显示提示。系统决定时机、位置和外观。
+- [AppKit](../src/platform/macos/tooltip.rs) 在 `NSView` 注册区域，保留提示字符串，撤销时调用 `removeToolTip`。[Windows](../src/platform/windows/tooltip.rs) 使用 Common Controls 的 Tooltip 控件和系统命中测试，让指针下的实际控件收到首次点击。
+- [Linux](../src/platform/linux/tooltip.rs) 在有全局坐标的 X11 上用 egui 的 Tooltip 窗口类型。合成器可能在窗口撤销后仍显示旧画面，截图线程等窗口列表变化后的重绘通知。没有全局坐标时在当前视口内用 egui 换行，小窗口可显示的范围受限。
+- 网页交给 Virtual Desktop 的 `desktop::tooltip` 绘制，越过子窗口裁剪范围。层级、遮挡和鼠标穿透由宿主统一处理。
+
+## 贴图、编辑和识别
+
+- `PinContent` 保存位图、方向、锁定和编辑会话，界面上下文只保留当前编辑贴图的弱引用。`PinFrame` 确认贴图和位图仍有效再分发输入。关闭或成功剪切时先结束编辑，让旧工具条回调失效，再通过 `ui::pin::forget` 清理关联状态。编辑中锁定先回退未确认的裁剪，再接管缩放约束。
+- [editor.rs](../src/editor.rs) 管理原像素、历史与裁剪。编辑开始时固定方向，新标记保存创建时的画布变换。`editor/transform.rs` 和 `text.rs` 分别处理局部变换与文字排版。`selection.rs` 管理拖动事务，`Document` 过滤无变化的提交。裁剪和撤销只传递源像素范围变化，宿主读取实际内容区调整窗口。
+- `EditorPlacement` 和粘贴共用 `geometry::best_work_area`，按图片位置选择工作区。macOS 使用系统点，Windows 和 Linux 使用桌面像素，菜单和工具条按实际窗口缩放换算为界面点。工具条、样式面板和拖动沿用同一工作区。优先单行，其次紧凑布局，仍放不下时隐藏工具条并提示快捷键。
+- `pin/clipboard.rs` 保存整图指纹、位置和编辑快照。共享编辑会话判断剪贴板命令归属，原生贴图只路由到自己的编辑器。Esc 只关闭有焦点的贴图。菜单、快捷键录制和文字编辑消费自己的事件，不能误操纵贴图。
+- [platform/ocr](../src/platform/ocr/) 为预热和识别选择同一引擎、定位模型。macOS 对接 Vision，其余支持的平台使用 [ocr](../src/ocr/) 的推理实现。详见 [OCR 模型](workflow.md#ocr-模型)。
+
+## 设置、身份和图标
+
+- `settings.rs` 管理快捷键、外观与语言，`i18n.rs` 管理中英文、延迟消息与语言匹配。`platform/keyboard.rs` 采用 egui 报告的平台生成默认快捷键、菜单键和修饰键文字。注册新快捷键失败时保留旧绑定。主题跟随 egui 系统偏好，不轮询。更换主题或图标保留其他设置与已有快捷键文件。
+- 原生设置在 `desktop/settings.rs` 原子保存，网页偏好仅留在内存。`desktop/startup.rs` 管理当前用户登录项，macOS 与 Linux 共用原子写入，Windows 使用 Run 注册表项。`permission.rs` 由用户动作推进，`macos/access.rs` 在主线程请求权限并处理设置跳转及安装身份检查。
+- `desktop/tray.rs` 分发托盘命令。`macos/dock.rs` 处理程序坞菜单，退出和重新打开独立于可选的 XIB 资源。各平台异步确认退出，必要时回退到应用内界面。
+- macOS 在 Rust 中解码程序坞 PNG，使用自有像素内存。启动时显式给 eframe 空图标以保留应用包图标，省略会触发默认图标。自动图标等到系统主题明确后更新，后台启动也不闪现浅色占位图。Finder 与启动台资源在签名前选择。禁止改写已签名包或设置会破坏严格验签的自定义文件图标。
+- [开发版与发行版](../CONTRIBUTING.md#在-macos-安装开发版)的运行标识、本地化名称、包元数据、签名要求、系统注册和登录项须各自一致。开发证书位于 `~/Library/Application Support/Snip2Pin/signing`，改名或迁移标识时复用原证书。应用包校验拒绝把开发二进制放入发行包。保留正式安装和授权。
+
+## 宿主边界与验证
+
+浏览器用真实 Rust 界面、几何和输入路由。Virtual Desktop 维护虚拟桌面、版本化观察协议和内存测试环境。egui 的截图命令只返回应用画布，[浏览器采集适配](../src/platform/browser/capture.rs)按授权请求包含壁纸、其他应用及窗口边界的合成画面。通用接口能提供等价数据后，在两个宿主验证框选和窗口截图再移除该适配。
+
+优先采用已发布依赖，不复制第三方源码、改写本地缓存或用构建脚本注入补丁。Windows 持续输入下的窗口调度修复来自 [egui #8650](https://github.com/emilk/egui/pull/8650)，所有 egui 类型保持同一锁定来源。升级时复核三平台、网页、原图复制、图像和字体接口、许可及体积。正式版本含该修复且通过持续输入回归后撤销 Git 覆盖。
+
+[浏览器回归](workflow.md#本地浏览器回归)用独立无头浏览器上下文和生成数据，显式设置语言，按项目翻译键定位控件。禁止读取系统剪贴板、截取真实桌面、申请系统权限或操作自启和全局快捷键。单元测试不绑定界面翻译字面值。共享回归覆盖生命周期、输入与视图。涉及闪烁、偏移和跳动时，按[合并门槛](workflow.md#修复验收与合并门槛)验证可见原生窗口的连续帧。
+
+公开技术记录遵循[仓库约定](../AGENTS.md#开发和评审)。提交以短 SHA 链接完整 SHA，PR、Issue 用编号链接，CI 和代码位置直接链接。发布前核实目标存在。验收证据只含提交、平台、场景和结论。

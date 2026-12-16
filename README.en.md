@@ -1,0 +1,116 @@
+# Snip2Pin
+
+[简体中文](README.md) · [Download stable](https://github.com/Idea2Crate/Snip2Pin/releases/latest) · [All releases and prereleases](https://github.com/Idea2Crate/Snip2Pin/releases) · [Try the demo](https://idea2crate.github.io/Snip2Pin/)
+
+[![CI](https://img.shields.io/github/actions/workflow/status/Idea2Crate/Snip2Pin/ci.yml?branch=main&label=CI)](https://github.com/Idea2Crate/Snip2Pin/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/Idea2Crate/Snip2Pin)](LICENSE) [![Rust 1.95+](https://img.shields.io/badge/Rust-1.95%2B-b7410e?logo=rust)](Cargo.toml) [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-2563eb)](#install)
+
+**Snip a region. Pin it in place.** Snip2Pin copies a screenshot and keeps it above other windows on macOS, Windows and Linux.
+
+In the [web demo](https://idea2crate.github.io/Snip2Pin/), choose **Capture & pin** and drag over the sample report. The demo uses a simulated desktop without reading your screen.
+
+[![Last week's metrics pinned beside this week's report](assets/readme/data-comparison.webp)](assets/readme/data-comparison.webp)
+
+[Compare a function with its caller](assets/readme/code-reference.webp) · [Keep a checklist beside a conversation](assets/readme/task-reference.webp). The screenshots show the Rust/WASM interface with fictional data.
+
+## Install
+
+Choose a release, check its version, then download the package for your system under Assets.
+
+| System | Look for in the filename | Installation |
+| --- | --- | --- |
+| macOS 13+, Apple silicon | `aarch64-apple-darwin` · DMG | Open the DMG and drag the app to Applications |
+| macOS 13+, Intel | `x86_64-apple-darwin` · DMG | Open the DMG and drag the app to Applications |
+| Windows 10/11, x64 | `x86_64-pc-windows-msvc` · Setup.exe or ZIP | Run the installer or extract the portable ZIP and run `snip2pin.exe` |
+| Linux, x64 | `x86_64-unknown-linux-gnu` · tar.gz or .deb | Extract and run `./snip2pin`, or install the .deb on Ubuntu 24.04 |
+
+On macOS, check About This Mac for your chip or processor type. The Windows installer adds a Start menu entry and offers a desktop shortcut. Use Windows Settings to uninstall it.
+
+Packages marked `-unverified` lack Apple notarization on macOS and a Windows signature. Starting with 1.0.0-alpha.2, the Mac app uses a dedicated self-signed certificate. Upgrading from an earlier identity may require screen recording access again. The OS or device policy may block them. Open Snip2Pin from Applications. If macOS cannot verify the developer, check the source and download checksum. Only if you trust the app, follow [Apple's instructions](https://support.apple.com/en-us/102445) to choose **Open Anyway** for Snip2Pin in **System Settings → Privacy & Security**.
+
+<details>
+<summary>Verify the download (optional)</summary>
+
+In your downloads folder, run the command for your system with the full filename in place of `PACKAGE`. Compare the hash with the `sha256:` value shown for the same filename under Assets on that release, ignoring letter case.
+
+| System | Command |
+| --- | --- |
+| macOS | `shasum -a 256 "PACKAGE"` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 -LiteralPath "PACKAGE"` |
+| Linux | `sha256sum "PACKAGE"` |
+
+</details>
+
+## Usage
+
+This guide follows the source code. For an installed release, open its version tag to read the matching README.
+
+1. Open Snip2Pin and click **Capture & pin** or use the capture shortcut.
+2. Drag to select a region, or hover over a window and click to capture it. Press Esc to cancel.
+3. Snip2Pin copies the screenshot to the clipboard and pins it in place. Drag the image to move it.
+
+On your first macOS capture, click **Open permission settings** when prompted, allow Snip2Pin to record the screen, then return to the app and click **Retry capture**. If capture still fails after granting access, reopen Snip2Pin.
+
+If Snip2Pin is already allowed but reopening it after an update does not restore capture, quit the app. Remove only the old Snip2Pin entry from the [screen recording list](https://support.apple.com/guide/mac-help/mchld6aa7d23/mac). Click **+**, add Snip2Pin from Applications, allow recording and reopen the app.
+
+| Action | How |
+| --- | --- |
+| Resize | Use the native window edges, wheel or pinch |
+| Flip | Choose horizontal or vertical flip under Other actions in the context menu |
+| Copy, cut and paste | Use the context menu or shortcuts on the whole image. Paste lands near the copied pin. The first paste after a cut returns to the original position |
+| Copy text from an image | Choose **Copy Text from Image** under **Other actions** to copy all recognized text. Hold Option or Alt to drag across characters, double-click a word, or triple-click a line, then press Command+C or Ctrl+C. Locked pins support direct selection |
+| Crop and annotate | Focus a pin and press E, or use Edit in the context menu or Home list |
+| Lock | Use the context menu or home list to prevent moving, resizing, cutting and closing |
+| Locate, rename and reorder | Locate a pin in the Home list. Double-click its name to edit. Drag the left handle to reorder |
+| Close | Click × in the home list, use the context menu, or focus the pin and press Esc |
+
+The editing toolbar includes crop, arrow, shape, pen and text tools. Press V to switch to the selection tool, then drag a mark or adjust it with the arrow keys.
+While editing, copy, cut and paste act on selected marks or text. In a text box, press Enter to confirm the text, Shift+Enter for a new line, or Esc to cancel the text input.
+After leaving the text box, press Enter to finish editing the pin or Esc to cancel the edit.
+When you copy and paste an entire pin within the same session, its marks stay editable.
+
+The desktop app warms up OCR at startup. Recognition runs on-device against the original image. Annotations reuse its text, and cropping keeps the visible recognized text. macOS uses system recognition. Windows and Linux packages ship Chinese and English model files and work offline from the first use. The web demo loads models on demand, runs OCR in the browser and copies to its own clipboard.
+If recognition fails, choose **Retry Text Recognition** under **Other actions** on the same pin.
+
+## Shortcuts
+
+| Action | macOS | Windows / Linux X11 |
+| --- | --- | --- |
+| Capture, customizable | Command+Shift+2 | Ctrl+Shift+2 |
+| Unlock all pins | Command+Option+Shift+L | Ctrl+Alt+Shift+L |
+| Copy / cut focused pin | Command+C / Command+X | Ctrl+C / Ctrl+X |
+| Paste image | Command+V | Ctrl+V |
+
+With a pin focused, use arrows for fine movement. Holding an arrow key gradually increases its step size. Shift+arrows moves quickly. Use `+` / `-` to zoom and `0` to restore the original size.
+
+Language, theme and icon follow the system with manual overrides on Home. Login startup is off by default. The menu bar / tray and macOS Dock also offer Capture and Home.
+
+Images stay in memory. There is no upload or capture history. The OS manages the clipboard. Some Linux capture backends use temporary files, removed after reading.
+
+<details>
+<summary>Usage notes and platform differences</summary>
+
+- Window capture matches the visible preview, including overlaps, and is clipped to the current monitor. Unrecognized areas select the whole display. Dragging still selects a region. Hold before dragging a tiny region inside a window.
+- A graphics driver supporting OpenGL 2.0 or newer is required. Basic display drivers in some virtual machines or remote desktop sessions may not provide it.
+- On **Linux**, use an X11 session for global shortcuts and pinning in place. On Wayland, Snip2Pin needs XWayland to detect displays. Start captures from the app. Screenshot access, pinning and placement depend on the desktop environment. The tray requires a StatusNotifier host. Without global window coordinates, native Wayland wraps hints inside the window. Very small pins can still clip them.
+- Linux packages target Ubuntu 24.04 / glibc 2.39. Older distributions are not guaranteed. Chinese UI needs a system CJK font. The .deb recommends WenQuanYi Micro Hei. Existing Noto CJK works too. For tar.gz / Arch, install the distribution's Micro Hei font package if needed.
+- On macOS, Dock icons update immediately. Local update installs apply the saved icon to Finder and Launchpad.
+
+</details>
+
+## Development
+
+The native app uses Rust and egui/eframe. Install [Rust](https://rustup.rs/), [Git LFS](https://git-lfs.com/) and the [platform dependencies](CONTRIBUTING.md#本地构建). The repository pins its toolchain in `rust-toolchain.toml`.
+
+```sh
+git clone https://github.com/Idea2Crate/Snip2Pin.git
+cd Snip2Pin
+git lfs install --local
+git lfs pull
+cargo run --locked
+```
+
+Run `cargo xtask check` before opening a pull request. See the [contribution guide](CONTRIBUTING.md), [browser demo](docs/workflow.md#github-pages-交互演示) and [release process](docs/workflow.md). [Report a bug or suggest an idea](https://github.com/Idea2Crate/Snip2Pin/issues/new/choose).
+
+## License
+
+[MIT](LICENSE) © Snip2Pin contributors. Dependencies and fonts retain their own licenses. Packages include `THIRD_PARTY_NOTICES.txt`.

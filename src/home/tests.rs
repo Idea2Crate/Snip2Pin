@@ -389,8 +389,12 @@ fn footer_links_remain_usable_in_both_languages_and_small_windows() {
                     let help = visible_text(&output, locale.text(Text::Help));
                     let downloads = visible_text(&output, locale.text(Text::Downloads));
                     assert!(!help.intersects(downloads));
+                    let guide = match locale {
+                        Locale::Chinese => crate::HELP_URL.to_owned(),
+                        Locale::English => crate::HELP_URL.replace("/README.md", "/README.en.md"),
+                    };
                     for (label, target) in [
-                        (Text::Help, crate::HELP_URL),
+                        (Text::Help, guide.as_str()),
                         (
                             Text::Downloads,
                             concat!(env!("CARGO_PKG_REPOSITORY"), "/releases"),

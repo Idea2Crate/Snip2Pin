@@ -6,11 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       validation_artifacts:
-        description: Keep unsigned packages for isolated native interaction tests (1 day)
+        description: 保留未签名测试包一天，供隔离环境验收原生交互
         type: boolean
         default: false
       validation_profile:
-        description: Build profile for retained test packages
+        description: 测试包的构建配置
         type: choice
         options: [release, debug]
         default: release
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Validate pre-commit configuration and text metadata
+      - name: 核对 pre-commit 配置和文本文件
         run: |
           python -m pip install pre-commit==4.7.0
           pre-commit validate-config
@@ -38,7 +38,7 @@ jobs:
           pre-commit run check-merge-conflict --all-files
           pre-commit run end-of-file-fixer --all-files
           pre-commit run trailing-whitespace --all-files
-      - name: Validate workflow syntax and shell expressions
+      - name: 检查工作流语法与 Shell 表达式
         shell: bash
         run: |
           curl --fail --location --output /tmp/actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
@@ -73,14 +73,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Repository checks
+      - name: 执行仓库检查
         run: cargo xtask check
-      - name: Check the release size when retaining a debug package
+      - name: 保留调试包时仍检查发行包体积
         if: env.PACKAGE_PROFILE == 'debug'
         run: cargo xtask check-release-size ${{ matrix.target }}
-      - name: Package structure, application size and CLI smoke check (no credentials/upload)
+      - name: 检查包结构、应用体积和命令行入口（无凭据、不上传）
         run: cargo xtask package ${{ matrix.target }} ${{ env.PACKAGE_PROFILE }}
-      - name: Windows runtime dependency check
+      - name: 检查 Windows 运行时依赖
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -97,16 +97,16 @@ jobs:
             throw 'Windows packages must not require a separately installed Visual C++ runtime'
           }
           ./packaging/windows/check-resources.ps1 -Executable $binary
-      - name: macOS packaging storage
+      - name: 检查 macOS 打包所需的磁盘空间
         if: runner.os == 'macOS'
         shell: bash
         run: |
           df -h .
           du -sh target .build
-      - name: Check unverified package integrity without credentials or upload
+      - name: 检查 unverified 包完整性（无凭据、不上传）
         shell: bash
         run: cargo xtask check-unverified .build/packages/${{ env.PACKAGE_PROFILE }}/${{ matrix.target }} .build/unverified-final/${{ matrix.target }} ${{ matrix.target }}
-      - name: Keep explicitly requested native test builds
+      - name: 按需保留原生验收包
         if: github.event_name == 'workflow_dispatch' && inputs.validation_artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -118,19 +118,19 @@ jobs:
             .build/unverified-final/${{ matrix.target }}/*
           if-no-files-found: error
           retention-days: 1
-      - name: Minimum supported Rust
+      - name: 检查最低支持的 Rust 版本
         run: cargo xtask check-msrv --install
-      - name: Minimum supported Rust for WebAssembly
+      - name: 检查 WebAssembly 最低支持的 Rust 版本
         if: runner.os == 'Linux'
         run: cargo xtask check-msrv --web --install
-      - name: Windows installer fixture and uninstall checks
+      - name: 验证 Windows 安装样例和卸载流程
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./packaging/windows/tests.ps1
-      - name: Debian package fixture and payload checks
+      - name: 检查 deb 测试包和安装内容
         if: runner.os == 'Linux'
         run: cargo test --locked -p xtask debian_fixture -- --ignored
-      - name: Debian install, upgrade and removal on Ubuntu 24.04
+      - name: 在 Ubuntu 24.04 验证 deb 安装、升级与卸载
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -189,7 +189,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           desktop: 'false'
-      - name: Check shared Rust UI for WebAssembly (no desktop or system services)
+      - name: 验证 WebAssembly 共享界面（不调用桌面和系统服务）
         run: |
           rustup target add wasm32-unknown-unknown
           cargo clippy --locked --package snip2pin --bin snip2pin --target wasm32-unknown-unknown -- -D warnings

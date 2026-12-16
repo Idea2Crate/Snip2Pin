@@ -587,7 +587,9 @@ impl Snip2Pin {
         match action {
             Action::Home => self.show_home(ctx),
             Action::Capture => self.capture_command(ctx),
-            Action::Help => ctx.open_url(egui::OpenUrl::new_tab(snip2pin::HELP_URL)),
+            Action::Help => ctx.open_url(egui::OpenUrl::new_tab(
+                self.session.launcher.locale().help_url(),
+            )),
             Action::ShowMenu => {
                 let state = self.menu_state();
                 if let Some(tray) = &mut self.tray {

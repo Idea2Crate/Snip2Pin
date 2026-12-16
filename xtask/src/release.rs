@@ -172,9 +172,8 @@ fn release_downloads(data: &[Manifest], tag: &str) -> Result<String> {
             ));
         }
     }
-    table.push_str(&format!(
-        "\n[此版本使用指南 / Guide for this version]({repository}/blob/{tag}/README.md)"
-    ));
+    let [zh, en] = package::guide_urls(tag);
+    table.push_str(&format!("\n[此版本使用指南]({zh}) · [English guide]({en})"));
     Ok(table)
 }
 
@@ -737,6 +736,7 @@ mod tests {
         assert_eq!(table.matches("/releases/download/v0.2.0/").count(), 6);
         assert!(table.contains("| macOS · Apple 芯片 / Apple silicon | [DMG](https://github.com/Idea2Crate/Snip2Pin/releases/download/v0.2.0/Snip2Pin-0.2.0-aarch64-apple-darwin-unverified.dmg) |"));
         assert!(table.contains("/Snip2Pin/blob/v0.2.0/README.md)"));
+        assert!(table.contains("/Snip2Pin/blob/v0.2.0/README.en.md)"));
         for manifest in &data {
             for artifact in &manifest.artifacts {
                 assert!(table.contains(&format!("/releases/download/v0.2.0/{})", artifact.file)));

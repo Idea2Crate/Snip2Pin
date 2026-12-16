@@ -17,9 +17,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Pinned Rust toolchain
+      - name: 确认锁定的 Rust 工具链
         run: rustup show active-toolchain
-      - name: Check PR title and all branch commits
+      - name: 检查 PR 标题和分支全部提交
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

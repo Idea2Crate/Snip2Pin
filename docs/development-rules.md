@@ -1,209 +1,42 @@
 # Snip2Pin 开发与验证
 
-## Development
+[贡献指南](../CONTRIBUTING.md)说明如何配置开发环境，[工作流](workflow.md)列出检查和发版步骤。这里记录修改这些流程时必须保留的条件。
 
-- Cargo 构建统一使用工作区默认的 `target/` 目录。
+## 评审与提交
 
-Follow [the workflow](workflow.md) and [CONTRIBUTING.md](../CONTRIBUTING.md).
-Use short branches and focused PRs; `main` requires all native CI checks and
-dependency checks, resolved discussions, an up-to-date base, and squash merge.
-Do not bypass protections or push directly to `main`. Single-maintainer PRs do
-not require a second reviewer. Describe user-visible acceptance criteria before
-implementation; separate automatic coverage from actual native interaction.
-Keep repository rules in `.github/rulesets/` consistent with GitHub settings.
-After work is merged or superseded, promptly remove its unused local/remote
-branches and worktrees after checking for uncommitted changes, active work and
-retained build artifacts. Verify squash/cherry-pick replacements before deleting
-old branches; preserve ongoing validation and release inputs. Keep machine-local
-workspace paths out of the repository.
+- 从最新 `main` 建短分支，PR 聚焦一个问题。先写可观察的验收标准，分别记录自动检查与原生操作结果。遵守[修复验收与合并门槛](workflow.md#修复验收与合并门槛)。
+- `main` 要求分支跟上基线、所有必需检查（包括原生 CI、依赖审计和 `messages`）通过并解决全部讨论。单维护者项目不强制第二人评审。只能通过 PR squash 合并，不绕过保护。`.github/rulesets/` 与 GitHub 实际规则保持一致。
+- 合并或替代后及时清理闲置的工作树、本地和远端分支。先查未提交内容、活跃工作和需要保留的产物，核实 squash 或 cherry-pick 后的代码已完整覆盖原改动。保留正在使用的验收资料和发版输入，仓库内不写本机工作路径。
+- 每个提交主题和 PR 标题采用 `type(scope)!: description`，最多 100 个字符。类型用 `feat`、`fix`、`docs`、`refactor`、`perf`、`test`、`build`、`ci`、`chore` 或 `revert`。范围可省略，使用小写 ASCII 字母、数字和连字符。中英文描述均可，须具体且非空，例如 `fix(pin): 修复边缘翻转`。
+- 破坏兼容性时加 `!`，正文或页脚用 `BREAKING CHANGE:` 说明影响与迁移。按需解释原因并关联 Issue。标题简短，PR 正文和进度评论只列问题与修复。`messages.yml` 在编辑标题或更新分支时检查标题和分支全部提交，合并前修正不合规的提交。合并使用已验证的 PR 标题和正文。提交格式不产生版本或发版权限。
 
-PR titles and every branch commit subject must use `type(scope)!: description`;
-scope and `!` are optional. Types: feat, fix, docs, refactor, perf, test, build,
-ci, chore, revert. Use lowercase ASCII types/scopes (scope may contain digits
-and hyphens), a nonempty Chinese or English description, and at most 100 characters.
-Examples: `fix(pin): 修复边缘翻转`, `ci: automate release signing`.
-Use `!` and a `BREAKING CHANGE:` body/footer when changing incompatible behavior.
-Explain why in the body when useful; avoid vague subjects such as `update` or `fix`.
-Keep PR titles short and descriptions/progress comments to problem and fix lists;
-omit conversations and local debugging details. Link issues when applicable.
-`messages.yml` checks open PR titles on edits and
-all branch commits on updates; fix/reword invalid commits before merging.
-Squash commits use the validated PR title and PR body. Do not bypass the required
-`messages` check. Conventional formatting never authorizes a version bump/release.
+## 工具链与依赖
 
-Use `cargo xtask check` locally and in CI. Shared development/packaging logic
-belongs in the Rust `xtask` workspace member; native scripts only adapt platform
-tools. Read the development toolchain from rust-toolchain.toml and verify the
-minimum Rust version declared in Cargo.toml with `cargo xtask check-msrv`.
-Install the `.pre-commit-config.yaml` hooks for development. Commit-time checks
-run `cargo xtask lint` (Rust format, Clippy and repository metadata), official
-YAML/TOML, large-file and merge-conflict hooks, and `cargo deny --workspace --locked check`.
-Official whitespace and end-of-file fixers may edit files and block that commit;
-review and stage their changes before retrying. Large files above 500 KiB must use
-Git LFS; enforce the size check on all supplied files, with LFS files skipped by
-the official hook. Other failures block the commit without rewriting files; never
-skip missing Rust/cargo-deny tools once hooks run. Keep the local Rust hook as a thin
-call to xtask and run the official general hooks in CI too. CI reuses the same lint entry point
-through `check`; full tests/builds remain separate from the faster commit checks.
-Preserve hooks managed by other tools; use their supported integration rather
-than overwriting `core.hooksPath` or disabling security/LFS hooks. Update
-CONTRIBUTING.md and docs/workflow.md together when changing hook setup or policy.
-Keep xtask's own tests in `#[cfg(test)]` modules: Cargo builds the normal binary
-for integration-test targets, which cannot replace a running `xtask.exe` on Windows.
-Dependency updates go through PRs and `cargo deny --workspace --locked check`; do not auto-merge or
-globally suppress advisories/licenses to obtain a green check. Any scoped
-exception needs an advisory ID, impact analysis and a dated follow-up.
-The project and contributions use MIT; include LICENSE in application packages
-and preserve required third-party license notices.
-Generate notices with the pinned cargo-about tool over the application's normal
-desktop dependencies. Preserve bundled font and installer-runtime notices too.
-Resolve the locked dependency sources before collecting licenses offline.
-Keep upstream clarifications and reviewed fallbacks bound to source versions and
-checksums; unknown attribution gaps block packaging. Never invent copyright
-holders or present a standard-license reference as an upstream copyright notice.
+- `rust-toolchain.toml` 固定开发工具链，提交 `Cargo.lock`。默认使用工作区 `target/`。通用开发和打包流程放在 Rust `xtask`，平台脚本只适配本机工具。`xtask` 的测试放在 `#[cfg(test)]` 模块中，避免集成测试重建并覆盖正在运行的 Windows `xtask.exe`。
+- 按[提交检查](../CONTRIBUTING.md#提交检查)启用本地钩子，保留其他工具、凭据保护和 LFS 钩子。Rust 钩子只调用 `cargo xtask lint`。CI 通过 `check` 复用相同入口，运行通用钩子，并单独完成测试和构建。更改钩子配置或策略时同步维护贡献指南和工作流说明。
+- 所有待检查文件都执行 500 KiB 上限检查，官方钩子跳过 LFS 管理的文件。自动修正空白和末尾换行时先审阅再暂存。其他失败只阻止提交，不改写文件。缺少工具也不得跳过检查。
+- 控制依赖规模，优先使用已发布的 crate。必要的 Git 依赖只能来自明确允许的仓库，并锁定完整提交。更新走 PR，运行 `cargo deny --workspace --locked check`。不自动合并，不全局忽略公告或许可证。个别例外须限定范围，记录公告编号、影响分析和具体复查日期。
+- 项目和贡献均采用 MIT。应用包携带 `LICENSE`，保留字体、安装器运行时及其他第三方许可。先解析锁定的上游源码，再用固定版本的 cargo-about 离线收集应用的常规桌面依赖声明。上游澄清与人工核对的补充材料绑定来源版本和校验值。署名缺失须停止打包，不猜测权利人或用通用许可文本冒充上游声明。
 
-CI uses pinned Action commit SHAs, least-privilege tokens, finite timeouts and
-platform-specific caches. Release validation, draft creation and publication run
-only xtask and use the shared setup action with `desktop: 'false'`; native builds,
-package preparation and native verification retain their platform dependencies.
-PRs cannot access signing credentials. Daily checks
-may build unsigned release-optimized packages and verify final unverified package layout
-without GUI activation, uploading distribution files, using signing credentials,
-tagging or creating Releases. Installation checks use only disposable hosted
-runners or containers and temporary destinations; never install on a developer's
-machine or alter an existing installation. macOS bundle integrity checks
-may use an ad-hoc seal; never use the local development identity in CI.
-For explicitly requested isolated native interaction tests, manual CI may retain
-unsigned archives, their prepared installers and source manifests for one day via
-`validation_artifacts`. The `validation_profile` choice defaults to release;
-select debug explicitly when diagnosing a failure. Ordinary push/PR checks use
-release optimization for test packages. Use these artifacts for validation only.
-Keep retention disabled on push/PR events, without
-signing, tags, Releases or release Environment access; never publish these builds.
-Formal publication requires a complete set of four native targets, matching
-version/source SHA, checksums, native checks for the explicitly selected
-distribution mode, recorded
-installation/upgrade acceptance and approval of the `release` Environment.
-Read paginated CI workflow history and match the full SHA, main branch, trusted
-workflow path, push/manual event and success locally. Bound the scan to its initial
-record count; missing/invalid records or API errors must block publication.
-The manual macOS upgrade experiment documented in docs/workflow.md requires an
-explicit signing test request and release Environment approval on main. Its
-self-signed validation archives expire after one day and cannot be published.
-Do not run candidate, signing, stage or publish commands without an explicit
-release request. Implementing/testing these workflows is not such a request.
-Production signing credentials may be provisioned once through the protected
-`release` Environment Secrets, using the names documented in docs/workflow.md.
-Do not export/upload the local development identity. Use GitHub-hosted ephemeral
-runners, single-step secret exposure, temporary keychains/certificate imports and
-cleanup on failure. No credentials in caches/artifacts; no signing on PRs or
-automatic push/merge events. Do not attach a public-PR self-hosted runner to the
-user's everyday computer. Missing/invalid production credentials must fail closed;
-never fall back to ad-hoc/development signatures in `signed` mode. No automatic
-version bump/release. `publish.yml` defaults to `prepare` and `unverified`.
-Only the macOS signing step uses the dedicated self-signed release identity.
-Both preparation and publication must verify the pinned identity. Reject ad-hoc
-validation images even when their filenames match. The workflow validates
-candidate provenance and digests, packages without rebuilding, checks native
-integrity and creates only a draft. Manifests
-record the distribution mode. Never mix modes or publish unverified files using
-signed names/checks. Preserve the bilingual trust notice in unverified Releases.
-Actual publication remains a separate manual request with native acceptance and
-Environment approval. Windows PFX support requires a provider-approved exportable
-code-signing certificate; nonexportable/hardware identities need a cloud signing
-adapter instead of attempts to export them.
-Use Cargo.toml as the single version source; generate package metadata and bind
-manifests to a full commit SHA. Publish the verified files without rebuilding;
-never overwrite published tags/assets. Use a new SemVer version for corrections.
-Keep one unsigned candidate archive per native target. Schema 3 manifests list
-typed artifacts: final macOS DMG, Windows portable ZIP plus per-user NSIS Setup.exe,
-and Linux tar.gz plus Debian package. Require the complete exact format set and
-preserve the original candidate hash for every target. Signed Windows mode signs
-the application, embedded uninstaller and installer; signed macOS mode signs and
-notarizes the outer DMG after the app, without later content changes. Debian
-dependencies derive from ELF plus runtime-loaded libraries on Ubuntu 24.04; do
-not claim untested Debian compatibility. AUR generation is a separate manual
-post-publication command, verifies the public tarball, uses makepkg for .SRCINFO,
-and never pushes or uploads to AUR. Daily CI may verify temporary silent Windows
-installs and generated upgrade fixtures on hosted runners; no desktop activation
-or real user settings.
+## 代码与回归验证
 
-Use the pinned Rust toolchain and commit `Cargo.lock`. Keep dependencies small.
-Use published crates instead of unpinned Git branches. Avoid unsafe code,
-production unwrap, hidden background work, and blocking the UI.
-Capture runs on a worker; only the UI thread creates or changes windows.
-Cancellation and closing a pin must release image data and textures.
-Use events and state transitions instead of idle polling. Keep empty selection
-layers transparent and mouse-pass-through outside capture mode. Never use native
-fullscreen for macOS selection; it triggers desktop/Space animations.
-Shortcut changes must retain the previous binding if registration fails.
-Browser sessions use the virtual desktop and keep preferences in memory.
-macOS selection windows must join Spaces without creating a fullscreen Space,
-cover the menu bar, and release keyboard focus when capture finishes.
-macOS pins stay at floating window level, below the Dock and menu bar. Never
-replace the runtime class of an observed window: AppKit owns KVO subclasses and
-their observation bookkeeping. Test creation, movement, appearance changes,
-and destruction using real winit windows, invisible with activation prohibited;
-plain NSWindow geometry tests alone cannot cover backend observation teardown.
-After raising macOS selection windows above system UI, restore `NSScreen.frame`
-instead of the work area. Warm inactive layers too, and defer image painting
-until the viewport reports the complete display size; never stretch a desktop
-capture into a menu-bar-constrained window. Native geometry tests must keep
-windows invisible and prohibit application activation. An ordered-window
-regression must use small fully transparent, mouse-pass-through windows and
-release them before exit; hidden-window checks alone do not cover ordering.
-Use egui's theme preference to follow system appearance without polling. Theme
-and icon changes must preserve unrelated settings and existing shortcut files.
-Keep unsafe code denied by default. A platform API that requires unsafe may have
-one narrowly scoped exception, with documented preconditions and owned memory.
-macOS Dock icons must decode PNG in Rust, avoiding AppKit PNG loading and borrowed
-pixel buffers. Updating an icon must not modify the signed application bundle.
-At startup use eframe's explicit empty-icon sentinel to preserve the bundle icon;
-omitting it selects eframe's fallback. Auto icons wait for a known system theme,
-including logic-only background startup; never briefly install a light placeholder.
-Select Finder/Launchpad bundle resources before signing during local installation.
-Do not set a custom file icon on a signed app: its Finder metadata/resource fork
-fails strict signature verification. Runtime icon choices update the Dock; document
-the bundle-icon installation requirement rather than silently invalidating signing.
+- 遵循[实现与结构](implementation.md)及[文本编辑约定](../AGENTS.md#开发和评审)。代码、注释、指南和长期维护规则保持一致。避免在生产路径使用 `unwrap`、隐藏的后台工作和阻塞界面的调用。默认禁止 `unsafe`，必须调用的系统接口只在最小范围放行，写明前置条件和内存所有权。
+- 本地和 CI 运行 `cargo xtask check`，用 `cargo xtask check-msrv` 核对 `Cargo.toml` 的最低版本。保留反向拖选、DPI 换算、空选区、越界、图片释放和截图取消等回归。输入影响窗口时，覆盖实际延迟回调、动作分发、根窗口逻辑到最终窗口命令，包含过时几何、DPI、界面缩放、跨窗口连续输入与锁定检查。
+- 自动检查使用生成图片，CI 不截取真实桌面、不申请隐私权限。明确要求的 README 插图可使用 Virtual Desktop 生成的公开样图，标注来源并用 LFS 管理。禁止提交私人截图、凭据、工具链、缓存和构建产物。
+- 分别说明 Windows、macOS、Linux X11 与 Wayland 的编译、自动测试和真实交互覆盖。记录合成器对置顶和快捷键的限制。安装测试限隔离环境与临时目录，保留开发机上的安装和设置。明确授权的本机 Dev 安装按[开发版流程](../CONTRIBUTING.md#在-macos-安装开发版)执行。
 
-Use dedicated file patch tools for text edits. Programmatic transformation is
-appropriate only when the transformation itself is complex; state the reason and
-show the resulting diff. Keep code, comments, README, and this file consistent.
+## 持续集成与验收包
 
-## Validation
+- Actions 固定完整提交 SHA，令牌遵守最小权限，任务有超时，缓存按平台隔离。只运行 xtask 的发版校验、草稿和公开发布任务使用共享环境的 `desktop: 'false'`。原生构建、安装包准备和原生验证保留平台依赖。
+- 日常推送与 PR 使用发行优化配置，可以构建未签名候选包、检查 `unverified` 布局和 macOS 临时封签。安装检查只在可丢弃的托管环境或容器中运行，允许 Windows 临时静默安装和升级样例。不激活桌面、不触碰真实用户配置、不保留分发包、不接触签名凭据或发布环境，不创建标签或 Release。
+- 明确要求隔离交互测试时，手动 CI 可开启 `validation_artifacts`，仅保留未签名归档、测试安装包和源码清单一天。`validation_profile` 默认 `release`，诊断时才显式选择 `debug`。这些附件仅供验收，不能发行。
+- [macOS 覆盖安装试验](workflow.md#macos-固定签名与覆盖安装实验)须另有明确请求，只在 `main` 手动运行，经 `release` 环境审批。自签名试验包保留一天，禁止公开分发。开发机不得接作公开 PR 的自托管执行器。
 
-```sh
-cargo xtask check
-cargo xtask check-msrv
-cargo deny --workspace --locked check
-```
+## 发布与签名
 
-Cover reverse drag, DPI conversion, empty and out-of-bounds selections, image
-release, and capture/cancel transitions. Never make CI capture a real desktop or
-require privacy permission. Use generated demo images for visual checks.
-For input-to-window changes, cover the production deferred callback through
-action dispatch and root logic to the final window command, including stale
-root geometry, DPI/UI zoom, cross-viewport continuation and lock checks.
-Distinguish compile/test coverage from interactive checks on Windows, macOS,
-Linux X11, and Wayland. Document compositor-controlled pinning and shortcuts.
-
-Do not commit private screenshots, credentials, toolchains, caches, or build output.
-Explicitly requested README illustrations may use generated public sample images
-from Virtual Desktop; label their source and keep binary assets in Git LFS.
-Keep the release macOS bundle ID `io.github.Snip2Pin.Snip2Pin` stable. Local certificate
-signing is for development; it does not mean an app is notarized for distribution.
-Settings use the platform configuration root plus `Snip2Pin`; local macOS signing
-material uses `~/Library/Application Support/Snip2Pin/signing`, outside the repo.
-Reuse the existing certificate; do not regenerate credentials during a rename.
-An explicitly requested identifier change uses `--install --migrate-identity`,
-which preserves the certificate requirement; later updates use ordinary `--install`.
-`build.sh --install` enables `local-dev` and updates only `Snip2Pin Dev.app` with
-bundle ID `io.github.Snip2Pin.Snip2Pin.dev`, settings under `Snip2Pin/dev`, and
-build artifacts in Cargo's default workspace `target/`. The runtime identity,
-localized names, bundle metadata, signing requirement, registration and login
-entry must agree.
-macOS packaging checks the binary identity and rejects a development executable
-in a release bundle. The release installation and its permissions stay intact.
-Formal distribution uses the manual workflows documented in docs/workflow.md, production signing
-and notarization only when `signed` is explicitly selected; default `unverified`
-packages are not Apple-notarized. Never use the local development certificate to release.
+1. **授权与来源。** 修改或测试流程不授予发版权限。明确要求后方可执行候选、签名、准备和发布命令。以 `Cargo.toml` 为唯一版本来源，自动生成包元数据并绑定完整提交 SHA。分页查找 CI 记录，以首次查询的总数为上限，逐一核对完整 SHA、`main`、受信工作流路径、推送或手动事件及成功状态。缺失、无效记录或 API 错误均阻止发布。
+2. **凭据隔离。** 正式凭据仅按[工作流](workflow.md#发版前准备)配置到受保护的 `release` 环境。使用临时 GitHub 托管执行器，密钥只交给所需步骤。临时导入证书或钥匙串，失败也清理，禁止写入缓存和附件。PR、自动推送和合并不签名。开发证书只留本机，不能导出上传或发行。
+3. **分发模式。** `publish.yml` 默认 `prepare` 和 `unverified`。只有 macOS 签名步骤使用固定的发行自签名身份。准备和发布均核对固定身份，拒绝同名临时封签包，保留中英文未验证提示。`unverified` 未经 Apple 公证。显式选择 `signed` 时须用正式凭据，缺失或无效立即失败。清单记录分发模式，不混用文件、命名或校验方式。
+4. **产物完整性。** 四个原生目标各有一份未签名归档。核对来源、版本、SHA 和摘要，从同一批候选包准备安装包，不重编。第 3 版清单保留每个原候选包的哈希，严格匹配格式集合，两个 macOS 架构各一份 DMG，Windows 同时提供便携 ZIP 和按用户安装的 NSIS Setup.exe，Linux 提供 tar.gz 和 deb。
+5. **平台要求。** `signed` 模式先签名并公证 macOS 应用，再签名并公证外层 DMG，此后不得改动内容。Windows 须签署应用、内嵌卸载器和安装器。PFX 限提供方允许导出的代码签名证书，硬件或不可导出证书须对接提供方认可的云签名服务。deb 依赖由 Ubuntu 24.04 下的 ELF 和运行时加载库确定，不承诺未经验证的 Debian 兼容性。
+6. **公开发布。** 准备阶段完成原生完整性检查后只创建草稿。四个目标和选定分发模式的全部校验通过，记录安装及升级验收后，再按明确请求独立触发公开发布并完成 `release` 环境审批。原样发布已验证文件，禁止覆盖公开标签和附件。修正须使用新版本。公开后可另行手动校验公开 tar 包并用 makepkg 生成 AUR 配方的 `.SRCINFO`，不自动推送或上传。

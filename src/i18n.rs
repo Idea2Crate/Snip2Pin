@@ -55,6 +55,16 @@ impl Locale {
         Self::from_preferences(sys_locale::get_locales())
     }
 
+    pub fn help_url(self) -> &'static str {
+        match self {
+            Self::Chinese => crate::HELP_URL,
+            Self::English => option_env!("SNIP2PIN_HELP_URL_EN").unwrap_or(concat!(
+                env!("CARGO_PKG_REPOSITORY"),
+                "/blob/HEAD/README.en.md"
+            )),
+        }
+    }
+
     pub fn pin_count(self, count: usize) -> String {
         match self {
             Self::Chinese => format!("{count} 张贴图"),

@@ -251,22 +251,28 @@ fn help_menu_requests_the_user_guide_without_showing_home_or_capturing() {
     let ctx = egui::Context::default();
     let mut app = app();
     app.home_visible = false;
-    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        app.handle_event(Event::Tray(tray::Action::Help), ui.ctx());
-    });
-    output.textures_delta.clear();
-    assert!(!app.home_visible);
-    assert!(matches!(app.phase, Phase::Idle));
-    assert!(
-        output
-            .platform_output
-            .commands
-            .iter()
-            .any(|command| matches!(
-                command,
-                egui::OutputCommand::OpenUrl(url) if url.url == snip2pin::HELP_URL
-            ))
-    );
+    for (language, locale) in [
+        (Language::Chinese, Locale::Chinese),
+        (Language::English, Locale::English),
+    ] {
+        app.session.launcher.preferences.language = language;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.handle_event(Event::Tray(tray::Action::Help), ui.ctx());
+        });
+        output.textures_delta.clear();
+        assert!(!app.home_visible);
+        assert!(matches!(app.phase, Phase::Idle));
+        assert!(
+            output
+                .platform_output
+                .commands
+                .iter()
+                .any(|command| matches!(
+                    command,
+                    egui::OutputCommand::OpenUrl(url) if url.url == locale.help_url()
+                ))
+        );
+    }
 }
 
 #[test]
