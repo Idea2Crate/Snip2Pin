@@ -556,6 +556,17 @@ fn background_bootstrap_keeps_capture_layers_available_without_painting_home() {
     assert_eq!(layer.builder.mouse_passthrough, Some(true));
     assert_eq!(layer.builder.active, Some(false));
     assert_ne!(layer.builder.fullscreen, Some(true));
+
+    // Reissuing a visibility command schedules yet another root repaint.
+    let mut idle = ctx.run_ui(egui::RawInput::default(), |ui| {
+        assert!(!app.prepare_home(ui.ctx()));
+    });
+    idle.textures_delta.clear();
+    assert!(
+        !idle.viewport_output[&ViewportId::ROOT]
+            .commands
+            .contains(&ViewportCommand::Visible(false))
+    );
 }
 
 #[test]
@@ -1797,7 +1808,9 @@ fn clicking_a_recognized_window_pins_and_copies_the_frozen_region_once() {
         let mut layer = ctx.run_ui(input, |ui| paint(ui));
         layer.textures_delta.clear();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            eframe::App::logic(&mut app, ui.ctx(), &mut eframe::Frame::_new_kittest());
+            let mut frame = eframe::Frame::_new_kittest();
+            eframe::App::logic(&mut app, ui.ctx(), &mut frame);
+            eframe::App::ui(&mut app, ui, &mut frame);
         });
         output.textures_delta.clear();
         assert!(output.platform_output.commands.is_empty());

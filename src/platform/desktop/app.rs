@@ -686,12 +686,12 @@ impl eframe::App for Snip2Pin {
         self.show_pins(ctx);
         self.show_editor(ctx);
         self.show_pin_menu(ctx);
-        self.show_layers(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         route_pin_menu_input(&ctx, &self.sender);
+        self.show_layers(&ctx);
         self.paint_pending_layers(&ctx);
         let target = ctx.input(focused_viewport).and_then(|viewport| {
             self.session

@@ -273,10 +273,12 @@ impl Snip2Pin {
                     .with_position(bounds.min)
                     .with_inner_size(bounds.size());
             }
-            ctx.show_viewport_deferred(
+            layer_window::show(
+                ctx,
                 viewport_id,
                 builder.with_mouse_passthrough(!active || preparing_capture),
-                move |ui, _| {
+                active && self.layers.len() > 1,
+                move |ui, class| {
                     if retire_stale_layer(ui.ctx(), display_generation, &current_display_generation)
                     {
                         return;
@@ -308,9 +310,10 @@ impl Snip2Pin {
                     {
                         return;
                     }
+                    let first = !positioned.swap(true, Ordering::AcqRel);
                     if !layer_window::position_ready(
                         ui,
-                        !positioned.swap(true, Ordering::AcqRel),
+                        first,
                         position,
                         size,
                         display.scale,
@@ -365,7 +368,9 @@ impl Snip2Pin {
                     if let (Some(selection), Some(id)) = (&selection, session)
                         && let Ok(mut selection) = selection.lock()
                     {
-                        if preparing_capture {
+                        // An immediate viewport paints before the native window is
+                        // mapped. Ask for focus only once the window can take it.
+                        if preparing_capture || (first && class == egui::ViewportClass::Immediate) {
                             overlay::prepare(ui, &selection, pointer_display);
                             report_frame(ui, display_bounds);
                         } else if let Some(action) =
