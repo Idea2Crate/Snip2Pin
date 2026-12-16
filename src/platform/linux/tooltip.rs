@@ -7,104 +7,96 @@ use snip2pin::{capture::DESKTOP_UNITS, ui::tooltip};
 use std::sync::Arc;
 
 pub(crate) fn configure(ctx: &Context, areas: impl FnOnce() -> Arc<[Rect]>) {
-    tooltip::install(ctx, WorkAreas(areas()));
+    let areas = areas();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::NULL, areas));
+    tooltip::install(ctx, show, dismiss);
 }
 
-struct WorkAreas(Arc<[Rect]>);
-
-impl WorkAreas {
-    fn pointer(&self, ctx: &Context) -> Option<(egui::Pos2, Rect)> {
-        let point =
-            ctx.input(|i| Some(i.viewport().inner_rect?.min + i.pointer.hover_pos()?.to_vec2()))?;
-        let scale = DESKTOP_UNITS.viewport_scale(ctx);
-        let nearest = self.0.iter().map(|rect| *rect / scale).min_by(|a, b| {
-            a.distance_sq_to_pos(point)
-                .total_cmp(&b.distance_sq_to_pos(point))
-        })?;
-        Some((point, nearest))
-    }
+fn pointer(ctx: &Context) -> Option<(egui::Pos2, Rect)> {
+    let point =
+        ctx.input(|i| Some(i.viewport().inner_rect?.min + i.pointer.hover_pos()?.to_vec2()))?;
+    let scale = DESKTOP_UNITS.viewport_scale(ctx);
+    let areas = ctx.data(|d| d.get_temp::<Arc<[Rect]>>(egui::Id::NULL))?;
+    let area = areas.iter().map(|r| *r / scale).min_by(|a, b| {
+        a.distance_sq_to_pos(point)
+            .total_cmp(&b.distance_sq_to_pos(point))
+    })?;
+    Some((point, area))
 }
 
 fn hint_id(owner: ViewportId) -> ViewportId {
     ViewportId::from_hash_of(("pointer-tooltip", owner))
 }
 
-impl tooltip::Host for WorkAreas {
-    fn dismiss(&self, ctx: &Context) -> bool {
-        let owners = ctx.input(|i| {
-            let windows = &i.raw.viewports;
-            windows
-                .keys()
-                .copied()
-                .filter(|&id| windows.contains_key(&hint_id(id)))
-                .collect::<Vec<_>>()
-        });
-        for &owner in &owners {
-            ctx.send_viewport_cmd_to(hint_id(owner), ViewportCommand::Visible(false));
-            ctx.send_viewport_cmd_to(owner, ViewportCommand::RequestPaintWhileHidden);
-        }
-        !owners.is_empty()
+fn dismiss(ctx: &Context) -> bool {
+    let owners = ctx.input(|i| {
+        let windows = &i.raw.viewports;
+        windows
+            .keys()
+            .copied()
+            .filter(|&id| windows.contains_key(&hint_id(id)))
+            .collect::<Vec<_>>()
+    });
+    for &owner in &owners {
+        ctx.send_viewport_cmd_to(hint_id(owner), ViewportCommand::Visible(false));
+        ctx.send_viewport_cmd_to(owner, ViewportCommand::RequestPaintWhileHidden);
     }
+    !owners.is_empty()
+}
 
-    fn show(&self, response: &Response, text: String) {
-        let ctx = &response.ctx;
-        let owner = ctx.viewport_id();
-        let Some((anchor, area)) = self.pointer(ctx) else {
-            tooltip::inline(response, text);
-            return;
-        };
-        let id = hint_id(owner);
-        if !ctx.input(|i| i.raw.viewports.contains_key(&id))
-            && !Tooltip::should_show_tooltip(response, false)
-        {
+fn show(response: &Response, text: String) {
+    let ctx = &response.ctx;
+    let owner = ctx.viewport_id();
+    let Some((anchor, area)) = pointer(ctx) else {
+        tooltip::inline(response, text);
+        return;
+    };
+    let id = hint_id(owner);
+    if !ctx.input(|i| i.raw.viewports.contains_key(&id))
+        && !Tooltip::should_show_tooltip(response, false)
+    {
+        return;
+    }
+    let style = ctx.global_style();
+    let frame = Frame::popup(&style).shadow(egui::Shadow::NONE);
+    let margin = frame.total_margin().sum();
+    let width = style
+        .spacing
+        .tooltip_width
+        .min((area.width() - margin.x).max(1.0));
+    let color = style.visuals.text_color();
+    let galley =
+        ctx.fonts_mut(|fonts| fonts.layout(text, TextStyle::Body.resolve(&style), color, width));
+    let size = (galley.size() + margin).ceil();
+    let pointer = Rect::from_pos(anchor);
+    // Leave one standard control height for the cursor above or below the text.
+    let gap = style.spacing.interact_size.y;
+    let align =
+        RectAlign::find_best_align(RectAlign::MENU_ALIGNS.into_iter(), area, pointer, gap, size)
+            .unwrap_or(RectAlign::BOTTOM_START);
+    let position = align
+        .align_rect(&pointer, size, gap)
+        .min
+        .clamp(area.min, (area.max - size).max(area.min));
+
+    let builder = ViewportBuilder::default()
+        .with_window_type(egui::X11WindowType::Tooltip)
+        .with_decorations(false)
+        .with_has_shadow(false)
+        .with_transparent(true)
+        .with_resizable(false)
+        .with_taskbar(false)
+        .with_active(false)
+        .with_mouse_passthrough(true)
+        .with_position(position)
+        .with_inner_size(size);
+    ctx.show_viewport_deferred(id, builder, move |ui, _| {
+        if tooltip::suppressed(ui.ctx(), owner) {
+            ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false));
             return;
         }
-        let style = ctx.global_style();
-        let frame = Frame::popup(&style).shadow(egui::Shadow::NONE);
-        let margin = frame.total_margin().sum();
-        let width = style
-            .spacing
-            .tooltip_width
-            .min((area.width() - margin.x).max(1.0));
-        let color = style.visuals.text_color();
-        let galley = ctx
-            .fonts_mut(|fonts| fonts.layout(text, TextStyle::Body.resolve(&style), color, width));
-        let size = (galley.size() + margin).ceil();
-        let pointer = Rect::from_pos(anchor);
-        // Leave one standard control height for the cursor above or below the text.
-        let gap = style.spacing.interact_size.y;
-        let align = RectAlign::find_best_align(
-            RectAlign::MENU_ALIGNS.into_iter(),
-            area,
-            pointer,
-            gap,
-            size,
-        )
-        .unwrap_or(RectAlign::BOTTOM_START);
-        let position = align
-            .align_rect(&pointer, size, gap)
-            .min
-            .clamp(area.min, (area.max - size).max(area.min));
-
-        let builder = ViewportBuilder::default()
-            .with_window_type(egui::X11WindowType::Tooltip)
-            .with_decorations(false)
-            .with_has_shadow(false)
-            .with_transparent(true)
-            .with_resizable(false)
-            .with_taskbar(false)
-            .with_active(false)
-            .with_mouse_passthrough(true)
-            .with_position(position)
-            .with_inner_size(size);
-        ctx.show_viewport_deferred(id, builder, move |ui, _| {
-            if tooltip::suppressed(ui.ctx(), owner) {
-                ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false));
-                return;
-            }
-            frame.show(ui, |ui| {
-                ui.add(egui::Label::new(galley.clone()));
-            });
+        frame.show(ui, |ui| {
+            ui.add(egui::Label::new(galley.clone()));
         });
-    }
+    });
 }

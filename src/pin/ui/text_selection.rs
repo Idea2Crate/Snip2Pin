@@ -156,7 +156,7 @@ pub(super) fn interact(
             return false;
         }
         Some(PinText::ModelMissing) if hover.is_some() => {
-            response.hint_with(|| i18n::locale(ctx).text(Text::ImageTextModelMissing).into());
+            response.hint(i18n::locale(ctx).text(Text::ImageTextModelMissing));
             return false;
         }
         _ => return false,
@@ -168,12 +168,12 @@ pub(super) fn interact(
     if hover.is_some_and(|point| text.hit(to_image * point)) {
         ctx.set_cursor_icon(egui::CursorIcon::Text);
         if !interaction.locked && !ctx.input(|input| input.modifiers.alt) {
-            response.hint_with(|| {
-                let modifier = crate::keyboard::alt_label(ctx.os());
+            let modifier = crate::keyboard::alt_label(ctx.os());
+            response.hint(
                 Text::SelectImageTextHint
                     .with(modifier)
-                    .render(i18n::locale(ctx))
-            });
+                    .render(i18n::locale(ctx)),
+            );
         }
     }
     if ctx.current_pass_index() != 0 {

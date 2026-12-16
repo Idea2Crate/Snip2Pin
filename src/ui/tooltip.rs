@@ -1,23 +1,15 @@
 //! One control-level API. The host chooses where egui's hint can be displayed.
 use egui::{Context, Id, Response, ViewportId};
-use std::sync::Arc;
 
-/// A host may present hints outside the owning viewport.
-pub trait Host: Send + Sync + 'static {
-    fn show(&self, response: &Response, text: String);
-
-    /// Return true if the system needs to process a dismissal before readback.
-    fn dismiss(&self, _ctx: &Context) -> bool {
-        false
-    }
+/// A host can paint inside egui or attach a native tooltip to the control.
+#[derive(Clone, Copy)]
+struct Host {
+    show: fn(&Response, String),
+    dismiss: fn(&Context) -> bool,
 }
 
-pub fn install(ctx: &Context, host: impl Host) {
-    ctx.data_mut(|d| d.insert_temp::<Arc<dyn Host>>(Id::NULL, Arc::new(host)));
-}
-
-fn host(ctx: &Context) -> Option<Arc<dyn Host>> {
-    ctx.data(|d| d.get_temp(Id::NULL))
+pub fn install(ctx: &Context, show: fn(&Response, String), dismiss: fn(&Context) -> bool) {
+    ctx.data_mut(|d| d.insert_temp(Id::NULL, Host { show, dismiss }));
 }
 
 /// Embedded surfaces and compositors without global window origins.
@@ -38,8 +30,11 @@ enum Suppression {
 
 /// This also runs on shortcuts while the owning window is not painting.
 pub fn begin_capture(ctx: &Context) -> bool {
-    ctx.data_mut(|d| d.insert_temp(Id::NULL, Suppression::Capturing));
-    host(ctx).is_some_and(|host| host.dismiss(ctx))
+    let host = ctx.data_mut(|d| {
+        d.insert_temp(Id::NULL, Suppression::Capturing);
+        d.get_temp::<Host>(Id::NULL)
+    });
+    host.is_some_and(|host| (host.dismiss)(ctx))
 }
 
 pub fn end_capture(ctx: &Context) {
@@ -60,27 +55,21 @@ pub fn suppressed(ctx: &Context, owner: ViewportId) -> bool {
 
 pub(crate) trait HoverHint {
     fn hint(self, text: impl Into<String>) -> Self;
-    fn hint_with(&self, text: impl FnOnce() -> String);
 }
 
-impl HoverHint for Response {
+impl<T: std::borrow::Borrow<Response>> HoverHint for T {
     fn hint(self, text: impl Into<String>) -> Self {
-        self.hint_with(|| text.into());
-        self
-    }
-
-    fn hint_with(&self, text: impl FnOnce() -> String) {
-        let ctx = &self.ctx;
-        if !self.hovered()
-            || !self.enabled()
-            || suppressed(ctx, ctx.viewport_id())
-            || ctx.input(|i| i.pointer.any_down() || i.viewport().visible() == Some(false))
+        let response = self.borrow();
+        let ctx = &response.ctx;
+        if response.hovered()
+            && response.enabled()
+            && !suppressed(ctx, ctx.viewport_id())
+            && ctx.input(|i| !i.pointer.any_down() && i.viewport().visible() != Some(false))
         {
-            return;
+            let host = ctx.data(|d| d.get_temp::<Host>(Id::NULL));
+            let show: fn(&Response, String) = host.map_or(inline, |h| h.show);
+            show(response, text.into());
         }
-        match host(ctx) {
-            Some(host) => host.show(self, text()),
-            None => inline(self, text()),
-        }
+        self
     }
 }

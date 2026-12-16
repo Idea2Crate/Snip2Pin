@@ -12,7 +12,6 @@ use snip2pin::{
 };
 mod capture;
 mod editor;
-mod tooltip;
 
 use capture::CapturePhase;
 
@@ -77,7 +76,9 @@ impl BrowserHost {
     }
 
     fn new(ctx: &egui::Context, system_locale: Locale) -> Self {
-        snip2pin::ui::tooltip::install(ctx, tooltip::Desktop);
+        snip2pin::ui::tooltip::install(ctx, idea2crate_virtual_desktop::desktop::tooltip, |_| {
+            false
+        });
         let launcher =
             crate::app::initialize_ui(ctx, Preferences::defaults_for(ctx.os()), system_locale);
         Self {

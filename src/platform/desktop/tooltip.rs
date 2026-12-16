@@ -33,23 +33,24 @@ impl egui::Plugin for Tooltips {
         let ctx = ui.ctx();
         let owner = ctx.viewport_id();
         let pending = self.0.take_if(|hint| hint.owner == owner);
-        ACTIVE.with_borrow_mut(|slot| {
-            if let Some((last, _)) = slot {
-                if let Some(next) = &pending {
-                    if last == next {
-                        return;
-                    }
-                } else if last.owner != owner
+        ACTIVE.with_borrow_mut(|active| {
+            if let Some((last, _)) = active.as_ref() {
+                if pending.as_ref() == Some(last) {
+                    return;
+                }
+                // A different viewport can repaint without a new pointer event.
+                if pending.is_none()
+                    && last.owner != owner
                     && ctx.input(|i| i.raw.viewports.contains_key(&last.owner))
                 {
                     return;
                 }
             }
-            *slot = None;
+            active.take();
             if let Some(hint) = pending
                 && let Some(tool) = hint.attach(ctx)
             {
-                *slot = Some((hint, tool));
+                *active = Some((hint, tool));
             }
         });
     }
@@ -72,35 +73,27 @@ impl Hint {
 }
 
 pub(crate) fn configure(ctx: &Context, _: impl FnOnce() -> Arc<[Rect]>) {
-    if ctx.plugin_opt::<Tooltips>().is_none() {
-        ctx.add_plugin(Tooltips::default());
-        tooltip::install(ctx, Native);
-    }
+    ctx.plugin_or_default::<Tooltips>();
+    tooltip::install(ctx, show, dismiss);
 }
 
-struct Native;
+fn dismiss(ctx: &Context) -> bool {
+    ctx.plugin::<Tooltips>().lock().0 = None;
+    ACTIVE.take().is_some()
+}
 
-impl tooltip::Host for Native {
-    fn dismiss(&self, ctx: &Context) -> bool {
-        ctx.with_plugin::<Tooltips, _>(|tips| tips.0 = None);
-        ACTIVE.take().is_some()
-    }
-
-    fn show(&self, response: &Response, text: String) {
-        let ctx = &response.ctx;
-        let scale = DESKTOP_UNITS.viewport_scale(ctx);
-        let Some(rect) = egui::PopupAnchor::from(response).rect(response.id, ctx) else {
-            return;
-        };
-        let hint = Hint {
-            owner: ctx.viewport_id(),
-            rect: rect * scale,
-            scale,
-            width: ctx.global_style().spacing.tooltip_width * scale,
-            text,
-        };
-        ctx.with_plugin::<Tooltips, _>(|tips| {
-            tips.0.get_or_insert(hint);
-        });
-    }
+fn show(response: &Response, text: String) {
+    let ctx = &response.ctx;
+    let Some(rect) = egui::PopupAnchor::from(response).rect(response.id, ctx) else {
+        return;
+    };
+    let scale = DESKTOP_UNITS.viewport_scale(ctx);
+    let hint = Hint {
+        owner: ctx.viewport_id(),
+        rect: rect * scale,
+        scale,
+        width: ctx.global_style().spacing.tooltip_width * scale,
+        text,
+    };
+    ctx.plugin::<Tooltips>().lock().0.get_or_insert(hint);
 }
