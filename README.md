@@ -126,7 +126,7 @@ OCR 在设备上运行，只识别原图。添加标注后继续沿用原图的�
 
 - **截图范围**：窗口截图与预览一致，只截当前显示器内的可见画面，包括遮挡物。未识别到窗口时默认选中整屏，仍可拖动框选。在窗口内框选极小区域时，先长按再拖动。
 - **图形驱动**：需要支持 OpenGL 2.0 或更高版本的驱动；部分虚拟机或远程桌面的基础显示驱动可能不满足要求。
-- **Linux 桌面**：有 X11（包括 XWayland）时使用 X11 窗口后端，支持置顶和全局快捷键。纯 Wayland 的置顶、全局快捷键和绝对定位由合成器决定，不能保证原位置顶；可使用合成器窗口规则或 X11 会话。截图取决于桌面的截图／Portal 支持，托盘需要兼容 StatusNotifier 的桌面。
+- 在 **Linux** 上，建议使用 X11 会话以支持全局快捷键和原位置顶。Wayland 会话需要 XWayland 来识别显示器，请从应用内截图。能否截图、置顶和定位取决于桌面环境。托盘需要桌面支持 StatusNotifier。
 - **Linux 安装与字体**：发行包基于 Ubuntu 24.04 / glibc 2.39，不保证旧版发行版兼容。中文界面需要系统中文字体；.deb 推荐安装文泉驿微米黑，已有 Noto CJK 也可使用。tar.gz／Arch 用户可安装 `wqy-microhei` 对应的发行版字体包。
 - **macOS 图标**：Dock 图标即时更新；Finder／启动台图标在本地更新安装时应用保存的选择。
 
@@ -213,7 +213,7 @@ Images stay in memory; there is no upload or capture history. The OS manages the
 
 - **Capture area:** Window capture matches the visible preview, including overlaps, and is clipped to the current monitor. Unrecognized areas select the whole display; dragging still selects a region. Hold before dragging a tiny region inside a window.
 - **Graphics driver:** OpenGL 2.0 or newer is required. Basic display drivers in some virtual machines or remote desktop sessions may not provide it.
-- **Linux desktops:** With X11/XWayland available, the app uses X11 for floating pins and global shortcuts. Pure Wayland controls pinning, global shortcuts and absolute placement; original-position pinning is not guaranteed. Use compositor rules or X11 when needed. Capture depends on desktop screenshot/Portal support, and the tray needs a StatusNotifier host.
+- On **Linux**, use an X11 session for global shortcuts and pinning in place. On Wayland, Snip2Pin needs XWayland to detect displays. Start captures from the app. Screenshot access, pinning and placement depend on the desktop environment. The tray requires a StatusNotifier host.
 - **Linux packages and fonts:** Packages target Ubuntu 24.04 / glibc 2.39; older distributions are not guaranteed. Chinese UI needs a system CJK font. The .deb recommends WenQuanYi Micro Hei; existing Noto CJK works too. For tar.gz / Arch, install the distribution's Micro Hei font package if needed.
 - **macOS icons:** Dock icons update immediately. Local update installs apply the saved icon to Finder and Launchpad.
 
