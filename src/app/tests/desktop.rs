@@ -551,11 +551,14 @@ fn background_bootstrap_keeps_capture_layers_available_without_painting_home() {
             .commands
             .contains(&ViewportCommand::Visible(false))
     );
-    let layer = &output.viewport_output[&layer_id(display_id)];
-    assert_eq!(layer.builder.transparent, Some(true));
-    assert_eq!(layer.builder.mouse_passthrough, Some(true));
-    assert_eq!(layer.builder.active, Some(false));
-    assert_ne!(layer.builder.fullscreen, Some(true));
+    let layer = output.viewport_output.get(&layer_id(display_id));
+    assert_eq!(layer.is_none(), cfg!(target_os = "linux"));
+    if let Some(layer) = layer {
+        assert_eq!(layer.builder.transparent, Some(true));
+        assert_eq!(layer.builder.mouse_passthrough, Some(true));
+        assert_eq!(layer.builder.active, Some(false));
+        assert_ne!(layer.builder.fullscreen, Some(true));
+    }
 
     // Reissuing a visibility command schedules yet another root repaint.
     let mut idle = ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -670,10 +673,10 @@ fn screen_layers_are_visible_only_for_capture_or_recovery_notice() {
     let visible = |app: &Snip2Pin| {
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.show_layers(ui.ctx()));
         output.textures_delta.clear();
-        output.viewport_output[&layer_id(0)]
-            .builder
-            .visible
-            .unwrap_or(true)
+        output
+            .viewport_output
+            .get(&layer_id(0))
+            .is_some_and(|v| v.builder.visible != Some(false))
     };
     assert!(!visible(&app), "an idle layer must not occupy the desktop");
     let request = app.start_capture_request();
@@ -3148,6 +3151,10 @@ fn unlock_notice_uses_the_pointed_display_layer_without_focus_or_capture() {
         let mut setup = ctx.run_ui(egui::RawInput::default(), |ui| app.show_layers(ui.ctx()));
         setup.textures_delta.clear();
         for (&id, layer) in &app.layers {
+            if cfg!(target_os = "linux") && target.is_some_and(|target| id != target) {
+                assert!(!setup.viewport_output.contains_key(&layer_id(id)));
+                continue;
+            }
             let viewport = &setup.viewport_output[&layer_id(id)];
             assert_eq!(viewport.builder.mouse_passthrough, Some(true));
             assert_eq!(viewport.builder.active, Some(false));
@@ -3461,12 +3468,9 @@ fn notice_logic_only_start_publishes_the_callback_before_child_paint() {
         output.textures_delta.clear();
         output
     };
-    let _ = paint(
-        old.viewport_output[&layer_id(0)]
-            .viewport_ui_cb
-            .as_ref()
-            .unwrap(),
-    );
+    if let Some(idle) = old.viewport_output.get(&layer_id(0)) {
+        let _ = paint(idle.viewport_ui_cb.as_ref().unwrap());
+    }
     assert!(
         app.events
             .try_iter()
@@ -3569,6 +3573,10 @@ fn notice_logic_only_start_publishes_the_callback_before_child_paint() {
         eframe::App::ui(&mut app, ui, &mut frame);
     });
     cleared.textures_delta.clear();
+    if cfg!(target_os = "linux") {
+        assert!(!cleared.viewport_output.contains_key(&layer_id(0)));
+        return;
+    }
     assert!(
         cleared.viewport_output[&layer_id(0)]
             .commands

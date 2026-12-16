@@ -1,6 +1,6 @@
 use super::*;
 
-pub(crate) const RETAIN_IDLE: bool = false;
+pub(crate) const IDLE_VISIBILITY: Option<bool> = Some(false);
 
 // Keep every HWND transparent until all target displays have painted a visible frame.
 pub(crate) fn capture_areas(layers: &BTreeMap<u32, Layer>) -> Option<BTreeMap<u32, egui::Rect>> {

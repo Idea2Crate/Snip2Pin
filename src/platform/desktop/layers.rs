@@ -240,6 +240,10 @@ impl Snip2Pin {
             let pointer_display = self.active_display == Some(display_id);
             let display = layer.display.clone();
             let hint_area = presentation.and_then(|p| p.areas.get(&display_id).copied());
+            if layer_window::IDLE_VISIBILITY.is_none() && !active && hint_area.is_none() {
+                positioned.store(false, Ordering::Release);
+                continue;
+            }
             let hint_panel = presentation.and_then(|p| p.ready.get(&display_id).copied());
             let pending = presentation
                 .filter(|p| p.needs_frame(display_id))
@@ -262,7 +266,7 @@ impl Snip2Pin {
                 .with_window_type(egui::X11WindowType::Dock)
                 .with_visible(
                     current
-                        && (layer_window::RETAIN_IDLE
+                        && (layer_window::IDLE_VISIBILITY == Some(true)
                             || (active && !preparing_capture)
                             || hint_panel.is_some()),
                 );
@@ -369,11 +373,11 @@ impl Snip2Pin {
                         if preparing_capture {
                             overlay::prepare(ui, &selection, pointer_display);
                             report_frame(ui, display_bounds);
-                        } else if let Some(action) = overlay::show(
-                            ui,
-                            &mut selection,
-                            pointer_display && layer_window::can_focus(ui),
-                        ) {
+                        } else if !layer_window::input_ready(ui) {
+                            overlay::prepare(ui, &selection, false);
+                        } else if let Some(action) =
+                            overlay::show(ui, &mut selection, pointer_display)
+                        {
                             let _ = events.send(Event::Selection {
                                 request_id: id,
                                 display_id,
