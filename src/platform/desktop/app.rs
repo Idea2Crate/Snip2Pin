@@ -171,6 +171,7 @@ pub enum Event {
         id: u32,
         owner: ui::shortcut::InputOwner,
     },
+    ReadDesktop(u64),
     Ready {
         request_id: u64,
         result: Result<Vec<Snapshot>, Message>,
@@ -518,6 +519,7 @@ impl Snip2Pin {
                     }
                 }
             }
+            Event::ReadDesktop(id) => self.read_desktop(id, ctx),
             Event::Ready {
                 request_id: id,
                 result,
