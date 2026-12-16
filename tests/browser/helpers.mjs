@@ -44,14 +44,22 @@ export async function waitForControl(frame, label, {role, enabled = false, timeo
   );
 }
 
-export async function waitForPin(frame, id, {present = true, focused = false} = {}) {
-  await clientFor(frame).waitForSnapshot(
+export function waitForPin(frame, id, {present = true, focused = false} = {}) {
+  return clientFor(frame).waitForSnapshot(
     (state, {title, present, focused}) => {
       const pin = state.windows.find(window => window.title === title);
       return present ? pin && (!focused || pin.id === state.focused_window) : !pin;
     },
     {title: `pin-${id}`, present, focused},
   );
+}
+
+export async function copyPinText(frame) {
+  const app = clientFor(frame);
+  await (await waitForKey(app, 'MoreActions')).click();
+  await (await waitForKey(app, 'pin-copy-text')).click();
+  // The menu can close before the app worker delivers the clipboard write.
+  await app.waitForSnapshot(state => state.clipboard_has_text, undefined, {timeout: 5000});
 }
 
 export async function assertClipboardIsolated(frame) {
@@ -72,8 +80,9 @@ export async function openDesktopApp(page, id) {
   await frame.ready();
   await page.waitForFunction(selector =>
     document.querySelector(selector)?.style.clipPath.startsWith('path'), frame.canvas);
-  await frame.settle();
-  return {page, frame};
+  // The first ready frame can precede the app's window and its controls.
+  const {windows: [main]} = await frame.waitForSnapshot(state => state.windows.length === 1);
+  return {page, frame, main};
 }
 
 export async function openVirtualDesktopPage(page, url) {

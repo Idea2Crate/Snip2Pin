@@ -3,8 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{Binding, Preferences};
 use crate::i18n::{Message, Text};
+use crate::settings::{Binding, Preferences};
 
 impl Preferences {
     fn read_saved(path: &Path) -> Result<Option<Self>, Message> {

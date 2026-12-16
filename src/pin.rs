@@ -134,6 +134,24 @@ pub enum DesktopUnits {
 }
 
 impl DesktopUnits {
+    /// Desktop units per egui point in the current viewport, including user zoom.
+    pub fn viewport_scale(self, ctx: &egui::Context) -> f32 {
+        match self {
+            Self::Points => ctx.zoom_factor(),
+            Self::Pixels => ctx.pixels_per_point(),
+        }
+    }
+
+    /// Other viewports can have a different native DPI or no reported bounds yet.
+    pub fn viewport_bounds(self, viewport: &egui::ViewportInfo, zoom: f32) -> Option<Rect> {
+        let scale = match self {
+            Self::Points => zoom,
+            Self::Pixels => zoom * viewport.native_pixels_per_point?,
+        };
+        let rect = viewport.inner_rect? * scale;
+        (rect.is_finite() && rect.is_positive()).then_some(rect)
+    }
+
     pub fn per_point(self, display_scale: f32) -> f32 {
         match self {
             Self::Points => 1.0,

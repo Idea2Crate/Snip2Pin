@@ -5,7 +5,7 @@ use snip2pin::pin::PinContent;
 use snip2pin::settings::{Binding, Icon, Preferences, Theme};
 use std::sync::Arc;
 
-use super::{pin::Action as PinAction, shortcut::Recorder, style::LAUNCHER};
+use super::{pin::Action as PinAction, shortcut::Recorder, style::LAUNCHER, tooltip::HoverHint};
 mod list_order;
 pub use list_order::cancel_pin_list_drag;
 
@@ -231,7 +231,7 @@ pub fn show(ui: &mut egui::Ui, state: &State, model: Model<'_>) -> Option<Action
                             },
                         )
                         .inner
-                        .on_hover_ui(|ui| super::tooltip(ui, text(Text::CaptureHelp))),
+                        .hint(text(Text::CaptureHelp)),
                     )
                     .clicked()
                 {
@@ -250,7 +250,7 @@ pub fn show(ui: &mut egui::Ui, state: &State, model: Model<'_>) -> Option<Action
                     ui.weak(text(Text::RestartHelp));
                     if ui
                         .add_enabled(idle, egui::Button::new(text(Text::Restart)))
-                        .on_hover_ui(|ui| super::tooltip(ui, text(Text::RestartWarning)))
+                        .hint(text(Text::RestartWarning))
                         .clicked()
                     {
                         action = Some(Action::Restart);
@@ -432,7 +432,7 @@ pub fn show(ui: &mut egui::Ui, state: &State, model: Model<'_>) -> Option<Action
                                 if ui
                                     .checkbox(&mut enabled, "")
                                     .labelled_by(label)
-                                    .on_hover_ui(|ui| super::tooltip(ui, text(Text::StartupHelp)))
+                                    .hint(text(Text::StartupHelp))
                                     .changed()
                                 {
                                     action = Some(Action::Startup(enabled));
@@ -615,7 +615,7 @@ fn pin_row(
                 )
             })
             .inner
-            .on_hover_text(locale.text(Text::EditImage));
+            .hint(locale.text(Text::EditImage));
         edit.widget_info(|| {
             egui::WidgetInfo::labeled(
                 egui::Role::Button,
@@ -635,7 +635,7 @@ fn pin_row(
             )
         })
         .inner
-        .on_hover_text(locale.text(Text::Close));
+        .hint(locale.text(Text::Close));
     close.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::Role::Button,
@@ -653,7 +653,7 @@ fn pin_row(
                 .selected(pin.locked)
                 .frame_when_inactive(false),
         )
-        .on_hover_text(locale.text(if pin.locked { Text::Unlock } else { Text::Lock }));
+        .hint(locale.text(if pin.locked { Text::Unlock } else { Text::Lock }));
     lock.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::Role::Button,
@@ -791,7 +791,7 @@ fn pin_row(
                         .truncate()
                         .show_tooltip_when_elided(false),
                 )
-                .on_hover_text(metadata);
+                .hint(metadata);
             },
         );
     });
@@ -835,7 +835,7 @@ fn footer(ui: &mut egui::Ui, locale: Locale) {
                         locale.text(Text::Downloads),
                         concat!(env!("CARGO_PKG_REPOSITORY"), "/releases"),
                     )
-                    .on_hover_ui(|ui| super::tooltip(ui, locale.text(Text::DownloadsHelp)));
+                    .hint(locale.text(Text::DownloadsHelp));
                     ui.hyperlink_to(locale.text(Text::Help), crate::HELP_URL);
                 });
             });

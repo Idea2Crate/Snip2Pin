@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use eframe::egui::{self, Pos2, Rect};
 
-use super::{LAUNCHER, Locale, PinEntry, Text};
+use super::{HoverHint, LAUNCHER, Locale, PinEntry, Text};
 use crate::ui::pointer::drag_cancelled;
 
 #[derive(Clone, Default)]
@@ -134,7 +134,7 @@ pub(super) fn handle(ui: &mut egui::Ui, row: Rect, id: u64, locale: Locale) -> R
     let response = ui
         .interact(rect, handle_id(id), egui::Sense::drag())
         .on_hover_cursor(egui::CursorIcon::Grab)
-        .on_hover_text(locale.text(Text::DragToReorder));
+        .hint(locale.text(Text::DragToReorder));
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::Role::Button,

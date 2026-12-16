@@ -1,4 +1,5 @@
 use super::{Activation, focus_owned_by, title};
+use crate::platform::x11::existing_atom;
 use snip2pin::i18n::{Message, Text};
 
 /// Event-triggered focus queries reuse an X11 connection for the menu's lifetime.
@@ -13,12 +14,7 @@ impl AppFocus {
         std::env::var_os("DISPLAY")?;
         if self.x11.is_none() {
             let (connection, _) = x11rb::connect(None).ok()?;
-            let pid = connection
-                .intern_atom(true, b"_NET_WM_PID")
-                .ok()?
-                .reply()
-                .ok()?
-                .atom;
+            let pid = existing_atom(&connection, b"_NET_WM_PID").ok()?;
             if pid == 0 {
                 return None;
             }
@@ -64,15 +60,7 @@ pub fn activate(id: u64, activation: Activation) -> Result<(), Message> {
     }
     let (connection, screen) = x11rb::connect(None).map_err(|error| error.to_string())?;
     let root = connection.setup().roots[screen].root;
-    let atom = |name: &[u8]| -> Result<u32, Message> {
-        Ok(connection
-            .intern_atom(true, name)
-            .map_err(|error| error.to_string())?
-            .reply()
-            .map_err(|error| error.to_string())?
-            .atom)
-    };
-    let pid = atom(b"_NET_WM_PID")?;
+    let pid = existing_atom(&connection, b"_NET_WM_PID")?;
     if pid == 0 {
         return Err(Text::PinNotFound.into());
     }
@@ -84,8 +72,8 @@ pub fn activate(id: u64, activation: Activation) -> Result<(), Message> {
             .and_then(|cookie| cookie.reply().ok())
             .and_then(|reply| reply.value32().and_then(|mut values| values.next()))
     };
-    let active = atom(b"_NET_ACTIVE_WINDOW")?;
-    let supported_atom = atom(b"_NET_SUPPORTED")?;
+    let active = existing_atom(&connection, b"_NET_ACTIVE_WINDOW")?;
+    let supported_atom = existing_atom(&connection, b"_NET_SUPPORTED")?;
     if supported_atom == 0 {
         return Ok(());
     }
@@ -109,7 +97,7 @@ pub fn activate(id: u64, activation: Activation) -> Result<(), Message> {
     if let Some(window) = windows.into_iter().next() {
         let previous = sibling.filter(|sibling| *sibling != window);
         let sibling = previous.filter(|_| activation == Activation::Locate);
-        let restack = atom(b"_NET_RESTACK_WINDOW")?;
+        let restack = existing_atom(&connection, b"_NET_RESTACK_WINDOW")?;
         if sibling.is_some() && !supports(restack) {
             // Do not cover the initiating list when its WM cannot keep it above us.
             return Ok(());
@@ -163,18 +151,10 @@ pub(crate) fn named_x11_windows(
     title: &str,
 ) -> Result<Vec<u32>, Message> {
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
-    let atom = |name: &[u8]| -> Result<u32, Message> {
-        Ok(connection
-            .intern_atom(true, name)
-            .map_err(|error| error.to_string())?
-            .reply()
-            .map_err(|error| error.to_string())?
-            .atom)
-    };
-    let clients = atom(b"_NET_CLIENT_LIST")?;
-    let pid = atom(b"_NET_WM_PID")?;
-    let name = atom(b"_NET_WM_NAME")?;
-    let utf8 = atom(b"UTF8_STRING")?;
+    let clients = existing_atom(connection, b"_NET_CLIENT_LIST")?;
+    let pid = existing_atom(connection, b"_NET_WM_PID")?;
+    let name = existing_atom(connection, b"_NET_WM_NAME")?;
+    let utf8 = existing_atom(connection, b"UTF8_STRING")?;
     if [clients, pid, name, utf8].contains(&0) {
         return Err(Text::PinNotFound.into());
     }

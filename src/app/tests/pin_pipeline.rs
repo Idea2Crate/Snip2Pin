@@ -68,6 +68,48 @@ fn retained_pin_callback_reads_lock_changes_before_body_input() {
 }
 
 #[test]
+fn text_hint_escapes_a_small_pin_and_stays_on_the_pointed_display() {
+    let ctx = egui::Context::default();
+    ctx.set_embed_viewports(false);
+    ctx.global_style_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    let mut app = tiny_pin_app(&ctx);
+    let area = egui::Rect::from_min_max(egui::pos2(-700.0, 30.0), egui::pos2(-20.0, 450.0));
+    let pin = app.session.pins.get_mut(&1).unwrap();
+    let scale = 2.0;
+    let units = DESKTOP_UNITS.per_point(scale);
+    ui::tooltip::WorkAreas::Desktop(Arc::from([area * units]), DESKTOP_UNITS).install(&ctx);
+    pin.content
+        .bitmap()
+        .finish_recognition(Some(pin::ImageText(vec![pin::TextLine {
+            text: "sample".into(),
+            bounds: egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+            spans: vec![],
+        }])));
+    let rect = egui::Rect::from_min_max(area.max - egui::vec2(26.0, 26.0), area.max);
+    let point = egui::pos2(13.0, 13.0);
+    let frame = |events| paint_pin(&app, &ctx, input(1, rect, scale, events));
+    frame(vec![egui::Event::PointerMoved(point)]);
+    let output = frame(vec![]);
+    let (id, hint) = output
+        .viewport_output
+        .iter()
+        .find(|(_, viewport)| viewport.parent == pin_id(1))
+        .expect("a separate tooltip viewport");
+    let size = hint.builder.inner_size.unwrap();
+    let bounds = egui::Rect::from_min_size(hint.builder.position.unwrap(), size);
+    assert!(size.x > rect.width() && area.contains_rect(bounds));
+    assert!(bounds.bottom() < rect.center().y);
+    assert_eq!(hint.builder.active, Some(false));
+    assert_eq!(hint.builder.mouse_passthrough, Some(true));
+    assert!(geometry(&output, 1).is_empty());
+    let gone = frame(vec![egui::Event::PointerGone]);
+    assert!(!gone.viewport_output.contains_key(id));
+}
+
+#[test]
 fn small_locked_image_press_reaches_the_screen_notice_presentation() {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);

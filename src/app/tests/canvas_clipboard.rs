@@ -130,7 +130,7 @@ fn oversized_clipboard_image_preserves_existing_pins_and_allows_a_new_paste() {
         session.drag_to(&ctx, egui::pos2(20.0, 16.0));
         session.finish_drag(true);
     }
-    sandbox.end_editor(true, &ctx);
+    sandbox.end_editor(EditExit::Apply, &ctx);
     sandbox.transfer_pin_image(1, false, &ctx);
     let _ = frame(&ctx, &mut sandbox, vec![]);
     let copied = session.image().unwrap();

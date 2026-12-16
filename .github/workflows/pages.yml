@@ -71,17 +71,36 @@ jobs:
           curl --fail --silent --show-error --retry 5 --retry-connrefused --output /dev/null "$preview_url"
           VIRTUAL_DESKTOP_URL="$preview_url" npm test --prefix tests/browser
           VIRTUAL_DESKTOP_URL="$preview_url" npm run test:desktops --prefix tests/browser
-      - name: Test the installable package and bundled OCR through Virtual Desktop
+      - name: Test package OCR with the released CLI and cross-app input with the locked host
         shell: bash
         run: |
           cargo xtask preview-package
           wasm=$(cargo xtask binary-path wasm32-unknown-unknown web)
-          "$VIRTUAL_DESKTOP_CLI" run "${wasm%.wasm}.i2app" --no-system-clipboard --port 8768 --bind 127.0.0.1 &
-          desktop_server=$!
-          trap 'kill "$desktop_server"' EXIT
-          preview_url=http://127.0.0.1:8768/
-          curl --fail --silent --show-error --retry 5 --retry-connrefused --output /dev/null "$preview_url"
-          VIRTUAL_DESKTOP_URL="$preview_url" node tests/browser/package.mjs
+          export SNIP2PIN_BUNDLE="${wasm%.wasm}.i2app"
+          run_package_test() (
+            local scenario=$1 cli=$2
+            shift 2
+            "$cli" run "$@" --no-system-clipboard --port 8768 --bind 127.0.0.1 &
+            desktop_server=$!
+            trap 'kill "$desktop_server"' EXIT
+            export VIRTUAL_DESKTOP_URL=http://127.0.0.1:8768/
+            curl --fail --silent --show-error --retry 5 --retry-connrefused --output /dev/null "$VIRTUAL_DESKTOP_URL"
+            node "tests/browser/$scenario.mjs"
+          )
+          run_package_test package "$VIRTUAL_DESKTOP_CLI" "$SNIP2PIN_BUNDLE"
+
+          # The workspace compositor and Notes must match the app's locked desktop dependency.
+          manifest=$(cargo metadata --locked --format-version 1 --filter-platform wasm32-unknown-unknown |
+            jq -er '.packages[] | select(.name == "idea2crate-virtual-desktop") | .manifest_path')
+          out="$PWD/target/desktop-tests"
+          build=(cargo build --locked --release --manifest-path "$manifest" --target-dir "$out")
+          "${build[@]}" --features cli --bin i2app
+          "${build[@]}" -p virtual-desktop-notes --target wasm32-unknown-unknown \
+            --config "$("$VIRTUAL_DESKTOP_CLI" cargo-config)"
+          cli="$out/release/i2app"
+          "$cli" pack "$out/wasm32-unknown-unknown/release/virtual-desktop-notes.wasm" \
+            --app-id org.idea2crate.notes --name Notes --app-version 0.1.0 -o "$out/release/apps/notes.i2app"
+          run_package_test workspace "$cli"
       - name: Configure Pages
         if: github.ref == 'refs/heads/main'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0

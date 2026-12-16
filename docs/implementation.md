@@ -24,35 +24,38 @@
 
 ## Structure
 
-- `src/capture.rs`, `src/capture/windows.rs`: shared in-memory cropping and source-pixel window region mapping.
+- `src/capture/mod.rs` crops images in memory. `src/capture/windows.rs` maps window regions to source pixels.
 - `src/platform/desktop/capture.rs`, `src/platform/{macos,windows,linux}/windows.rs`, and `src/capture/worker.rs`: monitor capture, visible-window enumeration, and cancellable worker scheduling. Generated scenes for native tests live in `src/app/tests/desktop_fixtures.rs`.
 - `src/geometry.rs`: validated pixel selection and original-position pin placement.
 - `src/pin.rs`: initial proportional fitting, display coordinate conversion, immutable image orientation and clipboard placement.
-- `src/capture/session.rs`, `src/editor/panels.rs`: capture commands and selection results, editor viewports, and their common presentation rules.
-- `src/app/session.rs`: shared application state and input ownership checks when consuming pin commands.
-- `src/editor/host.rs`: editor entry, cancellation, completion, and toolbar commands shared by both hosts. Platform adapters apply focus, window constraints, and crop geometry.
-- `src/pin/session.rs`: pin creation, capture placement, clipboard metadata, OCR queue order and lock-aware removal. Hosts supply work areas and manage windows.
+- `src/app/capture.rs` handles capture commands and selection results. `src/app/editor.rs` presents the toolbar and style panel as egui viewports.
+- `src/app/session.rs` owns the active editor and dispatches pin commands for both hosts. Closing ends the edit before releasing the pin, so late toolbar callbacks cannot draw. A successful cut uses the same close path. Locking rolls back the crop before taking over the editor's resize constraint.
+- `src/app/pins.rs` owns capture placement, clipboard metadata and the open pins. `PinFrame` checks that the pin and its bitmap are still live before routing input. The host supplies focus, window constraints and crop geometry.
 - `src/home/`, `src/capture/overlay.rs`, `src/pin/ui/`, and `src/editor/ui/`: shared feature views. `src/ui/` exposes these views and contains the shared style, input, and icon helpers.
-- `src/ocr/`: recognition scheduling, model-file lookup, and portable OCR. `src/platform/macos/ocr.rs` integrates Vision and `src/platform/linux/model_path.rs` supplies the Linux install location.
-- `src/main.rs`, `src/app/mod.rs`: the `snip2pin` binary and shared app factory. Virtual Desktop owns the browser desktop and sample documents. eframe handles browser system font fallback.
+- `src/ui/tooltip.rs` uses egui tooltip timing, popup frames and deferred viewports for Home, OCR and editor controls. Native hosts supply screen work areas. Virtual Desktop handles the same non-activating, pointer-transparent viewport on its canvas.
+- `src/app/ocr.rs` schedules recognition. `src/platform/ocr/` selects the same engine for warm-up and recognition and locates model files. `src/platform/macos/ocr.rs` integrates Vision. `src/ocr/` implements portable inference.
+- `src/platform/mod.rs` selects the executable host for `src/main.rs` and exports the app factory on WASM. `src/platform/library.rs` exposes the shared library API and its native extensions. Virtual Desktop manages the browser desktop. eframe handles browser system font fallback.
 - `idea2crate-virtual-desktop`: browser observation and in-memory test environment maintained in `Idea2Crate/Idea2Crate`, consumed through an immutable Git revision. Keep the semantic protocol versioned. Virtual Desktop owns desktop and protocol tests. Snip2Pin owns its Web adapter and `tests/browser/` integration tests, which use real browser input in isolated contexts without native services or system clipboard access.
 - `src/app/tests/`, `src/pin/ui/tests.rs`, `src/home/tests.rs`: lifecycle and view regressions.
-- `src/platform/<name>/`: platform integration. `desktop/` contains shared native adapters, and `browser/` contains Virtual Desktop adapters. Platform-specific OS code belongs in its OS directory.
-- `src/platform/desktop/capture_session.rs` and `src/platform/desktop/layers.rs`: native capture lifecycle and native overlay presentation.
+- `src/platform/desktop/` contains shared native adapters. Each OS directory owns its system APIs. `src/platform/browser/` uses egui for window and clipboard operations. Its capture adapter asks Virtual Desktop to composite wallpaper, other applications and window bounds after permission is granted.
+- `src/platform/keyboard.rs` uses the host reported by egui for shortcut defaults, menu accelerators and modifier labels, including inside the browser.
+- `src/platform/desktop/app.rs` coordinates events. `home.rs`, `pin_actions.rs` and `pin_views.rs` own launcher state changes, pin operations and pin viewports. `integration.rs` selects the native window and application services.
+- Each OS directory supplies capture coordinates, display scheduling, pointer queries and window behavior. `src/platform/desktop/layer_window.rs` adapts layer geometry and visibility to the compositor.
+- `src/platform/desktop/capture_session.rs` runs native captures. `layers.rs` accepts measurements, visible frames and errors only from the current presentation. Windows waits for every participating display before revealing its layers.
 - `src/platform/macos/window.rs`: explicit application activation and floating levels, preserving backend classes and observation lifecycle.
 - `src/platform/macos/drag.rs`: retain the original press and bind deferred native drag requests to it, without computing movement.
 - `src/platform/desktop/pin_window.rs` and `pin_zoom.rs`: shared native window entry points. OS directories implement same-process focus and atomic geometry changes using the corresponding window manager.
 - `src/pin/ui/session.rs`: continuous input ownership and fixed zoom anchors, without window geometry prediction.
 - `src/pin/ui/keyboard.rs`: system-repeat-driven arrow steps with bounded stride growth, without animation or geometry prediction.
 - `src/platform/macos/dock.rs`, `packaging/macos/DockMenu.xib`: native Dock menu, system Quit and Reopen routing, independent of optional menu resource loading; Xcode compiles the NIB at bundle time.
-- `src/platform/desktop/quit_prompt.rs`: asynchronous native quit confirmation with an application-UI fallback.
+- `src/platform/<os>/quit_prompt.rs`: asynchronous native quit confirmation with an application-UI fallback.
 - `src/settings.rs`: shared shortcut validation, appearance, and language preferences.
 - `src/platform/desktop/settings.rs`: local settings paths, reading, and atomic saves.
 - `src/i18n.rs`: typed Chinese/English catalogue, deferred messages and locale matching.
 - `src/permission.rs`: user-driven authorization state without native calls or polling.
 - `src/platform/macos/access.rs`: main-thread permission requests, settings navigation, and installation/identity migration checks.
 - `src/platform/desktop/tray.rs`: event-driven native menu bar/tray commands and status artwork.
-- `src/platform/desktop/startup.rs`: explicit current-user login registration with atomic, escaped file entries or Windows Run registry values.
+- `src/platform/desktop/startup.rs`: current-user login registration. macOS and Linux share atomic file writes in `startup_file.rs` and supply their own formats. Windows uses the Run registry key.
 - `assets/icons/`, `src/icon.rs`: vector sources, LFS PNG assets, and icon selection.
 - `tests/`: deterministic checks using generated images.
 - `packaging/`: platform packaging metadata and scripts.

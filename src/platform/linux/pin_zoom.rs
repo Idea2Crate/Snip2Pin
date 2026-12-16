@@ -1,4 +1,5 @@
 use super::super::pin_window;
+use crate::platform::x11::existing_atom;
 use snip2pin::{capture::DESKTOP_UNITS, i18n::Message, pin::Zoom};
 
 pub(super) struct Window {
@@ -10,7 +11,7 @@ pub(super) struct Window {
 
 impl Window {
     pub fn find(id: u64) -> Result<Option<Self>, Message> {
-        use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
+        use x11rb::connection::Connection;
         if std::env::var_os("DISPLAY").is_none() {
             return Ok(None);
         }
@@ -20,12 +21,7 @@ impl Window {
             .into_iter()
             .next()
             .ok_or(snip2pin::i18n::Text::PinNotFound)?;
-        let extents = connection
-            .intern_atom(true, b"_NET_FRAME_EXTENTS")
-            .map_err(|error| error.to_string())?
-            .reply()
-            .map_err(|error| error.to_string())?
-            .atom;
+        let extents = existing_atom(&connection, b"_NET_FRAME_EXTENTS")?;
         Ok(Some(Self {
             connection,
             root,

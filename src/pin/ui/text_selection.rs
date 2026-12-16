@@ -1,4 +1,4 @@
-use egui::{Context, Id, Pos2, Rect, Response, Tooltip, Ui, emath::RectTransform};
+use egui::{Context, Id, Pos2, Rect, Response, Ui, emath::RectTransform};
 use std::sync::{Arc, Weak};
 
 use super::Interaction;
@@ -8,7 +8,7 @@ use crate::{
         ImageText, ImageTextSelection, OcrError, Orientation, PinBitmap, PinClipboard, TextCursor,
         TextRecognition,
     },
-    ui::pointer::touch_cancelled,
+    ui::{pointer::touch_cancelled, tooltip},
 };
 
 #[derive(Clone)]
@@ -155,11 +155,9 @@ pub(super) fn interact(
             ctx.set_cursor_icon(egui::CursorIcon::Progress);
             return false;
         }
-        Some(PinText::ModelMissing)
-            if hover.is_some() && !ctx.input(|input| input.pointer.any_down()) =>
-        {
-            Tooltip::for_enabled(response).at_pointer().show(|ui| {
-                super::super::tooltip(ui, i18n::locale(ctx).text(Text::ImageTextModelMissing));
+        Some(PinText::ModelMissing) if hover.is_some() => {
+            tooltip::show(response, || {
+                i18n::locale(ctx).text(Text::ImageTextModelMissing).into()
             });
             return false;
         }
@@ -171,15 +169,12 @@ pub(super) fn interact(
     let to_image = RectTransform::from_to(response.rect, interaction.orientation.uv());
     if hover.is_some_and(|point| text.hit(to_image * point)) {
         ctx.set_cursor_icon(egui::CursorIcon::Text);
-        if !interaction.locked
-            && !ctx.input(|input| input.modifiers.alt || input.pointer.any_down())
-        {
-            Tooltip::for_enabled(response).at_pointer().show(|ui| {
-                let modifier = if ctx.os().is_mac() { "Option" } else { "Alt" };
-                let message = Text::SelectImageTextHint
+        if !interaction.locked && !ctx.input(|input| input.modifiers.alt) {
+            tooltip::show(response, || {
+                let modifier = crate::keyboard::alt_label(ctx.os());
+                Text::SelectImageTextHint
                     .with(modifier)
-                    .render(i18n::locale(ctx));
-                super::super::tooltip(ui, &message);
+                    .render(i18n::locale(ctx))
             });
         }
     }
