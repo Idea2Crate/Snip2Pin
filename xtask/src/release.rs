@@ -8,7 +8,11 @@ use std::process::Command;
 pub(crate) const REPOSITORY: &str = "Idea2Crate/Snip2Pin";
 const CI_RUNS_PER_PAGE: usize = 100;
 
-const UNVERIFIED_NOTICE: &str = "## 未验证发布者 / Unverified publisher\n\n这些安装包没有受系统信任的发布者签名；macOS 包仅有 ad-hoc 完整性签名，未经 Apple 公证，Windows 包未签名。首次打开可能需要用户通过系统提供的选项手动允许；系统或组织策略可能禁止运行。macOS 更新可能需要重新授予截屏权限。\n\nThese packages have no trusted publisher signature. macOS bundles use an ad-hoc integrity seal and are not notarized by Apple; Windows executables are unsigned. Opening may require explicit approval using OS-provided controls and may be blocked by device policy. macOS updates may require screen capture permission again.";
+const UNVERIFIED_NOTICE: &str = "## 未验证发布者 / Unverified publisher
+
+macOS 使用固定的自签名证书，未经 Apple 公证。Windows 程序未签名。系统可能要求手动允许打开，设备管理策略也可能禁止运行。从旧签名升级时可能需要重新授权录屏。请先核对下载来源和 SHA-256，再按安装盘内的说明操作。
+
+The macOS app uses a fixed self-signed certificate and is not notarized by Apple. Windows executables are unsigned. Opening the app may require approval or be blocked by device policy. Upgrading from an older signing identity may require screen recording permission again. Check the download source and SHA-256 before following the instructions on the disk image.";
 
 pub fn validate_inputs(version: &str, revision: &str) -> Result {
     release_version(version)?;
@@ -864,6 +868,10 @@ mod tests {
         }
         let verify = || verify_release(directory, "0.2.0", &sha, Distribution::Unverified);
         let target = TARGETS[0];
+        // Validation images and release images share a filename, but not a signing policy.
+        write_final_fixture(directory, final_manifest(target, &sha, Distribution::AdHoc));
+        assert!(verify().is_err());
+        assert!(Distribution::parse("adhoc").is_err());
         write_final_fixture(
             directory,
             final_manifest(target, &"b".repeat(40), Distribution::Unverified),

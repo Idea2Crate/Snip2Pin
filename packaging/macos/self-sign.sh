@@ -1,17 +1,34 @@
 #!/usr/bin/env bash
-# Manual upgrade validation only. Never substitute this identity for Developer ID.
+# The same independent identity seals both trial and unverified release apps.
 set -euo pipefail
+identity=690E82CE65C364C2D08BD06026153BB0FB842AEB
+bundle_id=io.github.Snip2Pin.Snip2Pin
+
+verify() {
+  codesign --verify --strict -R "=identifier \"$bundle_id\" and certificate leaf = H\"$identity\"" "$1"
+}
+
+if [[ $# -eq 2 && "$1" == --verify ]]; then
+  verify "$2"
+  exit 0
+fi
+[[ $# -ge 2 && "$1" == --sign ]] || { echo 'Expected --verify APP or --sign APP...' >&2; exit 2; }
+shift
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted &&
    "${GITHUB_REPOSITORY:-}" == Idea2Crate/Snip2Pin && "${GITHUB_REF:-}" == refs/heads/main &&
    "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]] || {
-  echo 'Requires manual GitHub-hosted validation on main.' >&2
+  echo 'Requires a manual GitHub-hosted signing job on main.' >&2
   exit 2
 }
+for app in "$@"; do
+  [[ -d "$app" && ! -L "$app" && "${app##*/}" == Snip2Pin.app ]]
+  [[ "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" == "$bundle_id" ]]
+done
 : "${MACOS_SELF_SIGNED_P12_BASE64:?Missing distribution identity}"
 : "${MACOS_SELF_SIGNED_P12_PASSWORD:?Missing distribution password}"
 umask 077
-work="$(mktemp -d "$RUNNER_TEMP/snip2pin-upgrade.XXXXXX")"
-keychain="$work/upgrade.keychain-db"
+work="$(mktemp -d "$RUNNER_TEMP/snip2pin-sign.XXXXXX")"
+keychain="$work/distribution.keychain-db"
 cleanup() {
   status=$?
   if [[ -f "$keychain" ]]; then security delete-keychain "$keychain" || status=1; fi
@@ -33,8 +50,8 @@ security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$password" "
 security find-certificate -p "$keychain" | openssl x509 -outform der -out "$work/leaf.der"
 echo "ddb41588f0366f7c4eb47bcb91c1bfa2c8e4fe7edc9f0450eb0c41f38badf86e  $work/leaf.der" | shasum -a 256 -c -
 export SNIP2PIN_SIGN_KEYCHAIN="$keychain"
-export SNIP2PIN_SIGN_IDENTITY=690E82CE65C364C2D08BD06026153BB0FB842AEB
-for app in A/Snip2Pin.app B/Snip2Pin.app; do
+export SNIP2PIN_SIGN_IDENTITY="$identity"
+for app in "$@"; do
   bash packaging/macos/signing.sh --sign "$app"
-  codesign --verify --strict -R "=identifier \"io.github.Snip2Pin.Snip2Pin\" and certificate leaf = H\"$SNIP2PIN_SIGN_IDENTITY\"" "$app"
+  verify "$app"
 done

@@ -19,6 +19,8 @@ pub const LINUX_ICON_SIZE: u32 = 256;
 pub enum Distribution {
     Signed,
     Unverified,
+    // Only for credential-free macOS checks. Never accepted as a release input.
+    AdHoc,
 }
 
 impl Distribution {
@@ -70,6 +72,9 @@ impl Manifest {
         crate::release::validate_inputs(&self.version, &self.revision)?;
         if self.final_package != self.distribution.is_some() {
             return Err("candidate/final distribution state mismatch".into());
+        }
+        if self.distribution == Some(Distribution::AdHoc) && !self.target.contains("apple") {
+            return Err("ad-hoc validation requires a macOS target".into());
         }
         if self.final_package != self.candidate_sha256.is_some()
             || self
@@ -149,7 +154,7 @@ pub fn artifact_filename(
     let suffix = match distribution {
         None => "-unsigned",
         Some(Distribution::Signed) => "",
-        Some(Distribution::Unverified) => "-unverified",
+        Some(Distribution::Unverified | Distribution::AdHoc) => "-unverified",
     };
     let extension = match format {
         Format::Zip => "zip",
@@ -547,7 +552,20 @@ pub fn finalize(candidate: &Path, destination: &Path, distribution: Distribution
     write_manifest(destination, &data)
 }
 
+pub fn check_unverified(candidate: &Path, destination: &Path, target: &str) -> Result {
+    let distribution = if target.contains("apple") {
+        Distribution::AdHoc
+    } else {
+        Distribution::Unverified
+    };
+    prepare(candidate, destination, target, distribution)?;
+    verify_native(destination, target, distribution)
+}
+
 pub fn prepare_unverified(candidate: &Path, destination: &Path, target: &str) -> Result {
+    if target.contains("apple") {
+        return Err("macOS releases require the independent signing step".into());
+    }
     prepare(candidate, destination, target, Distribution::Unverified)
 }
 
@@ -872,6 +890,12 @@ pub fn verify_native(directory: &Path, target: &str, distribution: Distribution)
                     .args(["--assess", "--type", "execute"])
                     .arg(&app),
             )?;
+        } else if distribution == Distribution::Unverified {
+            execute(
+                Command::new("bash")
+                    .args(["packaging/macos/self-sign.sh", "--verify"])
+                    .arg(&app),
+            )?;
         } else {
             let signature = Command::new("codesign")
                 .args(["--display", "--verbose=2"])
@@ -882,7 +906,7 @@ pub fn verify_native(directory: &Path, target: &str, distribution: Distribution)
                     .lines()
                     .any(|line| line == "Signature=adhoc")
             {
-                return Err("unverified macOS package requires an ad-hoc bundle seal".into());
+                return Err("macOS validation requires an ad-hoc bundle seal".into());
             }
         }
         let plist = app.join("Contents/Info.plist");

@@ -66,7 +66,7 @@ jobs:
         env:
           MACOS_SELF_SIGNED_P12_BASE64: ${{ secrets.MACOS_SELF_SIGNED_P12_BASE64 }}
           MACOS_SELF_SIGNED_P12_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_P12_PASSWORD }}
-        run: bash packaging/macos/ci-sign-upgrade.sh
+        run: bash packaging/macos/self-sign.sh --sign A/Snip2Pin.app B/Snip2Pin.app
       - name: Verify both directions after removing the keychain
         shell: bash
         run: |

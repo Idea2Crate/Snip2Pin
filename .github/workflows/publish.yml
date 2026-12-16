@@ -25,7 +25,7 @@ on:
         required: false
         type: string
       distribution:
-        description: Unverified needs no certificate; signed requires production credentials
+        description: Unverified uses the fixed macOS certificate. Signed requires Developer ID and Authenticode.
         required: true
         default: unverified
         type: choice
@@ -58,6 +58,7 @@ jobs:
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]
           [[ "$REVISION" =~ ^[a-f0-9]{40}$ ]]
           [[ "$CANDIDATE_RUN" =~ ^[0-9]+$ ]]
+          [[ "$REVISION" == "$GITHUB_SHA" ]]
           if [[ "$OPERATION" == publish ]]; then
             [[ "$ACCEPTANCE" == "publish $VERSION" ]]
           else
@@ -117,9 +118,34 @@ jobs:
           path: dist/candidate
       - name: Check candidate source, target and checksum before credentials
         run: cargo xtask verify-candidate dist/candidate ${{ matrix.target }}
-      - name: Prepare packages without a trusted publisher or notarization
-        if: inputs.distribution == 'unverified'
+      - name: Prepare unverified Windows and Linux packages
+        if: inputs.distribution == 'unverified' && runner.os != 'macOS'
         run: cargo xtask prepare-unverified dist/candidate dist/final ${{ matrix.target }}
+      - name: Extract the verified macOS candidate
+        if: inputs.distribution == 'unverified' && runner.os == 'macOS'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          archive=$(plutil -extract artifacts.0.file raw -o - "dist/candidate/$TARGET.json")
+          mkdir dist/unpacked
+          ditto -x -k "dist/candidate/$archive" dist/unpacked
+      - name: Sign the app with the fixed independent certificate
+        if: inputs.distribution == 'unverified' && runner.os == 'macOS'
+        env:
+          MACOS_SELF_SIGNED_P12_BASE64: ${{ secrets.MACOS_SELF_SIGNED_P12_BASE64 }}
+          MACOS_SELF_SIGNED_P12_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_P12_PASSWORD }}
+        run: bash packaging/macos/self-sign.sh --sign dist/unpacked/Snip2Pin.app
+      - name: Package the self-signed macOS app after keychain cleanup
+        if: inputs.distribution == 'unverified' && runner.os == 'macOS'
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir dist/final
+          cargo xtask dmg dist/unpacked/Snip2Pin.app "dist/final/Snip2Pin-$VERSION-$TARGET-unverified.dmg"
+          cargo xtask finalize dist/candidate dist/final unverified
       - name: macOS Developer ID signing and notarization
         if: inputs.distribution == 'signed' && runner.os == 'macOS'
         shell: bash

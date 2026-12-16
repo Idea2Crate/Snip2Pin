@@ -2,8 +2,8 @@
 
 Snip2Pin 使用短分支、PR 和三平台检查，只有用户明确要求时才进入发版流程。
 开发构建、未签名候选包和最终安装包分开管理。目前只计划通过 GitHub 分发安装包，
-不上 App Store，暂不开通付费签名服务。默认 `unverified`，不需要生产凭据；未来取得
-证书后可显式选择 `signed`，由受审批保护的 Actions 签名。本地开发身份只留在本机。
+不上 App Store，暂不开通付费签名服务。默认 `unverified` 使用独立的 macOS 自签名证书。
+取得 Developer ID、公证凭据和 Authenticode 证书后可显式选择 `signed`。本地开发身份只留在本机。
 项目采用 MIT 许可证。贡献规范见 [AGENTS.md](../AGENTS.md)，产品范围和实现约束见 [项目说明](project.md)。
 
 ## 日常开发
@@ -87,8 +87,8 @@ WASM 最低版本检查与 Linux 原生检查共用已安装的最低版本工�
 CI 对 PR、`main` 推送和手动验证运行，取消同一分支的过期检查。所有 Actions 固定
 完整提交 SHA，普通任务只读仓库，不运行真实截图、不申请权限、不安装应用、不使用证书签名、
 不上传安装包。缓存按平台、架构、工具链和锁文件隔离，不能依赖缓存正确性。
-CI 在四种原生 runner 上验证开发包及 unverified 最终包结构、完整性和 `--version`，
-macOS 测试可使用不带证书的 ad-hoc 完整性签名，不访问本机或生产身份，不显示 GUI。
+CI 在四种原生 runner 上用 `cargo xtask check-unverified` 验证包结构、完整性和 `--version`。
+macOS 日常检查使用 ad-hoc 签名，清单标为 `adhoc`，只能用于验证，不能用于发版。
 
 WASM 检查编译共享 UI 和网页入口。`cargo test --workspace` 直接驱动网页宿主的 Rust 界面，
 验证焦点、菜单、快捷键录制、晚到截图结果、锁定与主题变化。跨端改动还需验证各宿主的实际事件流。
@@ -343,8 +343,8 @@ Release 下载并校验 SHA-256，每次安装后检查可执行文件的版本�
 暂不增加 MSI、AppImage 或自动更新。
 
 `unverified` 是明确选择的分发方式，文件名保留 `-unverified`，清单记录相同模式。
-macOS 只有 ad-hoc bundle seal，能够校验完整性但没有受信任的发布者身份，且未经
-Apple 公证；Windows 必须确认为未签名。发布说明自动加入中英文信任及权限说明，
+两个 macOS 架构使用同一张固定的发行自签名证书，没有受信任的发布者身份，未经
+Apple 公证。Windows 必须确认为未签名。发布说明自动加入中英文信任及权限说明，
 发布前检查该说明未被移除。不清除 quarantine、不禁用系统保护或自动信任自签证书。
 macOS 首次打开被阻止时由用户按[Apple 官方指引](https://support.apple.com/102445)
 在系统设置里确认，设备管理策略可能禁止放行。未公证包更新可能需要重新授权截屏；
@@ -394,17 +394,20 @@ UPX 等压缩壳掩盖体积，也不牺牲启动速度、可访问性或必要�
    PR 检查不能代替），记下完整 SHA。发布说明放在已提交的
    文件中，例如本次发版专用 `docs/releases/VERSION.md`；不保留空白模板或虚构版本。
 3. 按许可证核查依赖和字体/图标的第三方声明，确保发行物包含所需许可文本。
-4. 默认选择 `unverified`，无需签名 Secrets；只有选择 `signed` 时，才按下一节配置
-   正式凭据，缺少或无效则停止。GitHub 站外分发的 Developer ID/公证同样需要 Apple
-   Developer Program 会员，不上 App Store 并不免除这项要求。
+4. 默认选择 `unverified`。只在本仓库的 `release` 环境配置下节的两项 macOS 发行凭据。
+   凭据缺失或证书不符时停止，不能退回 ad-hoc。选择 `signed` 还需 Apple Developer Program
+   会员和对应的正式凭据。
 
-## macOS 自签名覆盖安装实验
+## macOS 固定签名与覆盖安装实验
+
+预发布和正式版的 `unverified` 包与升级实验共用 `packaging/macos/self-sign.sh`。
+构建任务不接触凭据。核对提交和工作流后审批 `release` 环境，只有签名步骤读取
+`MACOS_SELF_SIGNED_P12_BASE64` 和 `MACOS_SELF_SIGNED_P12_PASSWORD`。
+脚本核对证书的 SHA-256 后签名。打包和发布复验都要求签名匹配同一证书及应用标识。
+不得使用 Dev 身份或在测试机导入、信任该证书。首次打开仍可能需要手动允许。
 
 仅在明确请求验证升级权限时，从 main 手动运行 `macos-signing-test.yml`。
-构建任务不接触凭据。核对提交和工作流后审批 `release` 环境，签名任务只从该环境读取
-`MACOS_SELF_SIGNED_P12_BASE64` 和 `MACOS_SELF_SIGNED_P12_PASSWORD`。
-使用固定的独立发行证书，指纹由脚本校验。不得使用 Dev 身份或在测试机导入、信任该证书。
-此自签名没有 Apple 公证，首次打开仍可能需要手动允许。实验不改变发版模式，不创建标签或 Release。
+该实验不创建标签或 Release。
 
 在隔离的 Apple 芯片 Mac 上校验产物 SHA256SUMS，解压 A（已发布 alpha.1 重新签名），
 安装到 /Applications，允许录屏并确认能截图。完全退出后将 B（本次 main 构建）覆盖到同一路径，
@@ -480,14 +483,14 @@ GitHub 对相较默认分支存在工作流差异的目标提交有[额外权限
 `docs/releases/VERSION.md` 发布说明。校验任务不读取签名秘密，先检查来源、确切提交
 的成功 CI、四个原始候选包的版本和哈希，并重新审计依赖。
 
-维护者在 `release` 环境批准四个平台任务后，`unverified` 模式不读取任何 Secrets，
-macOS 对候选应用加 ad-hoc 完整性签名并创建 DMG，Windows/Linux 从原候选有效载荷生成全部格式，
-生成明确标识为 unverified 的最终包、SHA-256 及来源清单。
-`unverified` 及 Linux 打包先在临时目录生成并校验整套文件，再将安装包和清单依次写入目标目录。
+准备和公开时，指定的源提交须与手动运行工作流时的 main 提交一致。
+维护者在 `release` 环境批准四个平台任务后，`unverified` 模式的 macOS 任务解压已验证的候选包，
+用固定证书签名应用，清理临时钥匙串后创建 DMG。Windows 和 Linux 从原候选生成安装包，
+不读取签名凭据。所有目标都保留 `-unverified` 文件名、SHA-256 及来源清单。
 打包失败后可用相同参数重试。目标目录若已有同名文件，请换用新的输出目录。
 
-只有 `signed` 模式中，macOS 将 P12 导入临时钥匙串，用
-临时 API Key 文件配置公证凭据，完成 Developer ID 签名、时间戳、公证和票据附加；
+只有 `signed` 模式中，macOS 使用 Developer ID 和临时 API Key 文件，
+完成受信任签名、时间戳、公证和票据附加。
 Windows 临时导入 PFX，按指定指纹用 SDK SignTool 签名应用、NSIS 嵌入卸载程序和最终安装程序，验证时间戳；Linux 只生成
 最终包和清单。不会重新编译应用。秘密仅传给各自的签名步骤，不传给下载/上传步骤。
 无论成功或失败都清理临时钥匙串、导入的证书私钥和凭据文件；任务取消/强制结束时
