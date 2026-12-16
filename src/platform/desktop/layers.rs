@@ -240,7 +240,8 @@ impl Snip2Pin {
             let pointer_display = self.active_display == Some(display_id);
             let display = layer.display.clone();
             let hint_area = presentation.and_then(|p| p.areas.get(&display_id).copied());
-            if layer_window::IDLE_VISIBILITY.is_none() && !active && hint_area.is_none() {
+            if layer_window::IDLE_VISIBILITY.is_none() && selection.is_none() && hint_area.is_none()
+            {
                 positioned.store(false, Ordering::Release);
                 continue;
             }

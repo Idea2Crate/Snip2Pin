@@ -513,6 +513,18 @@ fn missing_permission_keeps_capture_idle_and_opens_an_actionable_home() {
     assert_eq!(app.permission, ScreenPermission::Granted);
 }
 
+fn assert_idle_layer(output: &egui::FullOutput, id: ViewportId) {
+    let layer = output.viewport_output.get(&id);
+    assert_eq!(layer.is_none(), cfg!(target_os = "linux"));
+    if let Some(layer) = layer {
+        assert_eq!(layer.builder.transparent, Some(true));
+        assert_eq!(layer.builder.mouse_passthrough, Some(true));
+        assert_eq!(layer.builder.active, Some(false));
+        assert_ne!(layer.builder.fullscreen, Some(true));
+        assert!(!layer.commands.contains(&ViewportCommand::Focus));
+    }
+}
+
 #[test]
 fn background_bootstrap_keeps_capture_layers_available_without_painting_home() {
     let ctx = egui::Context::default();
@@ -551,14 +563,7 @@ fn background_bootstrap_keeps_capture_layers_available_without_painting_home() {
             .commands
             .contains(&ViewportCommand::Visible(false))
     );
-    let layer = output.viewport_output.get(&layer_id(display_id));
-    assert_eq!(layer.is_none(), cfg!(target_os = "linux"));
-    if let Some(layer) = layer {
-        assert_eq!(layer.builder.transparent, Some(true));
-        assert_eq!(layer.builder.mouse_passthrough, Some(true));
-        assert_eq!(layer.builder.active, Some(false));
-        assert_ne!(layer.builder.fullscreen, Some(true));
-    }
+    assert_idle_layer(&output, layer_id(display_id));
 
     // Reissuing a visibility command schedules yet another root repaint.
     let mut idle = ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -1084,12 +1089,7 @@ fn display_changes_cancel_capturing_and_selecting_without_losing_existing_pins()
             !output.viewport_output.contains_key(&layer_id(9)),
             "the backend must retire the removed display viewport"
         );
-        assert_eq!(
-            output.viewport_output[&app.layers[&0].viewport_id()]
-                .builder
-                .mouse_passthrough,
-            Some(true)
-        );
+        assert_idle_layer(&output, app.layers[&0].viewport_id());
         assert!(
             !output
                 .platform_output
@@ -1153,11 +1153,10 @@ fn display_notification_during_refresh_keeps_replacement_layers_stale() {
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.show_layers(ui.ctx()));
     output.textures_delta.clear();
     let stale = app.layers[&0].viewport_id();
-    assert_eq!(output.viewport_output[&stale].builder.visible, Some(false));
-    assert_eq!(
-        output.viewport_output[&stale].builder.mouse_passthrough,
-        Some(true)
-    );
+    assert_idle_layer(&output, stale);
+    if let Some(layer) = output.viewport_output.get(&stale) {
+        assert_eq!(layer.builder.visible, Some(false));
+    }
     let mut frame = eframe::Frame::_new_kittest();
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
         eframe::App::logic(&mut app, ui.ctx(), &mut frame);
@@ -1309,12 +1308,7 @@ fn display_reconfiguration_clears_every_capture_and_hint_state() {
             assert!(!output.viewport_output.contains_key(&old_viewport));
             for layer in app.layers.values() {
                 assert!(layer.selection.is_none());
-                assert_eq!(
-                    output.viewport_output[&layer.viewport_id()]
-                        .builder
-                        .mouse_passthrough,
-                    Some(true)
-                );
+                assert_idle_layer(&output, layer.viewport_id());
             }
             assert!(
                 app.capture_worker.is_none(),
@@ -1464,7 +1458,10 @@ fn display_notification_cannot_republish_a_highlight_from_the_old_capture() {
         current, viewport,
         "the new idle layer must not reuse the old painted window"
     );
-    assert!(!highlighted(&paint(&app, current)));
+    assert_idle_layer(&cleared, current);
+    if cleared.viewport_output.contains_key(&current) {
+        assert!(!highlighted(&paint(&app, current)));
+    }
 }
 
 #[test]
@@ -1596,12 +1593,7 @@ fn display_change_releases_input_even_when_home_only_runs_logic() {
     });
     complete.textures_delta.clear();
     assert!(!complete.viewport_output.contains_key(&layer_id(9)));
-    assert_eq!(
-        complete.viewport_output[&app.layers[&0].viewport_id()]
-            .builder
-            .mouse_passthrough,
-        Some(true)
-    );
+    assert_idle_layer(&complete, app.layers[&0].viewport_id());
     assert!(!app.home_visible, "hot-plug must not activate Home");
 }
 
