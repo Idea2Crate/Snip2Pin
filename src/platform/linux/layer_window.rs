@@ -1,4 +1,4 @@
-use super::egui;
+use super::{egui, overlay};
 
 // Unmapping can leave winit's cached X11 focus set even after the WM has
 // restored another application. Release the window with the selection.
@@ -9,10 +9,21 @@ pub(crate) const IDLE_VISIBILITY: Option<bool> = None;
 // viewports keep the mouse events until the root actually paints the selection.
 pub(crate) const GROUP_MULTI_DISPLAY_CAPTURE: bool = true;
 
-pub(crate) fn input_ready(ui: &egui::Ui) -> bool {
-    // winit ignores Focus until X11 maps the window. Entering the mapped
-    // layer delivers a pointer position even when the mouse hasn't moved.
-    ui.input(|input| input.pointer.has_pointer() || input.pointer.any_released())
+pub(crate) fn input_ready(ui: &egui::Ui, selection: &mut overlay::Selection, active: bool) -> bool {
+    // X11 ignores focus requests before mapping. Pointer entry signals mapping,
+    // but Esc still goes to the previous app until the WM grants focus.
+    let (entered, focused, gesture) = ui.input(|i| {
+        (
+            i.pointer.has_pointer(),
+            i.focused,
+            i.pointer.any_down() || i.pointer.any_released(),
+        )
+    });
+    if entered && active && !focused && !gesture {
+        selection.set_active(ui.ctx(), true);
+        return false;
+    }
+    entered || gesture
 }
 
 #[test]

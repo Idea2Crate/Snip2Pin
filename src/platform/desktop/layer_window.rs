@@ -11,7 +11,7 @@ pub(super) use backend::*;
 const GROUP_MULTI_DISPLAY_CAPTURE: bool = false;
 
 #[cfg(not(target_os = "linux"))]
-pub(super) fn input_ready(_: &egui::Ui) -> bool {
+pub(super) fn input_ready(_: &egui::Ui, _: &mut overlay::Selection, _: bool) -> bool {
     true
 }
 

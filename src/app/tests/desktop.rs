@@ -728,6 +728,7 @@ fn selection_layer_positions_once_and_waits_for_pointer_entry_on_x11() {
     for index in 0..3 {
         let mut input = egui::RawInput {
             viewport_id: viewport,
+            focused: index == 2,
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(680.0, 420.0),
@@ -757,6 +758,12 @@ fn selection_layer_positions_once_and_waits_for_pointer_entry_on_x11() {
             .filter(|command| matches!(command, ViewportCommand::OuterPosition(_)))
             .count();
         assert_eq!(count, usize::from(index == 0));
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            output.platform_output.cursor_icon == egui::CursorIcon::Crosshair,
+            index == 2,
+            "the crosshair means Esc will reach the selection"
+        );
         #[cfg(target_os = "linux")]
         assert_eq!(
             output.viewport_output[&viewport]

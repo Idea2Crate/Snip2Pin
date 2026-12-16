@@ -374,7 +374,7 @@ impl Snip2Pin {
                         if preparing_capture {
                             overlay::prepare(ui, &selection, pointer_display);
                             report_frame(ui, display_bounds);
-                        } else if !layer_window::input_ready(ui) {
+                        } else if !layer_window::input_ready(ui, &mut selection, pointer_display) {
                             overlay::prepare(ui, &selection, false);
                         } else if let Some(action) =
                             overlay::show(ui, &mut selection, pointer_display)
