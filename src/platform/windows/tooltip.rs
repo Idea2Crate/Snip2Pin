@@ -61,7 +61,7 @@ impl Tool {
                 dwICC: ICC_BAR_CLASSES,
             });
             let window = CreateWindowExW(
-                WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT,
                 TOOLTIPS_CLASSW,
                 null(),
                 WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
@@ -82,9 +82,14 @@ impl Tool {
                 owner,
                 text: text.encode_utf16().chain([0]).collect(),
             };
+            // Forwarding to the owner (TTF_TRANSPARENT) loses the first click
+            // on a different control. Let Windows hit-test the actual target.
+            if SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA) == 0 {
+                return None;
+            }
             let info = TTTOOLINFOW {
                 cbSize: size_of::<TTTOOLINFOW>() as u32,
-                uFlags: TTF_SUBCLASS | TTF_TRANSPARENT,
+                uFlags: TTF_SUBCLASS,
                 hwnd: owner,
                 uId: 1,
                 rect: RECT {
