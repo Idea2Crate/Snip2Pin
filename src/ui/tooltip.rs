@@ -4,7 +4,8 @@ use egui::{
     ViewportId, emath::RectAlign,
 };
 
-pub use crate::platform::tooltip::WorkAreas;
+use crate::platform::tooltip as host;
+pub use host::{WorkAreas, install};
 
 pub const WINDOW_TITLE: &str = "Snip2Pin · Tooltip";
 
@@ -26,6 +27,9 @@ fn suppression_key() -> Id {
 /// A true result means the host needs to apply window commands before readback.
 pub fn begin_capture(ctx: &Context) -> bool {
     ctx.data_mut(|d| d.insert_temp(suppression_key(), Suppression::Capturing));
+    if host::installed(ctx) {
+        return host::dismiss(ctx);
+    }
     let owners = ctx.input(|i| {
         let windows = &i.raw.viewports;
         windows
@@ -78,6 +82,10 @@ pub(crate) fn show(response: &Response, text: impl FnOnce() -> String) {
     {
         return;
     }
+    if host::installed(ctx) {
+        host::register(response, text);
+        return;
+    }
     let style = ctx.global_style();
     let frame = Frame::popup(&style).shadow(egui::Shadow::NONE);
     let margin = frame.total_margin().sum();
@@ -99,9 +107,6 @@ pub(crate) fn show(response: &Response, text: impl FnOnce() -> String) {
     let id = hint_id(owner);
     let visible = ctx.input(|input| input.raw.viewports.contains_key(&id));
     if !visible && !Tooltip::should_show_tooltip(response, false) {
-        return;
-    }
-    if !crate::platform::tooltip::is_frontmost(ctx, anchor) {
         return;
     }
 

@@ -3,17 +3,26 @@ use crate::pin::DesktopUnits;
 use egui::{Context, Id, Pos2, Rect, ViewportId};
 use std::sync::Arc;
 
-#[cfg(target_os = "macos")]
-#[path = "macos/tooltip.rs"]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[path = "desktop/tooltip.rs"]
 mod native;
-#[cfg(target_os = "macos")]
-pub(crate) use native::is_frontmost;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub use native::*;
 
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn is_frontmost(_: &Context, _: Pos2) -> bool {
-    // These hosts route hover to the exposed window.
-    true
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+mod fallback {
+    use super::*;
+    pub fn install(_: &Context) {}
+    pub(crate) fn dismiss(_: &Context) -> bool {
+        false
+    }
+    pub(crate) fn installed(_: &Context) -> bool {
+        false
+    }
+    pub(crate) fn register(_: &egui::Response, _: impl FnOnce() -> String) {}
 }
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub use fallback::*;
 
 /// Hosts publish their layout on startup and display changes. Convert to the
 /// hovered viewport's points at display time so moving between DPIs stays correct.

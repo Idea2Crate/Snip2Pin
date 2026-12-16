@@ -70,15 +70,13 @@ pub fn activate_application() -> Result<(), Message> {
     Ok(())
 }
 
-/// Keep hints above both the image and its editing tools, below the Dock and
-/// the capture overlay. Never activate a window when adjusting its level.
+/// Keep pins below the editing tools and capture overlay without activating them.
 pub fn prepare_floating_windows() -> Result<(), Message> {
     use objc2_app_kit::NSWindowCollectionBehavior;
     use objc2_core_graphics::{
         kCGFloatingWindowLevel, kCGModalPanelWindowLevel, kCGStatusWindowLevel,
-        kCGUtilityWindowLevel,
     };
-    use snip2pin::ui::{editor, tooltip};
+    use snip2pin::ui::editor;
 
     let thread = objc2::MainThreadMarker::new().ok_or(Text::UiThread)?;
     let application = NSApplication::sharedApplication(thread);
@@ -90,7 +88,6 @@ pub fn prepare_floating_windows() -> Result<(), Message> {
         let title = window.title().to_string();
         let level = match title.as_str() {
             snip2pin::SELECTION_WINDOW_TITLE => kCGStatusWindowLevel + 1,
-            tooltip::WINDOW_TITLE => kCGUtilityWindowLevel,
             editor::EDITOR_WINDOW_TITLE | editor::EDITOR_STYLE_WINDOW_TITLE => {
                 kCGModalPanelWindowLevel
             }
