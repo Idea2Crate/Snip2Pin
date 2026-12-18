@@ -1,5 +1,5 @@
 use super::{Activation, focus_owned_by, title};
-use crate::platform::x11::{app_windows, existing_atom, property_value};
+use crate::platform::{app_windows, property_value, x11::existing_atom};
 use snip2pin::i18n::{Message, Text};
 
 /// Event-triggered focus queries reuse an X11 connection for the menu's lifetime.

@@ -165,7 +165,7 @@ fn show(response: &Response, text: String) {
 // compositor's dismissal notification, but opt out of later focus transfers.
 #[cfg(target_os = "linux")]
 fn refuse_focus() -> Result<(), Box<dyn std::error::Error>> {
-    use super::x11::{app_windows, existing_atom, property_value};
+    use super::{app_windows, property_value, x11::existing_atom};
     use x11rb::{connection::Connection, properties::WmHints, protocol::xproto::AtomEnum};
 
     let (connection, screen) = x11rb::connect(None)?;
