@@ -14,6 +14,9 @@ pub(crate) use repaint::wait_for_dismissal;
 
 #[cfg(target_os = "linux")]
 pub(crate) fn configure(ctx: &Context, areas: impl FnOnce() -> Arc<[Rect]>) {
+    if std::env::var_os("S2P_PIN_QA").is_some() {
+        ctx.plugin_or_default::<super::x11::InputProbe>();
+    }
     if super::x11::wayland_session() && std::env::var_os("DISPLAY").is_some() {
         configure_xwayland(ctx);
     } else {
