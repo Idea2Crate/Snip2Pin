@@ -14,7 +14,7 @@ default-members = ["."]
 resolver = "3"
 
 [workspace.dependencies]
-idea2crate-virtual-desktop = { git = "https://github.com/Idea2Crate/Idea2Crate", rev = "d0221014d53af6e545cb0f59785e4664b461bcd6", version = "=1.0.0-alpha.3", features = ["launcher"] }
+idea2crate-virtual-desktop = { git = "https://github.com/Idea2Crate/Idea2Crate", rev = "51f7d59e359005a7f70895713bde9941fa74b241", version = "=1.0.0-alpha.4", features = ["launcher"] }
 
 [features]
 # Separate identity for local macOS installs; never enabled by release packaging.
@@ -62,7 +62,7 @@ objc2-core-graphics = "0.3.2"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFData", "CFDictionary", "CFNumber", "CFString", "CFCGTypes"] }
 objc2 = "0.6"
 block2 = "0.6"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSWindow", "NSResponder", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "NSScreen", "NSAppearance", "NSWorkspace", "NSRunningApplication", "NSCursor", "NSEvent", "NSNib", "NSMenu", "NSMenuItem", "NSAlert", "NSButton", "block2"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSView", "NSWindow", "NSResponder", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "NSScreen", "NSAppearance", "NSWorkspace", "NSRunningApplication", "NSCursor", "NSEvent", "NSNib", "NSMenu", "NSMenuItem", "NSAlert", "NSButton", "block2"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSGeometry", "NSUserDefaults", "NSData", "NSBundle", "NSURL", "NSAppleEventManager", "NSAppleEventDescriptor", "NSNotification", "NSOperation", "block2", "objc2-core-services"] }
 objc2-vision = { version = "0.3.2", default-features = false, features = ["VNObservation", "VNRecognizeTextRequest", "VNRequest", "VNRequestHandler", "objc2-core-foundation", "objc2-core-graphics"] }
 plist = "1.8"
@@ -72,13 +72,14 @@ egui-winit = { version = "0.37.0", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = { version = "0.30.13", default-features = false, features = ["x11"] }
-x11rb = "0.14.0"
+rustix = { version = "1.1.6", features = ["event"] }
+x11rb = { version = "0.14.0", features = ["damage"] }
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-registry = "0.100"
 windows-result = "0.100"
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm"] }
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_System_LibraryLoader"] }

@@ -3,29 +3,29 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Prepare packages and a draft, or publish an accepted draft
+        description: 准备安装包和草稿，或公开已通过验收的草稿
         required: true
         default: prepare
         type: choice
         options: [prepare, publish]
       version:
-        description: Release version without v, already merged into main
+        description: 已合入 main 的版本号（不含 v 前缀）
         required: true
         type: string
       revision:
-        description: Full source SHA matching the candidate packages
+        description: 与候选包对应的完整源码提交 SHA
         required: true
         type: string
       candidate_run:
-        description: Successful manual candidates workflow run ID
+        description: 手动构建候选包并成功完成的运行 ID
         required: true
         type: string
       acceptance:
-        description: 'Publish only, after native acceptance: publish VERSION'
+        description: '仅公开发布时填写，完成原生验收后输入 publish VERSION'
         required: false
         type: string
       distribution:
-        description: Unverified uses the fixed macOS certificate. Signed requires Developer ID and Authenticode.
+        description: unverified 使用固定的 macOS 自签名证书。signed 需要 Developer ID 和 Authenticode。
         required: true
         default: unverified
         type: choice
@@ -46,7 +46,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Validate input before checkout/download
+      - name: 在检出和下载前校验输入
         env:
           VERSION: ${{ inputs.version }}
           REVISION: ${{ inputs.revision }}
@@ -54,7 +54,7 @@ jobs:
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
           OPERATION: ${{ inputs.operation }}
         run: |
-          # Allow dot-separated prerelease identifiers. xtask enforces SemVer and the source version.
+          # 允许用点分隔预发布标识。xtask 负责校验语义化版本和源码版本。
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]
           [[ "$REVISION" =~ ^[a-f0-9]{40}$ ]]
           [[ "$CANDIDATE_RUN" =~ ^[0-9]+$ ]]
@@ -66,7 +66,7 @@ jobs:
           fi
           git merge-base --is-ancestor "$REVISION" origin/main
           git checkout --detach "$REVISION"
-      - name: Fresh dependency audit before publication
+      - name: 公开发布前重新审计依赖
         uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2
         with:
           arguments: --locked
@@ -74,7 +74,7 @@ jobs:
         if: inputs.operation == 'prepare'
         with:
           desktop: 'false'
-      - name: Verify committed notes, source, CI and original candidates before approval
+      - name: 审批前核对已提交的发布说明、源码、CI 和原始候选包
         if: inputs.operation == 'prepare'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -116,12 +116,12 @@ jobs:
           run-id: ${{ inputs.candidate_run }}
           github-token: ${{ github.token }}
           path: dist/candidate
-      - name: Check candidate source, target and checksum before credentials
+      - name: 读取凭据前核对候选来源、目标与校验值
         run: cargo xtask verify-candidate dist/candidate ${{ matrix.target }}
-      - name: Prepare unverified Windows and Linux packages
+      - name: 准备 Windows 和 Linux 的 unverified 安装包
         if: inputs.distribution == 'unverified' && runner.os != 'macOS'
         run: cargo xtask prepare-unverified dist/candidate dist/final ${{ matrix.target }}
-      - name: Extract the verified macOS candidate
+      - name: 解压已核验的 macOS 候选包
         if: inputs.distribution == 'unverified' && runner.os == 'macOS'
         shell: bash
         env:
@@ -130,13 +130,13 @@ jobs:
           archive=$(plutil -extract artifacts.0.file raw -o - "dist/candidate/$TARGET.json")
           mkdir dist/unpacked
           ditto -x -k "dist/candidate/$archive" dist/unpacked
-      - name: Sign the app with the fixed independent certificate
+      - name: 用独立的固定证书签名应用
         if: inputs.distribution == 'unverified' && runner.os == 'macOS'
         env:
           MACOS_SELF_SIGNED_P12_BASE64: ${{ secrets.MACOS_SELF_SIGNED_P12_BASE64 }}
           MACOS_SELF_SIGNED_P12_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_P12_PASSWORD }}
         run: bash packaging/macos/self-sign.sh --sign dist/unpacked/Snip2Pin.app
-      - name: Package the self-signed macOS app after keychain cleanup
+      - name: 清理临时钥匙串后打包自签名 macOS 应用
         if: inputs.distribution == 'unverified' && runner.os == 'macOS'
         shell: bash
         env:
@@ -146,7 +146,7 @@ jobs:
           mkdir dist/final
           cargo xtask dmg dist/unpacked/Snip2Pin.app "dist/final/Snip2Pin-$VERSION-$TARGET-unverified.dmg"
           cargo xtask finalize dist/candidate dist/final unverified
-      - name: macOS Developer ID signing and notarization
+      - name: 使用 macOS Developer ID 签名并公证
         if: inputs.distribution == 'signed' && runner.os == 'macOS'
         shell: bash
         env:
@@ -157,7 +157,7 @@ jobs:
           MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
           MACOS_CERTIFICATE_SHA1: ${{ vars.MACOS_CERTIFICATE_SHA1 }}
         run: bash packaging/macos/ci-sign.sh dist/candidate dist/final
-      - name: Windows Authenticode signing
+      - name: 使用 Windows Authenticode 签名
         if: inputs.distribution == 'signed' && runner.os == 'Windows'
         shell: pwsh
         env:
@@ -166,14 +166,14 @@ jobs:
           WINDOWS_CERTIFICATE_SHA1: ${{ vars.WINDOWS_CERTIFICATE_SHA1 }}
           WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
         run: ./packaging/windows/ci-sign.ps1 -Candidate dist/candidate -OutputDirectory dist/final
-      - name: Prepare Linux portable and Debian packages in signed distribution
+      - name: 准备 signed 模式的 Linux 便携包和 deb
         if: inputs.distribution == 'signed' && runner.os == 'Linux'
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
         run: |
           cargo xtask prepare-linux dist/candidate dist/final signed
-      - name: Verify final files on the native platform
+      - name: 在对应系统校验最终文件
         env:
           DISTRIBUTION: ${{ inputs.distribution }}
         shell: bash
@@ -205,7 +205,7 @@ jobs:
           pattern: final-*
           merge-multiple: true
           path: dist/final
-      - name: Create a draft with verified files, without publishing
+      - name: 用已验证文件创建草稿，暂不公开
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
@@ -216,7 +216,7 @@ jobs:
     if: inputs.operation == 'publish'
     needs: validate
     permissions:
-      contents: write # GitHub requires write access to read unpublished release drafts.
+      contents: write # GitHub 要求有写权限才能读取未公开的发布草稿。
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -238,14 +238,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Download only this platform's final package and manifest
+      - name: 仅下载当前平台的最终包与清单
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           TARGET: ${{ matrix.target }}
         run: gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir dist/final --pattern "*$TARGET*"
-      - name: Verify checksum, signature, timestamp, identity and executable
+      - name: 核对校验值、签名、时间戳、身份和可执行文件
         env:
           DISTRIBUTION: ${{ inputs.distribution }}
         shell: bash
@@ -279,7 +279,7 @@ jobs:
           pattern: verified-*
           merge-multiple: true
           path: dist/verified
-      - name: Recheck the draft against the frozen validated files, then publish
+      - name: 逐项比对已验收文件与草稿后公开发布
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

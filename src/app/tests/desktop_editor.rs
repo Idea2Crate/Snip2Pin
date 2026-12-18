@@ -434,6 +434,7 @@ fn toolbar_click_opens_an_outside_style_viewport_and_cancel_releases_both_callba
     let mut app = tiny_pin_app(&ctx);
     let image = egui::Rect::from_min_size(egui::pos2(300.0, 200.0), egui::vec2(300.0, 200.0));
     let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
+    platform::viewport_tooltip::configure(&ctx, || Arc::from([area]));
     app.session.pins.get_mut(&1).unwrap().window.work_areas = Arc::from([area]);
     let mut root = egui::RawInput::default();
     root.viewports.insert(
@@ -495,6 +496,8 @@ fn toolbar_click_opens_an_outside_style_viewport_and_cancel_releases_both_callba
                 .values()
                 .find(|child| child.parent == palette_id)
                 .expect("the style hint must escape the single-row toolbar");
+            assert_eq!(hint.builder.mouse_passthrough, Some(true));
+            assert_eq!(hint.builder.active, Some(false));
             let bounds = egui::Rect::from_min_size(
                 hint.builder.position.unwrap(),
                 hint.builder.inner_size.unwrap(),

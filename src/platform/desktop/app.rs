@@ -411,8 +411,7 @@ impl Snip2Pin {
             message = Some(error.clone());
         }
         let displays = displays.unwrap_or_default();
-        ui::tooltip::WorkAreas::Desktop(platform::pin_work_areas(&displays).into(), DESKTOP_UNITS)
-            .install(&cc.egui_ctx);
+        platform::tooltip::configure(&cc.egui_ctx, || platform::pin_work_areas(&displays).into());
         let layers: BTreeMap<_, _> = displays
             .into_iter()
             .map(|display| (display.id, Layer::idle(display, 0)))
@@ -588,7 +587,9 @@ impl Snip2Pin {
         match action {
             Action::Home => self.show_home(ctx),
             Action::Capture => self.capture_command(ctx),
-            Action::Help => ctx.open_url(egui::OpenUrl::new_tab(snip2pin::HELP_URL)),
+            Action::Help => ctx.open_url(egui::OpenUrl::new_tab(
+                self.session.launcher.locale().help_url(),
+            )),
             Action::ShowMenu => {
                 let state = self.menu_state();
                 if let Some(tray) = &mut self.tray {

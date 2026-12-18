@@ -239,11 +239,14 @@ pub fn verify_unsigned_candidate(directory: &Path) -> Result<Manifest> {
 }
 
 /// Build and verify only the native application executable, without packaging.
-pub fn build_binary(target: &str, profile: &str, guide: &str) -> Result<PathBuf> {
+pub fn build_binary(target: &str, profile: &str, revision: &str) -> Result<PathBuf> {
     let binary = binary_path(target, profile)?;
     native_host(target)?;
+    let [zh, en] = guide_urls(revision);
     let mut build = application_build(target, profile);
-    build.env("SNIP2PIN_HELP_URL", guide);
+    build
+        .env("SNIP2PIN_HELP_URL", zh)
+        .env("SNIP2PIN_HELP_URL_EN", en);
     let source_paths = (profile == "release")
         .then(crate::build_paths::BuildPaths::discover)
         .transpose()?;
@@ -259,18 +262,24 @@ pub fn build_binary(target: &str, profile: &str, guide: &str) -> Result<PathBuf>
 }
 
 /// Construct the installed files without archiving, signing, or publishing them.
-pub fn prepare_payload(binary: &Path, target: &str, payload: &Path, guide: &str) -> Result {
+pub fn prepare_payload(binary: &Path, target: &str, payload: &Path, revision: &str) -> Result {
     if !TARGETS.contains(&target) {
         return Err("unsupported payload target".into());
     }
     fs::create_dir_all(payload)?;
     let executable = binary.file_name().ok_or("missing executable filename")?;
     if target.contains("apple") {
-        macos_bundle_for(binary, &payload.join("Snip2Pin.app"), "line", false, guide)?;
+        macos_bundle_for(
+            binary,
+            &payload.join("Snip2Pin.app"),
+            "line",
+            false,
+            revision,
+        )?;
     } else {
         fs::copy(binary, payload.join(executable))?;
         crate::ocr::stage(payload)?;
-        write_package_documents(payload, guide)?;
+        write_package_documents(payload, revision)?;
         crate::ocr::append_notice(&payload.join("THIRD_PARTY_NOTICES.txt"))?;
         if target.contains("linux") {
             linux_resources(Path::new("."), payload)?;
@@ -279,16 +288,17 @@ pub fn prepare_payload(binary: &Path, target: &str, payload: &Path, guide: &str)
     Ok(())
 }
 
-pub fn guide_url(revision: &str) -> String {
+pub fn guide_urls(revision: &str) -> [String; 2] {
     let repository = crate::release::REPOSITORY;
-    format!("https://github.com/{repository}/blob/{revision}/README.md")
+    ["README.md", "README.en.md"]
+        .map(|file| format!("https://github.com/{repository}/blob/{revision}/{file}"))
 }
 
 fn version_core(version: &str) -> &str {
     version.split_once('-').map_or(version, |(core, _)| core)
 }
 
-fn write_package_documents(directory: &Path, guide: &str) -> Result {
+fn write_package_documents(directory: &Path, revision: &str) -> Result {
     let manifest = manifest()?;
     let license = manifest["package"]
         .get("license-file")
@@ -296,7 +306,10 @@ fn write_package_documents(directory: &Path, guide: &str) -> Result {
         .unwrap_or("LICENSE");
     fs::copy(license, directory.join("LICENSE"))?;
     crate::notices::write(&directory.join("THIRD_PARTY_NOTICES.txt"))?;
-    let readme = include_str!("../../packaging/README.txt").replace("{{GUIDE_URL}}", guide);
+    let [zh, en] = guide_urls(revision);
+    let readme = include_str!("../../packaging/README.txt")
+        .replace("{{GUIDE_URL}}", &zh)
+        .replace("{{GUIDE_URL_EN}}", &en);
     fs::write(directory.join("README.txt"), readme)?;
     Ok(())
 }
@@ -321,12 +334,11 @@ pub fn build(target: &str, profile: &str) -> Result {
     let version = version()?;
     let revision = revision()?;
     crate::release::validate_inputs(&version, &revision)?;
-    let guide = guide_url(&revision);
-    let binary = build_binary(target, profile, &guide)?;
+    let binary = build_binary(target, profile, &revision)?;
     let destination = PathBuf::from(".build/packages").join(profile).join(target);
     crate::output_dir::replace(&destination, |staging| {
         let payload = staging.join("payload");
-        prepare_payload(&binary, target, &payload, &guide)?;
+        prepare_payload(&binary, target, &payload, &revision)?;
         let file = candidate_filename(&version, target);
         let archive = staging.join(&file);
         if target.contains("apple") {
@@ -383,12 +395,12 @@ pub fn build(target: &str, profile: &str) -> Result {
 }
 
 pub fn macos_bundle(binary: &Path, destination: &Path, variant: &str) -> Result {
-    macos_bundle_for(binary, destination, variant, false, &guide_url("HEAD"))
+    macos_bundle_for(binary, destination, variant, false, "HEAD")
 }
 
 pub fn macos_dev_bundle(binary: &Path, destination: &Path, variant: &str) -> Result {
     crate::output_dir::replace(destination, |staging| {
-        macos_bundle_for(binary, staging, variant, true, &guide_url("HEAD"))?;
+        macos_bundle_for(binary, staging, variant, true, "HEAD")?;
         execute(
             Command::new("bash")
                 .args(["packaging/macos/signing.sh", "--sign"])
@@ -402,7 +414,7 @@ fn macos_bundle_for(
     destination: &Path,
     variant: &str,
     local_dev: bool,
-    guide: &str,
+    revision: &str,
 ) -> Result {
     if !["line", "metal"].contains(&variant) {
         return Err("unknown icon".into());
@@ -426,7 +438,7 @@ fn macos_bundle_for(
     fs::copy(binary, destination.join("Contents/MacOS/snip2pin"))?;
     let plist = destination.join("Contents/Info.plist");
     fs::copy("packaging/macos/Info.plist", &plist)?;
-    write_package_documents(&resources, guide)?;
+    write_package_documents(&resources, revision)?;
     for locale in ["en", "zh-Hans"] {
         let directory = resources.join(format!("{locale}.lproj"));
         fs::create_dir_all(&directory)?;
@@ -787,21 +799,23 @@ pub(crate) fn verify_license_notices(directory: &Path) -> Result {
     Ok(())
 }
 
-fn verify_help_link(binary: &Path, resources: &Path, revision: &str) -> Result {
-    let guide = guide_url(revision);
+fn verify_help_links(binary: &Path, resources: &Path, revision: &str) -> Result {
     let readme = resources.join("README.txt");
-    if !fs::symlink_metadata(&readme)?.is_file()
-        || !fs::read_to_string(readme)?
-            .lines()
-            .any(|line| line == guide)
-    {
-        return Err("packaged README is missing the source revision's help link".into());
+    if !fs::symlink_metadata(&readme)?.is_file() {
+        return Err("expected a regular README.txt".into());
     }
-    if !fs::read(binary)?
-        .windows(guide.len())
-        .any(|bytes| bytes == guide.as_bytes())
-    {
-        return Err("packaged executable is missing the source revision's help link".into());
+    let readme = fs::read_to_string(readme)?;
+    let binary = fs::read(binary)?;
+    for guide in guide_urls(revision) {
+        if !readme.lines().any(|line| line == guide) {
+            return Err(format!("packaged README is missing {guide}").into());
+        }
+        if !binary
+            .windows(guide.len())
+            .any(|bytes| bytes == guide.as_bytes())
+        {
+            return Err(format!("packaged executable is missing {guide}").into());
+        }
     }
     Ok(())
 }
@@ -811,7 +825,7 @@ fn verify_native_payload(binary: &Path, resources: &Path, manifest: &Manifest) -
     if !manifest.target.contains("apple") {
         crate::ocr::verify(&resources.join(crate::ocr::DIRECTORY))?;
     }
-    verify_help_link(binary, resources, &manifest.revision)?;
+    verify_help_links(binary, resources, &manifest.revision)?;
     verify_version(binary, &manifest.version)
 }
 

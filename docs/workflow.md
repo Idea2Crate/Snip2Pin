@@ -30,31 +30,13 @@ Snip2Pin 使用短分支、PR 和三平台检查，只有用户明确要求时�
 用户仍能复现时继续在该 PR 排查，保留失败证据，不先合入再处理。
 验收结论对应具体提交；后续改动影响已验收行为时重新验证。完整记录放 PR 评论。
 
-PR 标题保持简短，正文和进度评论只列出问题列表、修复列表，不展开调试过程。
-技术评审发现放在对应 PR 评论；不得公开聊天内容、个人信息、偏好与授权经过、
-本地操作记录或内部协作与模型配置，也不直接粘贴内部评审报告。验收仅记录提交、
-平台、场景和技术结论；仓库只保留当前使用、开发、架构和维护文档。
-新方案与先前确认的需求冲突时，先说明原因和取舍并询问用户，
-确认前继续其他独立工作，不擅自更改或默认否决方案。
+PR 标题、提交、评审和清理按[开发与验证规则](development-rules.md#评审与提交)执行。公开记录遵循[仓库约定](../AGENTS.md#开发和评审)。`messages.yml` 复查开放 PR 的标题和全部分支提交。修正违规提交后安全更新分支，合并或关闭后不再检查。
 
-`main` 禁止直接推送、强推和删除，要求四个原生目标及依赖检查通过，且分支包含
-最新主分支。单人维护不要求另一人审批；增加协作者后再启用至少一人审阅。
-规则定义保存在 `.github/rulesets/`；修改文件后仍需通过 GitHub API 应用并读回核对。
-仓库只允许 squash 合并，合并后删除远端功能分支。
-
-PR 标题及分支内每个 commit 的标题使用 Conventional Commits：
-`type(scope)!: description`，scope 和 `!` 可省略。type 只允许 `feat`、`fix`、
-`docs`、`refactor`、`perf`、`test`、`build`、`ci`、`chore`、`revert`；scope
-使用小写字母、数字和连字符。描述可用中文或英文，整行不超过 100 字符且不能空白。
-例如 `fix(pin): 修复边缘翻转`、`ci: automate signing`。正文按需解释原因；
-不兼容变更使用 `!` 并在正文注明 `BREAKING CHANGE:`。PR 正文只列问题与修复，必要时
-关联 Issue。独立 `messages.yml` 在开放 PR 更新和标题修改时检查，失败阻止合并；
-已关闭或合入的 PR 不再检查，避免删分支后修改说明触发无效的源码范围检查。
-修改不合规提交后使用安全的分支更新，不强推 main。squash commit 沿用 PR 标题和正文。
+`main` 禁止直推、强推和删除。分支须跟上最新主线，四个原生目标、依赖审计和全部必需检查通过后才可 squash 合并。单人维护不要求第二人审批，增加协作者后启用至少一人审阅。修改 `.github/rulesets/` 后通过 GitHub API 应用并读回核对。合并后删除已完成的远端功能分支。
 
 ## 统一验证
 
-首次开发按[贡献指南](../CONTRIBUTING.md#checks-and-contributions)安装并运行提交钩子。
+首次开发按[贡献指南](../CONTRIBUTING.md#提交检查)安装并运行提交钩子。
 `.pre-commit-config.yaml` 固定外部钩子版本，Rust 钩子调用 `cargo xtask lint` 复用 CI 检查。
 首次实际提交时确认钩子触发。缺少工具或依赖检查失败会阻止提交。
 本地钩子属于提前反馈，不能替代 CI 和原生交互验收，也不启用发布操作。
@@ -85,8 +67,9 @@ WASM 最低版本检查与 Linux 原生检查共用已安装的最低版本工�
 这类构建没有发版权限，不使用签名凭据，不创建标签或 Release，也不能作为正式候选包发布。
 
 CI 对 PR、`main` 推送和手动验证运行，取消同一分支的过期检查。所有 Actions 固定
-完整提交 SHA，普通任务只读仓库，不运行真实截图、不申请权限、不安装应用、不使用证书签名、
-不上传安装包。缓存按平台、架构、工具链和锁文件隔离，不能依赖缓存正确性。
+完整提交 SHA。普通任务只读仓库，不截取桌面、不申请权限、不使用发行凭据、不上传安装包。
+安装检查仅限可丢弃的托管执行器或容器，使用临时目录和合成配置，不启动图形界面。
+缓存按平台、架构、工具链和锁文件隔离，不能依赖缓存正确性。
 CI 在四种原生 runner 上用 `cargo xtask check-unverified` 验证包结构、完整性和 `--version`。
 macOS 日常检查使用 ad-hoc 签名，清单标为 `adhoc`，只能用于验证，不能用于发版。
 
@@ -96,62 +79,10 @@ WASM 检查编译共享 UI 和网页入口。`cargo test --workspace` 直接驱�
 提供。本地与 CI 都按 `Cargo.toml` 的 `rev` 和 `Cargo.lock` 固定 Rust 依赖。联调时可用
 `VIRTUAL_DESKTOP_CLI` 指定同一提交构建的 `i2app`，默认从 `PATH` 查找。
 切换 CLI 不会更换 crate。升级依赖时同时更新清单和锁文件，再从 Snip2Pin 仓库单独验证 WASM 构建。
-两个平台均构建 `snip2pin` 二进制目标，并使用 [`src/platform/mod.rs`](../src/platform/mod.rs) 中的 `create_app`。
-原生启动器在创建应用时提供重启通道。Virtual Desktop 的宏为同一个工厂导出 WASM 入口。
-浏览器宿主与原生共用主页会话、界面组件和数据模型。网页端通过 egui 的窗口命令和剪贴板事件管理窗口、
-复制与粘贴。Virtual Desktop 提供窗口装饰、实例内剪贴板、整屏截图和测试会话重置。
 
-| 目录 | 职责 |
-| --- | --- |
-| [`src/app/`](../src/app/) | 管理截图、贴图、编辑和 OCR 会话。原生与浏览器共用输入归属检查和窗口生命周期。 |
-| [`src/platform/`](../src/platform/) | `mod.rs` 选择可执行程序的宿主。`library.rs` 组合共享库接口和原生扩展。 |
-| [`src/home/`](../src/home/)、[`src/capture/`](../src/capture/)、[`src/pin/`](../src/pin/)、[`src/editor/`](../src/editor/)、[`src/ocr/`](../src/ocr/) | 按功能放置共享状态、规则和界面。通用样式、图标和输入辅助代码放在 `src/ui/`。 |
-| [`src/platform/desktop/`](../src/platform/desktop/) | 原生宿主和共用适配。`capture_session.rs` 管理采集会话及显示配置变化，`layers.rs` 管理原生截图和提示层。 |
-| [`src/platform/macos/`](../src/platform/macos/)、[`src/platform/windows/`](../src/platform/windows/)、[`src/platform/linux/`](../src/platform/linux/) | 各操作系统的窗口、采集和其他系统接口。新增系统能力时在这里放置专属实现。 |
-| [`src/platform/browser/`](../src/platform/browser/) | Web 宿主接线。窗口和编辑工具条沿用 egui viewport，窗口装饰和层级由 Virtual Desktop 管理。 |
+两个宿主的分工、编辑和截图流程见[实现与结构](implementation.md)。浏览器用生成数据验证输入、编辑、剪贴板，再用 WebGL 检查 4K 贴图的纹理复用和释放。原生跨屏、DPI 和连续拖动仍需[实际操作验收](#安装与交互验收)。
 
-[`src/app/session.rs`](../src/app/session.rs) 管理当前编辑会话。关闭贴图前先结束编辑，使旧工具条回调失效。
-剪切成功后沿用同一关闭流程。编辑中锁定会先还原裁剪，再把缩放约束交给锁定状态。
-宿主负责焦点、窗口约束和裁剪后的几何更新。原生贴图定位和缩放从 `src/platform/desktop/` 进入，
-具体的 AppKit、Win32 和 X11 实现放在对应的系统目录。
-
-**当前适配项。** [`capture.rs`](../src/platform/browser/capture.rs) 从 Virtual Desktop 请求合成画面及窗口边界，
-可按授权包含其他应用和壁纸。egui 的截图命令只读取应用画布。通用采集接口能返回同样的数据后，
-在原生和浏览器中验证框选及窗口截图，再移除这处接线。
-
-模型打包和后台执行见 [OCR 模型](#ocr-模型)。
-独立工作台和通用桌面测试由共享库维护。Snip2Pin 的测试见[本地浏览器回归](#本地浏览器回归)。
-原生和网页共用 `CaptureSurface` 换算选区，预览、裁剪和初始贴图定位沿用同一个像素范围。
-拖选和原生窗口目标按宿主的像素网格向外取整，虚拟窗口目标按合成画面的像素边界就近取整。
-截图和粘贴生成贴图时共用工作区的等比缩小与边界约束。原生版在贴图首帧确认后复制截图，网页写入实例内剪贴板。
-workspace 子项目共用根 AGENTS、pre-commit 和 CI；拆分后的仓库自行维护规范，
-可由人按需调用共享 skill 更新，不能依赖兄弟目录或本机全局配置才能工作。
-原位编辑的源像素、裁剪和标记历史位于 `src/editor.rs`，标记局部变换位于
-`src/editor/transform.rs`，文字排版位于 `src/editor/text.rs`。编辑开始时固定贴图方向，
-新标记直接保存创建时的画布变换。
-裁剪和撤销只传递源像素范围变化，由宿主读取实际内容区并调整窗口。
-原生和 Web 都由 `PinContent` 持有位图、方向、锁定和编辑会话。界面上下文只保留当前编辑贴图的弱引用，供绘制和输入路由使用。
-`src/pin/clipboard.rs` 统一管理整图剪贴板的图片指纹、位置和编辑快照。
-`src/editor/placement.rs` 的 `EditorPlacement` 按图片位置选择工作区，统一为 UI 点数。
-工具条、样式面板和拖动复用这次选中的工作区。
-编辑工具与贴图粘贴共用 `geometry::best_work_area`。原生端以 macOS 系统点或 Windows／Linux
-桌面像素保存工作区，显示菜单和工具条时按实际窗口的缩放换算。
-工具条在图片所在工作区优先使用标准单行布局，空间不足时尝试保留全部工具的紧凑布局。
-两种布局都放不下时隐藏工具条并提示快捷键。
-`src/editor/selection.rs` 管理拖动事务，`Document` 过滤无变化的历史提交。
-[浏览器回归](#本地浏览器回归)覆盖裁剪、标记、文字和剪贴板，并通过 WebGL 检查 4K 贴图的纹理复用与释放。
-原生跨屏、DPI 和连续拖动仍需在实际窗口中[验收](#安装与交互验收)。
-本地 `packaging/macos/build.sh --install` 使用优化构建，固定安装到
-`/Applications/Snip2Pin Dev.app`，应用标识为 `io.github.Snip2Pin.Snip2Pin.dev`。
-开发版启用 `local-dev` Cargo feature，使用 Cargo 默认的 `target/` 目录构建，
-应用包生成到 `.build/macos/`。新包组装、签名和验证通过后才替换上一份构建产物，
-打包或签名失败时可继续使用上一次生成的包。设置独立放在 `~/Library/Application Support/Snip2Pin/dev`，
-自启入口使用开发标识且默认关闭。
-正式版仍为 `/Applications/Snip2Pin.app`，使用原有标识、设置和分发签名。
-两者分别申请截屏授权；测试时退出另一份，避免占用相同全局快捷键。
-后续修改继续运行同一安装命令，复用固定路径和本机证书，再打开开发版验证；
-不保证 macOS 永远不再询问权限，不清理或迁移正式版授权。这属于开发安装，不是发版。
-正式打包不启用 `local-dev`；macOS 打包工具核对可执行文件的 `--version --app-id`，拒绝混用身份。
+开发版的证书、安装和更新见[在 macOS 安装开发版](../CONTRIBUTING.md#在-macos-安装开发版)。脚本在组装、签名和验证成功后才替换旧包。正式版与开发版各自申请权限，更新开发版时不清理或迁移正式版授权。
 
 ### 本地 macOS 菜单资源
 
@@ -162,7 +93,7 @@ macOS 打包需要安装完整 Xcode，Command Line Tools 本身不包含 `ibtoo
 
 ```sh
 xcrun --find ibtool
-bash packaging/macos/build.sh --install
+bash packaging/macos/build.sh
 ```
 
 打包时从 XIB 源码编译菜单，不提交二进制 NIB，不需要额外的资源下载流程。
@@ -173,15 +104,15 @@ bash packaging/macos/build.sh --install
 宿主未报告系统主题时，Snip2Pin 界面和自动图标使用浅色。
 从 Snip2Pin 根目录执行 `git lfs pull` 获取构建资源。
 首次构建需要 WASM 目标、与 `Cargo.lock` 一致的 `wasm-bindgen-cli` 和 `cargo-about 0.9.2`。
-如果缺少前两项，在仓库根目录运行以下命令。 [许可收集工具的安装方式](../CONTRIBUTING.md#packaging-tools)
+先检查现有工具。前两项缺失时按需执行以下命令，许可收集器见[打包工具](../CONTRIBUTING.md#打包工具)。
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version "$(cargo xtask wasm-bindgen-version)" --locked
 ```
 
-在画布内可用 Tab 选中「网页链接」，按 Enter 前往下载和许可。焦点位于下载链接时，按 Shift+Tab 返回画布。
-发布页的标题、下载和许可跟随浏览器语言；Snip2Pin 的语言设置立即应用于应用界面。
+在线桌面和本地 `i2app run` 的操作相同。从 Dock 打开记事本和 Snip2Pin，首次截图时允许应用截取虚拟桌面。
+点击桌面版本号查看下载和许可。桌面跟随浏览器语言，Snip2Pin 的语言设置立即应用于应用界面。
 演示快捷键跟随浏览器所在平台，例如 macOS 使用 Command+Shift+2。
 读取截图时可再次点击截图按钮取消，贴图列表暂时不可操作。框选时可点击「取消截图」。
 画布尺寸或像素密度变化、读取失败或超时都会结束本次截图，保留已有贴图和剪贴板，并丢弃迟到的画面。
@@ -190,8 +121,9 @@ cargo install wasm-bindgen-cli --version "$(cargo xtask wasm-bindgen-version)" -
 两个宿主共用贴图会话、OCR 调度及 egui 界面。原生宿主调用系统窗口和截屏接口，网页宿主接入 Virtual Desktop 的虚拟窗口和合成截图。
 
 `cargo xtask preview-site` 加载 `i2app cargo-config` 生成的 Cargo 配置，用 `web` 优化配置编译
-`snip2pin.wasm`，再由 `i2app export-site` 导出网页、模型和许可证。`VIRTUAL_DESKTOP_CLI` 可指定 CLI 路径。
-GitHub Pages 部署 `.build/site/`，入口页默认打开 Snip2Pin。保留整个目录，确保入口页能找到应用资源和许可证。
+`snip2pin.wasm`，将模型、图标和许可打入应用包，再用 `i2app export-site --desktop --no-system-clipboard`
+导出完整桌面。使用[发行版 CLI](#用-virtual-desktop-cli-启动演示) 并保留旁边的 `apps/`，可用 `VIRTUAL_DESKTOP_CLI` 指定路径。
+GitHub Pages 在许可声明中附上宿主和内置应用的声明，只部署 `.build/site/`。演示默认使用页内剪贴板。
 新站点生成并通过源码路径检查后才替换旧产物。构建中断后的下次构建会先恢复可用的旧站点。
 公开演示与原生 release 均会重映射编译器记录的工作区及 Cargo 依赖路径，避免在产物中保留本机路径。
 
@@ -203,7 +135,7 @@ Windows 和 Linux 打包时附带 `ocr/` 模型目录。便携包和 Windows 安
 Linux 系统包安装到 `/usr/share/snip2pin/ocr/`。桌面应用启动后在独立线程预加载模型。
 macOS 用内置中英文样图预热系统 Vision，不读取屏幕或剪贴板。首次识别可能触发设备端模型编译。
 如果预热尚未完成，首张贴图的识别会在后台等待。预热失败后仍可发起识别。模型缓存由系统管理。
-网页导出把同一套模型放在 `files/ocr/`。Virtual Desktop 挂载到应用的文件系统，后台线程首次识别时通过 `std::fs` 读取模型。
+网页导出把同一套模型放在应用资源目录的 `files/ocr/` 下。Virtual Desktop 挂载到应用的文件系统，后台线程首次识别时通过 `std::fs` 读取模型。
 原生和网页共用 `std::thread` 调度和结果处理。启动识别后，界面在等待结果期间安排重绘，线程本身只发送结果。
 关闭贴图后，识别任务不会延长位图生命周期，旧结果也不会写入替代的位图。网页、Windows 和 Linux 会跳过检测器无法处理的极小贴图。
 即使发起识别的贴图已经关闭，队列仍会把已收到的共享模型错误交给受影响的贴图。
@@ -212,25 +144,20 @@ macOS 用内置中英文样图预热系统 Vision，不读取屏幕或剪贴板�
 
 ### 用 Virtual Desktop CLI 启动演示
 
-从 Idea2Crate 根目录构建 CLI。按 Virtual Desktop 快速入门的标准库构建步骤，准备匹配当前 Rust 的线程版标准库。
+从 [Virtual Desktop 发布页](https://github.com/Idea2Crate/Idea2Crate/releases) 选择与锁定依赖匹配的版本，校验 SHA-256 后保留完整解压目录。把 `bin` 加入 `PATH`，或将 `VIRTUAL_DESKTOP_CLI` 设为 `i2app` 的绝对路径。从源码联调时，在对应提交按[快速入门](https://github.com/Idea2Crate/Idea2Crate/blob/main/crates/idea2crate-virtual-desktop/docs/quick-start.md)构建 CLI 和匹配 Rust 版本的线程标准库。
 
-```sh
-cargo build --release --locked -p idea2crate-virtual-desktop --features cli --bin i2app
-```
-
-从 Snip2Pin 根目录执行。`preview-package` 构建优化后的 WASM，
+在 Snip2Pin 根目录执行下列命令。`preview-package` 构建优化后的 WASM，
 在同一 Cargo 产物目录生成 `snip2pin.i2app`，包内含 OCR 模型、图标和许可证。
 
 ```sh
-desktop_cli=${VIRTUAL_DESKTOP_CLI:-../Idea2Crate/target/release/i2app}
+desktop_cli=${VIRTUAL_DESKTOP_CLI:-i2app}
+"$desktop_cli" --version
 VIRTUAL_DESKTOP_CLI="$desktop_cli" cargo xtask preview-package
-"$desktop_cli" run target/wasm32-unknown-unknown/web/snip2pin.i2app -p 0
+"$desktop_cli" run target/wasm32-unknown-unknown/web/snip2pin.i2app -p 0 --no-system-clipboard
 ```
 
-打开打印的地址，从桌面或 Dock 启动 Snip2Pin。包声明了桌面截图权限，OCR 使用包里的模型，
-启动时无需传挂载参数。选用空闲端口可以同时运行多份构建。
-这个包也可以拖入已经打开的虚拟桌面。运行后，Snip2Pin 的图标设置通过 egui 窗口命令更新桌面和 Dock 图标。
-有独立的 Notes 包时，可把它和 Snip2Pin 一起传给 `run`，再从桌面或 Dock 打开作为截图目标。
+打开终端打印的地址。用发行版 CLI 启动时，可从 Dock 打开记事本，输入几行文字，再打开 Snip2Pin，允许它截取虚拟桌面并框选文字。OCR 直接使用包内模型。
+也可以把 `snip2pin.i2app` 拖入已打开的虚拟桌面。切换图标时，桌面和 Dock 会同步更新。
 
 ### 本地浏览器回归
 
@@ -242,9 +169,14 @@ npm exec --offline --prefix tests/browser -- playwright install chromium --only-
 ```
 
 已有兼容的 Chromium 或 Chrome 时，可设置 `CHROMIUM_EXECUTABLE` 为可执行文件的绝对路径，省去浏览器下载。
-完整回归会验证发布页的下载和许可链接。运行 `cargo xtask preview-site` 后，在本机提供整个站点目录。
+先构建公开桌面和用于单应用回归的独立页面。分别提供两个目录，避免暴露工作区中的其他内容。
 
 ```sh
+cargo xtask preview-site
+cargo xtask preview-site --standalone
+python3 -m http.server 8766 --bind 127.0.0.1 --directory .build/standalone &
+standalone_server=$!
+trap 'kill "$standalone_server"' EXIT
 python3 -m http.server 8767 --bind 127.0.0.1 --directory .build/site
 ```
 
@@ -252,12 +184,13 @@ python3 -m http.server 8767 --bind 127.0.0.1 --directory .build/site
 测试预构建包时，可用 `VIRTUAL_DESKTOP_CLIENT` 指定同版本的本地客户端文件。
 
 ```sh
-VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ npm test --prefix tests/browser
+VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ node tests/browser/package.mjs
+VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ node tests/browser/workspace.mjs --site
+VIRTUAL_DESKTOP_URL=http://127.0.0.1:8766/ npm test --prefix tests/browser
 ```
 
-验证跨应用截图和鼠标穿透时，用 `Cargo.toml` 中 Virtual Desktop 的 `rev` 构建 CLI 和 Notes，
-再按上一节打包 Snip2Pin。鼠标穿透依赖宿主对不同应用的点击区域进行合成。
-停止上面的站点服务，在同一端口启动虚拟桌面。
+桌面测试覆盖下载和许可链接、随包 OCR、跨应用截图和鼠标穿透。独立页面覆盖单应用操作、异常恢复和键盘导航。
+要验证临时安装，停止 8767 端口的静态服务，在同一端口启动未安装 Snip2Pin 的桌面。
 添加 `--no-system-clipboard` 将复制操作限定在测试页面内。Virtual Desktop 会加载 CLI 同目录下
 `apps/` 中的 Notes，也可把 Notes 包作为参数传给 `run`。
 
@@ -266,7 +199,8 @@ VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ npm test --prefix tests/browser
 ```
 
 在另一个终端运行多应用回归。脚本会等待授权、截取 Notes 和壁纸、复制识别文字，
-并验证小贴图外的 OCR 提示不遮挡下方 Notes 的点击和输入。
+并验证小贴图外的完整 OCR 提示不遮挡下方 Notes 的点击和输入。提示显示时用快捷键截图，
+分别取消和完成框选。比对选区、贴图和原始像素，检查提示没有进入截图或在原地重现。
 
 ```sh
 VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ SNIP2PIN_BUNDLE=target/wasm32-unknown-unknown/web/snip2pin.i2app \
@@ -276,10 +210,8 @@ VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ SNIP2PIN_BUNDLE=target/wasm32-unknown
 浏览器测试用 `tests/browser/i18n.mjs` 的 `translations(locale)` 按 `Text` 键读取项目翻译。
 截图像素验证使用 Chromium 进程级缩放，并核对画布缓冲区尺寸。只用 CDP 更改页面报告的 DPR 时，画布缓冲区可能不会同比例变化。
 
-`pages.yml` 在 PR 中使用校验过的发布版 Virtual Desktop CLI 和配套标准库构建，在 Pages 仓库子路径验证产物和许可链接。
-它先用发布版 CLI 验证 `.i2app` 的随包 OCR 模型，再从 Cargo 锁定的源码构建宿主和 Notes，用同一个包跑多应用回归。
-`.i2app` 往返导出由 Virtual Desktop 仓库的测试覆盖。
-部署直接使用通过测试的站点产物。
+`pages.yml` 按 Cargo 锁定的版本下载 CLI，校验 SHA-256 和版本，在仓库子路径验证将要部署的桌面。
+随后用发行版 CLI 和从 Cargo 锁定源码构建的宿主分别安装同一个包，验证与记事本的交互。独立页面只用于测试。
 在 `main` 更新或手动运行时部署。仓库 Pages 来源设置为
 GitHub Actions，`github-pages` 环境仅允许 `main`；只有部署任务持有 Pages 写权限与
 OIDC 权限。它只发布交互演示，与桌面安装包、签名和 GitHub Releases 流程独立。
@@ -295,10 +227,10 @@ Dependabot 每周提交 Cargo 和 Actions 更新 PR，不自动合并；Cargo.lo
 `BrowserContext` 和页面。截图、贴图、剪贴板和重置都作用于各自的 Snip2Pin 实例。
 `window.idea2crateVirtualDesktop.snapshot()` 提供控件语义和坐标。长列表只报告视口内的行，
 先滚动到目标行，再读取坐标并发送鼠标或键盘事件。通过 `VirtualDesktopPage.reset()` 可以等待重置完成。
-启动 Virtual Desktop CLI 后，运行 Snip2Pin 的并发隔离测试。
+启动上面的独立页面服务后，运行 Snip2Pin 的并发隔离测试。
 
 ```sh
-VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ npm run test:desktops --prefix tests/browser
+VIRTUAL_DESKTOP_URL=http://127.0.0.1:8766/ npm run test:desktops --prefix tests/browser
 ```
 
 该命令并行运行两个独立会话，覆盖 1×、2× 像素密度的贴图边框、框选期间改变视口尺寸，
@@ -354,7 +286,7 @@ macOS 首次打开被阻止时由用户按[Apple 官方指引](https://support.a
 版本唯一来源为 Cargo.toml，macOS 模板版本在打包时生成，构建号为完整 Git 历史中
 该提交的计数。发版入口接受正式版和预发布版，输入版本号时省略 `v` 和构建元数据。
 Git 标签在完整版本号前加 `v`。不在普通提交中自动升级版本，也不发布 crate。
-安装包内的「帮助」和随包 README 指向打包清单记录的源码提交，方便查阅对应版本的用法。
+应用内「帮助」按当前界面语言选择 `README.md` 或 `README.en.md`，随包说明保留两种入口。检查应用和说明中的两条链接都指向清单记录的源码提交。
 最终包验证会同时核对这两处链接。
 
 ### 体积检查
@@ -390,7 +322,7 @@ UPX 等压缩壳掩盖体积，也不牺牲启动速度、可访问性或必要�
 
 仅在用户明确要求发版后执行本节及后续步骤。以下命令是操作手册，不是授权。
 
-1. 建立版本 PR，更新 Cargo.toml、Cargo.lock 及简短中英文发布说明，记录破坏性变化。
+1. 建立版本 PR，更新 `Cargo.toml` 和 `Cargo.lock`。在 `docs/releases/VERSION.md` 编写中文发布说明，链接同目录的 `VERSION.en.md` 英文说明。同步记录破坏性变化。
 2. 合并 PR，等待该 main 提交的全部 CI 通过（自动 push 或 main 上手动触发的 CI 均可，
    PR 检查不能代替），记下完整 SHA。发布说明放在已提交的
    文件中，例如本次发版专用 `docs/releases/VERSION.md`；不保留空白模板或虚构版本。
@@ -499,7 +431,7 @@ Windows 临时导入 PFX，按指定指纹用 SDK SignTool 签名应用、NSIS �
 
 四个平台按所选模式完成原生校验后，上传仅含安装包和 JSON 的 `final-*` artifacts
 （保留 14 天），随后自动创建 Draft Release。任一平台失败均不创建草稿，也不发布。
-草稿从已校验的清单生成按平台排列的下载链接，使用指南指向该版本标签的 README。
+草稿从已校验的清单生成按平台排列的下载链接，中英文指南分别指向该标签下的 `README.md` 和 `README.en.md`。
 包清单保留原候选哈希，正式发布时再次和原候选 run 比对。现有草稿/标签不会被覆盖。
 签名任务可读取秘密，因此批准前应检查所选源码和工作流，不能批准不可信改动。
 此入口只创建草稿，不能代替后续实际安装验收和手动发布确认。JSON 使用 schema 3，
@@ -590,6 +522,8 @@ Vision。Windows 和 Linux 从源码工作区读取打包使用的同一组模�
 
 - 首次安装、覆盖上一发行版、退出后重开；配置、主题、快捷键和自启选择保留。
 - 首次截图、拒绝后再次授权、撤销权限后的恢复；普通更新不反复丢失授权。
+- 按[提示实现](implementation.md#悬停提示)验证主页首次悬停、露出但未激活的小贴图、动态 OCR 文字和编辑器。保持指针静止，分别遮住整个窗口和指针下的控件，确认提示收起。移出、隐藏、关闭或切换应用后无残留，点击提示下的控件一次生效。在多屏、不同缩放、小贴图和屏幕边缘检查换行与显示范围，单独记录 Wayland 结果。
+- 让提示覆盖合成图案。快捷键和主页按钮两种截图方式都要分别取消和完成框选。选区须包含提示原来的位置，逐像素比对底图、贴图和剪贴板图像。确认屏幕无残留，指针静止时提示不会重现，移回控件后恢复。
 - 多显示器和不同 DPI 下框选、初始放置、原始分辨率复制、系统主体拖动与原生边缘缩放；Shift 约束遵循平台惯例，水平／垂直翻转由菜单执行。核对键盘和右键菜单的复制、粘贴、剪切；写入失败与锁定时不得剪切关闭。
 - 新建贴图后的首次拖动、应用失焦后的首次点击拖动和后续拖动都应保持鼠标抓取点，不能把图片左上角跳到鼠标处；快速按下松开不启动过期拖动。顶部框选须验证首次显示时的位置，不能以手动移到菜单栏后的结果代替初始放置验收。
 - 使用带文字或网格的生成图片验证普通、窄、极小和极端长宽比选区：小图不得放大，文字密度和初始尺寸须与框选一致；超出可用区时仅等比缩小。贴图内没有操作按钮；右键菜单和主页列表的关闭、锁定及 Esc 保持可用，复制采用翻转后的原始分辨率。
@@ -652,6 +586,8 @@ GitHub 的草稿访问要求使用写 token，仅在下载步骤传入，其他�
 原生构建、安装包准备及原生验证保留所需平台工具；来源、校验和、依赖审计和环境审批仍完整执行。
 
 - `ci.yml`：日常开发检查和开发包结构测试；手动选择时限时保留隔离验收包，无公开分发。
+- `pages.yml`：构建并验证浏览器演示，仅在受保护的主分支部署到 Pages。
+- `macos-signing-test.yml`：手动验证固定证书覆盖安装，试验包不得用于发行。
 - `messages.yml`：开放 PR 的标题和分支提交格式，标题编辑也会重查，无秘密和写权限。
 - `candidates.yml`：仅手动生成指定提交的未签名候选包，无发布权限。
 - `publish.yml`：已有的手动发行入口，prepare 操作校验来源并在审批后准备安装包和草稿；

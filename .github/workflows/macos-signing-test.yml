@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
           lfs: true
       - uses: ./.github/actions/setup
-      - name: Build and validate the replacement from this exact main revision
+      - name: 从指定的 main 提交构建并校验覆盖安装包
         run: |
           cargo xtask package aarch64-apple-darwin release
           cargo xtask verify-candidate .build/packages/release/aarch64-apple-darwin aarch64-apple-darwin
@@ -43,7 +43,7 @@ jobs:
         with:
           name: unsigned-replacement
           path: replacement
-      - name: Prepare two different production bundles without running either
+      - name: 准备两份不同构建号的正式版应用包，不启动应用
         shell: bash
         run: |
           set -euo pipefail
@@ -62,12 +62,12 @@ jobs:
           build_b="$(plutil -extract CFBundleVersion raw -o - B/Snip2Pin.app/Contents/Info.plist)"
           test "$build_b" -gt "$build_a"
           test "$(shasum -a 256 {A,B}/Snip2Pin.app/Contents/MacOS/snip2pin | awk '{print $1}' | sort -u | wc -l)" -eq 2
-      - name: Sign with the dedicated distribution certificate
+      - name: 使用发行专用证书签名
         env:
           MACOS_SELF_SIGNED_P12_BASE64: ${{ secrets.MACOS_SELF_SIGNED_P12_BASE64 }}
           MACOS_SELF_SIGNED_P12_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_P12_PASSWORD }}
         run: bash packaging/macos/self-sign.sh --sign A/Snip2Pin.app B/Snip2Pin.app
-      - name: Verify both directions after removing the keychain
+      - name: 移除临时钥匙串后双向核对签名要求
         shell: bash
         run: |
           set -euo pipefail

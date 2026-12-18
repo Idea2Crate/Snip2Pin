@@ -59,6 +59,7 @@ impl Snip2Pin {
             Some(worker) => worker,
             slot @ None => {
                 let sender = self.sender.clone();
+                let desktop = ctx.clone();
                 let repaint = ctx.clone();
                 slot.insert(capture::Worker::new(
                     move |cancelled| {
@@ -66,6 +67,7 @@ impl Snip2Pin {
                         if isolated {
                             return Ok(vec![fixtures::windows()]);
                         }
+                        platform::tooltip::wait_for_dismissal(&desktop, cancelled);
                         capture::desktop(cancelled)
                     },
                     move |id, result| {
@@ -192,7 +194,7 @@ impl Snip2Pin {
     fn refresh_work_areas(&mut self, displays: &[Display], ctx: &egui::Context) {
         let work_areas: Arc<[_]> =
             Self::read_work_areas(displays, self.uses_test_fixtures()).into();
-        ui::tooltip::WorkAreas::Desktop(work_areas.clone(), DESKTOP_UNITS).install(ctx);
+        platform::tooltip::configure(ctx, || work_areas.clone());
         if work_areas.is_empty() {
             return;
         }

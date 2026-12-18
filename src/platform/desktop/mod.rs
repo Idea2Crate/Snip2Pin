@@ -36,6 +36,16 @@ pub mod clipboard;
 
 pub mod pin_zoom;
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) mod tooltip;
+
+// The headless viewport tests exercise the same egui surface as X11.
+#[cfg(any(target_os = "linux", test))]
+#[path = "../linux/tooltip.rs"]
+pub(crate) mod viewport_tooltip;
+#[cfg(target_os = "linux")]
+pub(crate) use viewport_tooltip as tooltip;
+
 #[cfg_attr(target_os = "macos", path = "../macos/quit_prompt.rs")]
 #[cfg_attr(target_os = "linux", path = "../linux/quit_prompt.rs")]
 #[cfg_attr(target_os = "windows", path = "../windows/quit_prompt.rs")]

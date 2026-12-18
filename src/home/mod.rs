@@ -836,7 +836,7 @@ fn footer(ui: &mut egui::Ui, locale: Locale) {
                         concat!(env!("CARGO_PKG_REPOSITORY"), "/releases"),
                     )
                     .hint(locale.text(Text::DownloadsHelp));
-                    ui.hyperlink_to(locale.text(Text::Help), crate::HELP_URL);
+                    ui.hyperlink_to(locale.text(Text::Help), locale.help_url());
                 });
             });
         });

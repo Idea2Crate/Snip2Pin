@@ -47,14 +47,19 @@ fn write_notices(path: &Path) -> Result {
 pub fn package() -> Result {
     let desktop_cli = desktop_cli();
     let wasm = build_web(&desktop_cli, &BuildPaths::discover()?)?;
-    let package = wasm.with_extension("i2app");
     let staging = tempfile::tempdir()?;
     let notices = staging.path().join("THIRD_PARTY_NOTICES.txt");
     write_notices(&notices)?;
-    let mut notice_mount = notices.into_os_string();
+    pack(&desktop_cli, &wasm, &notices)?;
+    Ok(())
+}
+
+fn pack(desktop_cli: &OsStr, wasm: &Path, notices: &Path) -> Result<PathBuf> {
+    let package = wasm.with_extension("i2app");
+    let mut notice_mount = notices.as_os_str().to_owned();
     notice_mount.push(":THIRD_PARTY_NOTICES.txt");
     execute(
-        Command::new(&desktop_cli)
+        Command::new(desktop_cli)
             .arg("pack")
             .arg(wasm)
             .args([
@@ -74,11 +79,15 @@ pub fn package() -> Result {
             .arg(&package),
     )?;
     println!("Virtual Desktop package ready at {}.", package.display());
-    Ok(())
+    Ok(package)
 }
 
-pub fn site() -> Result {
-    let destination = Path::new(".build/site");
+pub fn site(standalone: bool) -> Result {
+    let destination = if standalone {
+        Path::new(".build/standalone")
+    } else {
+        Path::new(".build/site")
+    };
     let desktop_cli = desktop_cli();
     crate::output_dir::replace(destination, |output| {
         let staging = output.parent().ok_or("missing preview staging directory")?;
@@ -89,17 +98,24 @@ pub fn site() -> Result {
         fs::copy("LICENSE", &license)?;
         write_notices(&notices)?;
         let [label, label_zh] = i18n::labels("DemoThirdPartyLicenses")?;
-        execute(
-            Command::new(&desktop_cli)
-                .arg("export-site")
+        let mut export = Command::new(&desktop_cli);
+        export.arg("export-site");
+        let download = "https://github.com/Idea2Crate/Snip2Pin/releases/latest";
+        if standalone {
+            export
                 .arg(wasm)
-                .args(["--name", "Snip2Pin"])
-                .args([
-                    "--download",
-                    "https://github.com/Idea2Crate/Snip2Pin/releases/latest",
-                ])
+                .args(["--name", "Snip2Pin", "--download", download])
                 .args(["--wasm-bindgen-version", &wasm_bindgen_version()?])
-                .args(["--copy", &format!("assets/{0}:{0}", ocr::DIRECTORY)])
+                .args(["--copy", &format!("assets/{0}:{0}", ocr::DIRECTORY)]);
+        } else {
+            let bundle = pack(&desktop_cli, &wasm, &notices)?;
+            export
+                .args(["--desktop", "--no-system-clipboard"])
+                .arg(bundle)
+                .args(["--link", "Download Snip2Pin|下载 Snip2Pin", download]);
+        }
+        execute(
+            export
                 .args(["--link", "MIT"])
                 .arg(license)
                 .args(["--link", &format!("{label}|{label_zh}")])
@@ -109,7 +125,7 @@ pub fn site() -> Result {
         )?;
         verify_web_assets(&source_paths, output)
     })?;
-    println!("Public demo ready in {}.", destination.display());
+    println!("Web demo ready in {}.", destination.display());
     Ok(())
 }
 

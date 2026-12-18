@@ -1,35 +1,60 @@
-//! A partially covered AppKit window can retain egui's last hover.
-use egui::{Context, Pos2};
-use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSScreen, NSWindow};
-use objc2_foundation::NSPoint;
+//! AppKit tracks mouse entry, inactivity, occlusion and the lifetime of the help tag.
+#![allow(unsafe_code)]
 
-pub(crate) fn is_frontmost(ctx: &Context, anchor: Pos2) -> bool {
-    let Some(title) = ctx.input(|input| input.viewport().title.clone()) else {
-        // Only native winit windows have an AppKit title.
-        return true;
-    };
-    let Some(thread) = MainThreadMarker::new() else {
-        return false;
-    };
-    let Some(primary) = NSScreen::screens(thread).firstObject() else {
-        return false;
-    };
-    // Test the point supplied by the window event, without monitoring the mouse.
-    let point = anchor * ctx.zoom_factor();
-    let frame = primary.frame();
-    let point = NSPoint::new(
-        f64::from(point.x),
-        frame.origin.y + frame.size.height - f64::from(point.y),
-    );
-    let number = NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(point, 0, thread);
-    let exposed = NSApplication::sharedApplication(thread)
-        .windowWithWindowNumber(number)
-        .is_some_and(|window| window.title().to_string() == title);
-    if exposed {
-        // Covering just this control need not send a mouse or occlusion event.
-        // Recheck only the original event point and only while showing a hint.
-        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+use super::Hint;
+use egui::{Pos2, Rect};
+use objc2::{MainThreadMarker, rc::Retained};
+use objc2_app_kit::{NSApplication, NSScreen, NSToolTipTag, NSView, NSWindow};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+
+pub(super) struct Tool {
+    view: Retained<NSView>,
+    tag: NSToolTipTag,
+    _owner: Retained<NSString>,
+}
+
+impl Drop for Tool {
+    fn drop(&mut self) {
+        self.view.removeToolTip(self.tag);
     }
-    exposed
+}
+
+impl Tool {
+    pub(super) fn attach(hint: &Hint, desktop: Pos2, mut local: Pos2) -> Option<Self> {
+        let thread = MainThreadMarker::new()?;
+        let primary = NSScreen::screens(thread).firstObject()?.frame();
+        let screen = NSPoint::new(
+            f64::from(desktop.x),
+            primary.origin.y + primary.size.height - f64::from(desktop.y),
+        );
+        let number = NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(screen, 0, thread);
+        let window = NSApplication::sharedApplication(thread).windowWithWindowNumber(number)?;
+        let view = window.contentView()?;
+        let point = view.convertPoint_fromView(window.convertPointFromScreen(screen), None);
+        let mut rect = hint.rect;
+        if !view.isFlipped() {
+            let height = view.bounds().size.height as f32;
+            local.y = height - local.y;
+            rect = Rect::from_min_size(egui::pos2(rect.min.x, height - rect.max.y), rect.size());
+        }
+        // The native origin is rounded to a physical pixel by winit.
+        if (egui::pos2(point.x as f32, point.y as f32) - local).length() > 1.0 {
+            return None;
+        }
+        window.setAllowsToolTipsWhenApplicationIsInactive(true);
+        let bounds = NSRect::new(
+            NSPoint::new(rect.min.x.into(), rect.min.y.into()),
+            NSSize::new(rect.width().into(), rect.height().into()),
+        );
+        let owner = NSString::from_str(&hint.text);
+        // SAFETY: AppKit accepts NSString as a tooltip owner and does not retain
+        // it. Drop removes the tag before releasing the string and its view.
+        let tag =
+            unsafe { view.addToolTipRect_owner_userData(bounds, &owner, std::ptr::null_mut()) };
+        Some(Self {
+            view,
+            tag,
+            _owner: owner,
+        })
+    }
 }

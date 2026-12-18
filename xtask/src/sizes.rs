@@ -25,12 +25,12 @@ const RELEASE_LIMITS: &[(&str, u64, u64)] = &[
 ];
 
 pub fn check_release(target: &str) -> Result {
-    let guide = crate::package::guide_url(&crate::revision()?);
-    let binary = crate::package::build_binary(target, "release", &guide)?;
+    let revision = crate::revision()?;
+    let binary = crate::package::build_binary(target, "release", &revision)?;
     let binary_bytes = regular_file_bytes(&binary)?;
     report(target, "release executable", binary_bytes)?;
     let payload = tempfile::tempdir()?;
-    crate::package::prepare_payload(&binary, target, payload.path(), &guide)?;
+    crate::package::prepare_payload(&binary, target, payload.path(), &revision)?;
     let payload_bytes = payload_bytes(payload.path())?;
     report(target, "release payload (regular files)", payload_bytes)?;
     check_budget(target, "release", binary_bytes, payload_bytes)
