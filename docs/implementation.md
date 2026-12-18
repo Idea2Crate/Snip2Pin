@@ -36,7 +36,7 @@
 
 - macOS 和 Windows 通过 [desktop/tooltip.rs](../src/platform/desktop/tooltip.rs) 绑定当前控件。eframe 的延迟视口不提供原生句柄，适配层核对事件位置最上方的窗口和客户区坐标，允许未激活但露出的贴图显示提示。系统决定时机、位置和外观。
 - [AppKit](../src/platform/macos/tooltip.rs) 在 `NSView` 注册区域，保留提示字符串，撤销时调用 `removeToolTip`。[Windows](../src/platform/windows/tooltip.rs) 使用 Common Controls 的 Tooltip 控件和系统命中测试，让指针下的实际控件收到首次点击。
-- [Linux](../src/platform/linux/tooltip.rs) 在 X11 会话中使用 egui 的 Tooltip 窗口类型。首次绘制时按进程和窗口类型定位提示，通过 `WM_HINTS` 声明不接收焦点。截图线程等待窗口管理器更新客户列表后的合成器重绘通知。
+- [Linux](../src/platform/linux/tooltip.rs) 在 X11 会话中使用 egui 的 Tooltip 窗口类型。显示前按进程和窗口类型找到尚未映射的提示窗，通过 `WM_HINTS` 声明不接收焦点。设置失败时改用窗口内提示。截图线程等待窗口管理器更新客户列表后的合成器重绘通知。
 - Wayland 会话用 egui 在所属窗口内换行，极小贴图可能裁切提示。XWayland 无法可靠判断原生窗口遮挡，甚至可能一直报告旧坐标。失焦时收起提示，实际移动后允许再次显示。若没有移出或失焦事件，按最近一次移动时间安排一次到期重绘。
 - 网页交给 Virtual Desktop 的 `desktop::tooltip` 绘制，越过子窗口裁剪范围。层级、遮挡和鼠标穿透由宿主统一处理。
 

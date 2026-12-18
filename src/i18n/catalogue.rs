@@ -51,7 +51,7 @@ catalogue! {
     ImageTextUnavailable => ("Text recognition unavailable", "文字识别不可用"),
     ImageTextModelMissing => ("OCR model files are missing", "缺少文字识别模型文件"),
     RetryImageText => ("Retry Text Recognition", "重试文字识别"),
-    SelectImageTextHint => ("Hold {value} and drag to select text", "按住 {value} 拖选文字"),
+    SelectImageTextHint => ("{value}-drag to select text", "按住 {value} 拖选文字"),
     TextClipboardError => ("Could not copy text: {value}", "复制文字失败：{value}"),
     EditImage => ("Edit…", "编辑…"),
     SelectObject => ("Select", "选择"),

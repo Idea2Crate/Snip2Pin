@@ -1,5 +1,5 @@
 use super::{Activation, focus_owned_by, title};
-use crate::platform::{app_windows, property_value, x11::existing_atom};
+use crate::platform::{property_value, x11::existing_atom};
 use snip2pin::i18n::{Message, Text};
 
 /// Event-triggered focus queries reuse an X11 connection for the menu's lifetime.
@@ -143,22 +143,35 @@ pub(crate) fn named_x11_windows(
     root: u32,
     title: &str,
 ) -> Result<Vec<u32>, Message> {
-    use x11rb::protocol::xproto::ConnectionExt;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+    let clients = existing_atom(connection, b"_NET_CLIENT_LIST")?;
+    let pid = existing_atom(connection, b"_NET_WM_PID")?;
     let name = existing_atom(connection, b"_NET_WM_NAME")?;
     let utf8 = existing_atom(connection, b"UTF8_STRING")?;
-    if name == 0 || utf8 == 0 {
+    if [clients, pid, name, utf8].contains(&0) {
         return Err(Text::PinNotFound.into());
     }
-    let mut windows = app_windows(connection, root)?;
-    windows.retain(|&window| {
-        connection
+    let list = connection
+        .get_property(false, root, clients, AtomEnum::WINDOW, 0, u32::MAX)
+        .map_err(|error| error.to_string())?
+        .reply()
+        .map_err(|error| error.to_string())?;
+    let mut windows = Vec::new();
+    for window in list.value32().into_iter().flatten() {
+        if property_value(connection, window, pid, AtomEnum::CARDINAL) != Some(std::process::id()) {
+            continue;
+        }
+        let named = connection
             .get_property(false, window, name, utf8, 0, title.len().div_ceil(4) as u32)
             .ok()
             .and_then(|cookie| cookie.reply().ok())
             .is_some_and(|reply| {
                 reply.format == 8 && reply.bytes_after == 0 && reply.value == title.as_bytes()
-            })
-    });
+            });
+        if named {
+            windows.push(window);
+        }
+    }
     Ok(windows)
 }
 
