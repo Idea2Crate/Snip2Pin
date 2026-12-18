@@ -31,7 +31,7 @@
 
 ## 悬停提示
 
-主页、贴图、识别结果和编辑器只在 egui 响应上调用 [`.hint(text)`](../src/ui/tooltip.rs)。宿主负责注册、更新和撤销。开始采集前先收起提示，取消或完成后等所属窗口收到新的指针移动再允许显示。提示不获取焦点、不接收点击，也不采集屏幕像素或监听全局鼠标移动。
+主页、贴图、识别结果和编辑器只在 egui 响应上调用 [`.hint(text)`](../src/ui/tooltip.rs)。宿主负责注册、更新和撤销。开始采集前先收起提示。框选层退出时，系统可能向原窗口重发相同位置的鼠标事件。共享入口比较 egui 事件中的位置，指针实际移开后才恢复提示。提示不获取焦点、不接收点击，也不采集屏幕像素或监听全局鼠标移动。
 
 - macOS 和 Windows 通过 [desktop/tooltip.rs](../src/platform/desktop/tooltip.rs) 绑定当前控件。eframe 的延迟视口不提供原生句柄，适配层核对事件位置最上方的窗口和客户区坐标，允许未激活但露出的贴图显示提示。系统决定时机、位置和外观。
 - [AppKit](../src/platform/macos/tooltip.rs) 在 `NSView` 注册区域，保留提示字符串，撤销时调用 `removeToolTip`。[Windows](../src/platform/windows/tooltip.rs) 使用 Common Controls 的 Tooltip 控件和系统命中测试，让指针下的实际控件收到首次点击。

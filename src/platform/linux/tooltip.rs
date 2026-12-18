@@ -103,7 +103,7 @@ fn show(response: &Response, text: String) {
         .with_position(position)
         .with_inner_size(size);
     ctx.show_viewport_deferred(id, builder, move |ui, _| {
-        if tooltip::suppressed(ui.ctx(), owner) {
+        if tooltip::suppressed(ui.ctx()) {
             ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false));
             return;
         }
