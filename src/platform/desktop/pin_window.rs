@@ -13,6 +13,8 @@ pub use backend::activate;
 pub(super) use backend::find;
 #[cfg(target_os = "linux")]
 pub(super) use backend::named_x11_windows;
+#[cfg(target_os = "windows")]
+pub(crate) use backend::prepare_pin;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 pub(super) use backend::raise_selection;
 #[cfg(target_os = "windows")]
@@ -21,9 +23,6 @@ pub(super) use backend::selection_opacity;
 #[cfg(any(target_os = "windows", test))]
 #[path = "../windows/taskbar.rs"]
 mod taskbar;
-
-#[cfg(target_os = "windows")]
-pub(crate) use taskbar::install as prepare_pin_order;
 
 const TITLE_PREFIX: &str = "Snip2Pin · 贴图 ";
 

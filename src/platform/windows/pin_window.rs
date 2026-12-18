@@ -1,7 +1,8 @@
-use super::{Activation, title};
+use super::{Activation, taskbar, title};
 use snip2pin::i18n::{Message, Text};
+use windows_sys::Win32::Foundation::HWND;
 
-pub(crate) fn find(id: u64) -> Result<windows_sys::Win32::Foundation::HWND, Message> {
+pub(crate) fn find(id: u64) -> Result<HWND, Message> {
     windows_named(&title(id))?
         .into_iter()
         .next()
@@ -9,10 +10,10 @@ pub(crate) fn find(id: u64) -> Result<windows_sys::Win32::Foundation::HWND, Mess
 }
 
 #[allow(unsafe_code)]
-fn windows_named(title: &str) -> Result<Vec<windows_sys::Win32::Foundation::HWND>, Message> {
+fn windows_named(title: &str) -> Result<Vec<HWND>, Message> {
     use windows_sys::{
         Win32::{
-            Foundation::{HWND, LPARAM},
+            Foundation::LPARAM,
             UI::WindowsAndMessaging::{
                 EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
             },
@@ -58,29 +59,85 @@ fn windows_named(title: &str) -> Result<Vec<windows_sys::Win32::Foundation::HWND
     Ok(search.windows)
 }
 
+enum Layer {
+    Pin,
+    Selection,
+}
+
 #[allow(unsafe_code)]
-pub(crate) fn raise_selection() -> Result<(), Message> {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetWindowPos,
+fn prepare_frame(window: HWND, layer: Layer) -> Result<(), Message> {
+    use windows_sys::Win32::{
+        Foundation::{LPARAM, LRESULT, WPARAM},
+        UI::{
+            Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+            WindowsAndMessaging::{
+                HWND_TOPMOST, IsZoomed, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+                SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WINDOWPOS,
+                WM_NCCALCSIZE, WM_NCDESTROY, WM_WINDOWPOSCHANGING,
+            },
+        },
     };
+
+    unsafe extern "system" fn subclass(
+        window: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        // egui-winit enables winit's shadow on borderless Windows viewports.
+        // Keep the full proposed client rect instead of shifting its rows down.
+        // SAFETY: IsZoomed only inspects the HWND receiving this message.
+        if message == WM_NCCALCSIZE && wparam != 0 && unsafe { IsZoomed(window) } == 0 {
+            return 0;
+        }
+        if id == Layer::Pin as usize && message == WM_WINDOWPOSCHANGING && lparam != 0 {
+            // SAFETY: This message supplies a writable WINDOWPOS until we return.
+            // Change only the ordering sibling, preserving geometry and focus.
+            let position = unsafe { &mut *(lparam as *mut WINDOWPOS) };
+            if position.flags & SWP_NOZORDER == 0
+                && let Some(after) = taskbar::replacement(window, position.hwndInsertAfter)
+            {
+                position.hwndInsertAfter = after;
+            }
+        } else if message == WM_NCDESTROY {
+            // SAFETY: Remove only our callback/ID while this HWND still exists.
+            unsafe { RemoveWindowSubclass(window, Some(subclass), id) };
+        }
+        // SAFETY: Forward all other messages to the existing subclass chain.
+        unsafe { DefSubclassProc(window, message, wparam, lparam) }
+    }
+
+    let after = match layer {
+        // Preserve a pin's current rank if it is already below the taskbar.
+        Layer::Pin => taskbar::replacement(window, window),
+        Layer::Selection => Some(HWND_TOPMOST),
+    };
+    // SAFETY: Only our live, same-thread windows reach this call. Reusing the
+    // callback and ID on the next capture updates the existing subclass.
+    if unsafe { SetWindowSubclass(window, Some(subclass), layer as usize, 0) } == 0 {
+        return Err(std::io::Error::last_os_error().to_string().into());
+    }
+    let mut flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    if after.is_none() {
+        flags |= SWP_NOZORDER;
+    }
+    // SAFETY: Recalculate the non-client area without moving or activating the window.
+    if unsafe { SetWindowPos(window, after.unwrap_or_default(), 0, 0, 0, 0, flags) } == 0 {
+        return Err(std::io::Error::last_os_error().to_string().into());
+    }
+    Ok(())
+}
+
+pub(crate) fn prepare_pin(id: u64) -> Result<(), Message> {
+    prepare_frame(find(id)?, Layer::Pin)
+}
+
+pub(crate) fn raise_selection() -> Result<(), Message> {
     selection_opacity(0)?;
     for window in windows_named(snip2pin::SELECTION_WINDOW_TITLE)? {
-        // SAFETY: Only this process's live selection windows are returned, used
-        // synchronously on their UI thread. Preserve geometry and focus.
-        if unsafe {
-            SetWindowPos(
-                window,
-                HWND_TOPMOST,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER,
-            )
-        } == 0
-        {
-            return Err(std::io::Error::last_os_error().to_string().into());
-        }
+        prepare_frame(window, Layer::Selection)?;
     }
     Ok(())
 }

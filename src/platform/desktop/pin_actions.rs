@@ -12,7 +12,7 @@ impl Snip2Pin {
             .take_if(|pending| *pending == id)
             .is_some();
         if !self.uses_test_fixtures()
-            && let Err(error) = integration::prepare_pin_order(id)
+            && let Err(error) = integration::prepare_pin(id)
         {
             self.session.message = Some(error);
             if focus_paste {

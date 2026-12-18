@@ -37,11 +37,15 @@ fn current_focus_uses_process_ownership_including_child_windows() {
 #[cfg(target_os = "windows")]
 #[test]
 #[allow(unsafe_code)]
-fn passive_selection_initializes_layered_opacity_after_each_capture_transition() {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, GWL_EXSTYLE, GetLayeredWindowAttributes, GetWindowLongW,
-        IsWindowVisible, LWA_ALPHA, SetWindowLongW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TRANSPARENT, WS_POPUP,
+fn passive_selection_uses_the_full_frame_and_resets_opacity_on_each_capture() {
+    use windows_sys::Win32::{
+        Foundation::{POINT, RECT},
+        Graphics::Gdi::ClientToScreen,
+        UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, GWL_EXSTYLE, GetClientRect, GetLayeredWindowAttributes,
+            GetWindowLongW, IsWindowVisible, LWA_ALPHA, SetWindowLongW, WS_BORDER, WS_EX_LAYERED,
+            WS_EX_NOACTIVATE, WS_EX_TRANSPARENT, WS_POPUP,
+        },
     };
     struct HiddenWindow(windows_sys::Win32::Foundation::HWND);
     impl Drop for HiddenWindow {
@@ -60,7 +64,8 @@ fn passive_selection_initializes_layered_opacity_after_each_capture_transition()
                 WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
                 class.as_ptr(),
                 title.as_ptr(),
-                WS_POPUP,
+                // Force a non-client inset without depending on the host's DWM shadow settings.
+                WS_POPUP | WS_BORDER,
                 100,
                 100,
                 32,
@@ -76,6 +81,16 @@ fn passive_selection_initializes_layered_opacity_after_each_capture_transition()
     };
     let selection = create(snip2pin::SELECTION_WINDOW_TITLE);
     let unrelated = create("Snip2Pin hidden non-selection fixture");
+    let client = |window| {
+        let mut origin = POINT::default();
+        let mut bounds = RECT::default();
+        // SAFETY: Synchronous queries of the live test windows on their creating thread.
+        assert_ne!(unsafe { ClientToScreen(window, &mut origin) }, 0);
+        assert_ne!(unsafe { GetClientRect(window, &mut bounds) }, 0);
+        (origin.x, origin.y, bounds.right, bounds.bottom)
+    };
+    let frame = (100, 100, 32, 24);
+    assert_ne!(client(selection.0), frame);
     for _ in 0..2 {
         let (mut color, mut alpha, mut flags) = (0, 0, 0);
         // SAFETY: Both fixture handles remain alive on their creating thread.
@@ -84,6 +99,8 @@ fn passive_selection_initializes_layered_opacity_after_each_capture_transition()
             0
         );
         super::raise_selection().unwrap();
+        assert_eq!(client(selection.0), frame);
+        assert_ne!(client(unrelated.0), frame);
         assert_ne!(
             unsafe { GetLayeredWindowAttributes(selection.0, &mut color, &mut alpha, &mut flags) },
             0
