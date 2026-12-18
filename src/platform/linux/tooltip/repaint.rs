@@ -13,7 +13,7 @@ use x11rb::{
     protocol::{
         Event,
         damage::{ConnectionExt as _, ReportLevel},
-        xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask},
+        xproto::{Atom, ChangeWindowAttributesAux, ConnectionExt as _, EventMask},
     },
 };
 
@@ -66,12 +66,13 @@ fn subscribe() -> Result<Option<JoinHandle<()>>, Box<dyn std::error::Error>> {
     let (connection, screen) = x11rb::connect(None)?;
     let root = connection.setup().roots[screen].root;
     let manager = existing_atom(&connection, format!("_NET_WM_CM_S{screen}").as_bytes())?;
-    if manager == 0 || connection.get_selection_owner(manager)?.reply()?.owner == 0 {
+    let clients = existing_atom(&connection, b"_NET_CLIENT_LIST")?;
+    if manager == 0 || clients == 0 || connection.get_selection_owner(manager)?.reply()?.owner == 0
+    {
         return Ok(None);
     }
     connection.damage_query_version(1, 1)?.reply()?;
-    // Override-redirect popups never enter the window manager's client list.
-    let mask = ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY);
+    let mask = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
     connection.change_window_attributes(root, &mask)?.check()?;
     let id = connection.generate_id()?;
     connection
@@ -92,21 +93,28 @@ fn subscribe() -> Result<Option<JoinHandle<()>>, Box<dyn std::error::Error>> {
         }
     });
     Ok(Some(thread::Builder::new().spawn(move || {
-        repaint_after_close(events);
+        repaint_after_close(events, clients);
     })?))
 }
 
-// A queued frame from before the popup was unmapped can still contain it.
-fn repaint_after_close(mut events: impl Iterator<Item = Event>) -> bool {
-    events.any(|e| matches!(e, Event::UnmapNotify(_)))
+// Damage before the window manager updates its client list can be an older frame.
+fn repaint_after_close(mut events: impl Iterator<Item = Event>, clients: Atom) -> bool {
+    events.any(|e| matches!(e, Event::PropertyNotify(p) if p.atom == clients))
         && events.any(|e| matches!(e, Event::DamageNotify(_)))
 }
 
 #[test]
 fn queued_frame_does_not_clear_a_composited_tooltip() {
+    use x11rb::protocol::xproto::PropertyNotifyEvent;
+    let changed = |atom| {
+        Event::PropertyNotify(PropertyNotifyEvent {
+            atom,
+            ..Default::default()
+        })
+    };
     let damage = || Event::DamageNotify(Default::default());
-    let mut events = vec![damage(), Event::UnmapNotify(Default::default())];
-    assert!(!repaint_after_close(events.iter().cloned()));
+    let mut events = vec![changed(1), damage(), changed(2)];
+    assert!(!repaint_after_close(events.iter().cloned(), 2));
     events.push(damage());
-    assert!(repaint_after_close(events.into_iter()));
+    assert!(repaint_after_close(events.into_iter(), 2));
 }

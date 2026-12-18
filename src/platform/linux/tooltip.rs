@@ -137,8 +137,6 @@ fn show(response: &Response, text: String) {
 
     let builder = ViewportBuilder::default()
         .with_window_type(egui::X11WindowType::Tooltip)
-        // A managed window can inherit focus when a different client exits.
-        .with_override_redirect(true)
         .with_decorations(false)
         .with_has_shadow(false)
         .with_transparent(true)
@@ -153,8 +151,35 @@ fn show(response: &Response, text: String) {
             ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false));
             return;
         }
+        #[cfg(target_os = "linux")]
+        if ui.ctx().cumulative_pass_nr() == 0 {
+            let _ = refuse_focus();
+        }
         frame.show(ui, |ui| {
             ui.add(egui::Label::new(galley.clone()));
         });
     });
+}
+
+// with_active(false) only covers creation. Keep the window managed for the
+// compositor's dismissal notification, but opt out of later focus transfers.
+#[cfg(target_os = "linux")]
+fn refuse_focus() -> Result<(), Box<dyn std::error::Error>> {
+    use super::x11::{app_windows, existing_atom, property_value};
+    use x11rb::{connection::Connection, properties::WmHints, protocol::xproto::AtomEnum};
+
+    let (connection, screen) = x11rb::connect(None)?;
+    let root = connection.setup().roots[screen].root;
+    let kind = existing_atom(&connection, b"_NET_WM_WINDOW_TYPE")?;
+    let tooltip = existing_atom(&connection, b"_NET_WM_WINDOW_TYPE_TOOLTIP")?;
+    for window in app_windows(&connection, root)? {
+        if property_value(&connection, window, kind, AtomEnum::ATOM) == Some(tooltip) {
+            let mut hints = WmHints::get(&connection, window)?
+                .reply()?
+                .unwrap_or_default();
+            hints.input = Some(false);
+            hints.set(&connection, window)?.check()?;
+        }
+    }
+    Ok(())
 }

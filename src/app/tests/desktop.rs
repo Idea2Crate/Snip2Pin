@@ -4490,15 +4490,10 @@ fn shortcut_dismisses_home_hint_before_readback_and_waits_for_a_new_hover() {
     paint(&mut app, vec![]);
     paint(&mut app, vec![hover.clone()]);
     let output = paint(&mut app, vec![]);
-    let (&hint, window) = output
+    let (&hint, _) = output
         .iter()
         .find(|(_, v)| v.builder.window_type == Some(egui::X11WindowType::Tooltip))
         .expect("the capture button has a floating hint");
-    assert_eq!(
-        window.builder.override_redirect,
-        Some(true),
-        "closing another app must not make the hint a focus candidate"
-    );
 
     // A shortcut can be delivered without a UI pass or a PointerGone.
     let mut hidden = input.clone();
