@@ -113,9 +113,21 @@ impl Snip2Pin {
                     dispatch(PinAction::UnlockAll);
                 }
                 frame.show(ui, &dispatch, |command| {
-                    if !blocked && let Some(press) = commands.send(&ctx, command) {
+                    if blocked {
+                        return;
+                    }
+                    let native_gesture = matches!(
+                        command,
+                        ViewportCommand::StartDrag | ViewportCommand::BeginResize(_)
+                    );
+                    if let Some(press) = commands.send(&ctx, command) {
                         let _ = events.send(Event::BeginPinDrag { pin_id: id, press });
                         ctx.request_repaint_of(ViewportId::ROOT);
+                    }
+                    if native_gesture {
+                        // The window manager can consume the release. Let the backend read
+                        // the initiating press first, then forget it in this viewport.
+                        ctx.input_mut(|input| input.pointer = Default::default());
                     }
                 });
                 if ui.input(|input| {
