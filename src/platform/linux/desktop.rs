@@ -22,7 +22,7 @@ pub fn pointer_position() -> Option<[f32; 2]> {
 }
 
 pub fn global_shortcuts_supported() -> bool {
-    std::env::var_os("WAYLAND_DISPLAY").is_none()
+    !x11::wayland_session()
 }
 
 pub fn finish_capture(_: &egui::Context) {

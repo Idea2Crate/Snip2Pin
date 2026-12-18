@@ -434,7 +434,7 @@ fn toolbar_click_opens_an_outside_style_viewport_and_cancel_releases_both_callba
     let mut app = tiny_pin_app(&ctx);
     let image = egui::Rect::from_min_size(egui::pos2(300.0, 200.0), egui::vec2(300.0, 200.0));
     let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
-    platform::viewport_tooltip::configure(&ctx, || Arc::from([area]));
+    platform::viewport_tooltip::configure_x11(&ctx, || Arc::from([area]));
     app.session.pins.get_mut(&1).unwrap().window.work_areas = Arc::from([area]);
     let mut root = egui::RawInput::default();
     root.viewports.insert(

@@ -12,7 +12,51 @@ mod repaint;
 #[cfg(target_os = "linux")]
 pub(crate) use repaint::wait_for_dismissal;
 
+#[cfg(target_os = "linux")]
 pub(crate) fn configure(ctx: &Context, areas: impl FnOnce() -> Arc<[Rect]>) {
+    if super::x11::wayland_session() && std::env::var_os("DISPLAY").is_some() {
+        configure_xwayland(ctx);
+    } else {
+        configure_x11(ctx, areas);
+    }
+}
+
+pub(crate) fn configure_xwayland(ctx: &Context) {
+    tooltip::install(ctx, xwayland_hint, repaint_owners);
+}
+
+// XWayland can keep reporting the last X11 position after a native Wayland
+// surface covers the control. Keep hints inside their owner. If neither a
+// leave nor a focus event arrives, expire the hover without polling.
+fn xwayland_hint(response: &Response, text: String) {
+    let ctx = &response.ctx;
+    let (lost_focus, remaining) = ctx.input(|i| {
+        (
+            i.events.contains(&egui::Event::WindowFocused(false)),
+            5.0 - i.pointer.time_since_last_movement(),
+        )
+    });
+    if lost_focus || remaining <= 0.0 {
+        tooltip::resume_on_move(ctx);
+        return;
+    }
+    ctx.request_repaint_after_secs(remaining);
+    tooltip::inline(response, text);
+}
+
+fn repaint_owners(ctx: &Context) -> bool {
+    let owners = ctx.input(|i| i.raw.viewports.keys().copied().collect::<Vec<_>>());
+    let mut pending = false;
+    for owner in owners {
+        if ctx.viewport_for(owner, |v| !v.prev_pass.tooltips.widget_tooltips.is_empty()) {
+            ctx.request_repaint_of(owner);
+            pending = true;
+        }
+    }
+    pending
+}
+
+pub(crate) fn configure_x11(ctx: &Context, areas: impl FnOnce() -> Arc<[Rect]>) {
     #[cfg(target_os = "linux")]
     ctx.plugin_or_default::<repaint::Repaint>();
     let areas = areas();
@@ -93,6 +137,8 @@ fn show(response: &Response, text: String) {
 
     let builder = ViewportBuilder::default()
         .with_window_type(egui::X11WindowType::Tooltip)
+        // A managed window can inherit focus when a different client exits.
+        .with_override_redirect(true)
         .with_decorations(false)
         .with_has_shadow(false)
         .with_transparent(true)
