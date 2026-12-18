@@ -134,6 +134,26 @@ fn text_hint_escapes_a_small_pin_and_stays_on_the_pointed_display() {
     );
     let gone = frame(vec![egui::Event::PointerGone]);
     assert!(!gone.viewport_output.contains_key(id));
+
+    // The window manager can consume the button release during a native drag.
+    frame(vec![egui::Event::PointerMoved(point)]);
+    let drag = frame(vec![egui::Event::PointerButton {
+        pos: point,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    assert_eq!(geometry(&drag, 1), [&ViewportCommand::StartDrag]);
+    assert!(!drag.viewport_output.contains_key(id));
+    frame(vec![egui::Event::PointerGone]);
+    let moved = rect.translate(egui::vec2(-90.0, -40.0));
+    let returned = input(1, moved, scale, vec![egui::Event::PointerMoved(point)]);
+    assert!(
+        paint_pin(&app, &ctx, returned)
+            .viewport_output
+            .contains_key(id),
+        "text hints must resume after a native drag without another click"
+    );
 }
 
 #[test]

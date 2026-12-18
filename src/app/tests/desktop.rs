@@ -4479,6 +4479,15 @@ fn shortcut_dismisses_home_hint_before_readback_and_waits_for_a_new_hover() {
         "hide the hint before reading pixels"
     );
     assert!(!paint(&mut app, vec![hover.clone()]).contains_key(&hint));
+    // Replay a movement from the capture layer while the home is covered.
+    let mut overlay = egui::RawInput {
+        viewport_id: layer_id(0),
+        events: vec![egui::Event::PointerMoved(egui::pos2(277.0, 190.0))],
+        ..input.clone()
+    };
+    overlay.viewports.entry(layer_id(0)).or_default().inner_rect =
+        Some(rect.translate(egui::vec2(-80.0, -40.0)));
+    let _ = ctx.run_ui(overlay, |_| {});
     app.cancel_capture(&ctx);
     // The read queued by the shortcut must be harmless after cancellation.
     let _ = ctx.run_logic(&input, |ctx| {
@@ -4486,6 +4495,18 @@ fn shortcut_dismisses_home_hint_before_readback_and_waits_for_a_new_hover() {
     });
     assert!(app.capture_worker.is_none());
     assert!(!paint(&mut app, vec![]).contains_key(&hint));
+    // Uncovering the window can replay the same position, even after a leave.
+    let hover = egui::Event::PointerMoved(egui::pos2(197.0, 150.0));
+    for events in [
+        vec![hover.clone()],
+        vec![egui::Event::PointerGone],
+        vec![hover.clone()],
+        vec![],
+    ] {
+        assert!(!paint(&mut app, events).contains_key(&hint));
+    }
+    let moved = egui::Event::PointerMoved(egui::pos2(196.0, 150.0));
+    assert!(paint(&mut app, vec![moved]).contains_key(&hint));
     assert!(paint(&mut app, vec![hover]).contains_key(&hint));
 }
 

@@ -33,7 +33,7 @@ impl egui::Plugin for Repaint {
         if ctx.input(|i| i.raw.viewports.contains_key(&id))
             && !ctx.viewport_for(id, |v| v.used)
             && !ctx.will_discard()
-            && !tooltip::suppressed(ctx, owner)
+            && !tooltip::suppressed(ctx)
         {
             self.watch();
         }

@@ -27,33 +27,23 @@ fn predecessor(order: &[Entry], request: Request) -> Option<usize> {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) use native::install;
+pub(super) use native::replacement;
 
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 mod native {
     use super::{Entry, Request, predecessor};
-    use snip2pin::i18n::Message;
     use windows_sys::{
         Win32::{
-            Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-            UI::{
-                Shell::{
-                    DefSubclassProc, GetWindowSubclass, RemoveWindowSubclass, SetWindowSubclass,
-                },
-                WindowsAndMessaging::{
-                    EnumWindows, GW_HWNDNEXT, GWL_EXSTYLE, GetClassNameW, GetTopWindow, GetWindow,
-                    GetWindowLongW, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST,
-                    IsWindowVisible, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-                    SWP_NOZORDER, SetWindowPos, WINDOWPOS, WM_NCDESTROY, WM_WINDOWPOSCHANGING,
-                    WS_EX_TOPMOST,
-                },
+            Foundation::{HWND, LPARAM},
+            UI::WindowsAndMessaging::{
+                EnumWindows, GW_HWNDNEXT, GWL_EXSTYLE, GetClassNameW, GetTopWindow, GetWindow,
+                GetWindowLongW, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST,
+                IsWindowVisible, WS_EX_TOPMOST,
             },
         },
         core::BOOL,
     };
-
-    const SUBCLASS: usize = 0x53325054;
 
     fn topmost(window: HWND) -> bool {
         // SAFETY: A transient query of a handle from the current native event/enumeration.
@@ -111,7 +101,7 @@ mod native {
         window.is_null().then_some(result)
     }
 
-    fn replacement(window: HWND, after: HWND) -> Option<HWND> {
+    pub(crate) fn replacement(window: HWND, after: HWND) -> Option<HWND> {
         if !topmost(window) {
             return None;
         }
@@ -126,67 +116,6 @@ mod native {
             return None;
         }
         predecessor(&order()?, request).map(|window| window as HWND)
-    }
-
-    unsafe extern "system" fn subclass(
-        window: HWND,
-        message: u32,
-        wparam: WPARAM,
-        lparam: LPARAM,
-        id: usize,
-        _data: usize,
-    ) -> LRESULT {
-        if message == WM_WINDOWPOSCHANGING && lparam != 0 {
-            // SAFETY: Windows owns this writable WINDOWPOS for this synchronous
-            // message. Only its requested ordering sibling is changed; geometry,
-            // focus and all flags retain the original operation's semantics.
-            let position = unsafe { &mut *(lparam as *mut WINDOWPOS) };
-            if position.flags & SWP_NOZORDER == 0
-                && let Some(after) = replacement(window, position.hwndInsertAfter)
-            {
-                position.hwndInsertAfter = after;
-            }
-        } else if message == WM_NCDESTROY {
-            // SAFETY: Remove only our callback/ID while this HWND still exists.
-            unsafe { RemoveWindowSubclass(window, Some(subclass), id) };
-        }
-        // SAFETY: Continue the existing winit/menu subclass chain on every path.
-        unsafe { DefSubclassProc(window, message, wparam, lparam) }
-    }
-
-    pub(crate) fn install(id: u64) -> Result<(), Message> {
-        let window = super::super::find(id)?;
-        let mut data = 0;
-        // SAFETY: The caller is the application's UI thread and find returns
-        // only its own live pin. No allocation or borrowed callback data escapes.
-        if unsafe { GetWindowSubclass(window, Some(subclass), SUBCLASS, &mut data) } != 0 {
-            return Ok(());
-        }
-        // SAFETY: The same-thread pin owns this callback until WM_NCDESTROY.
-        if unsafe { SetWindowSubclass(window, Some(subclass), SUBCLASS, 0) } == 0 {
-            return Err(std::io::Error::last_os_error().to_string().into());
-        }
-        // Evaluate the pin's current rank, rather than inventing a raise request.
-        // An already legal pin must retain its order relative to other siblings.
-        if let Some(after) = replacement(window, window) {
-            // SAFETY: One initial placement of our own pin only. Future changes
-            // are constrained in WINDOWPOS itself, never by corrective calls.
-            if unsafe {
-                SetWindowPos(
-                    window,
-                    after,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
-                )
-            } == 0
-            {
-                return Err(std::io::Error::last_os_error().to_string().into());
-            }
-        }
-        Ok(())
     }
 }
 

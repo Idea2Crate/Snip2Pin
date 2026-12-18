@@ -15,9 +15,9 @@ pub(super) const NATIVE_MENU: Option<Menu> = Some(platform::pin_menu::show);
 pub(super) const NATIVE_MENU: Option<Menu> = None;
 
 #[cfg(target_os = "windows")]
-pub(super) use platform::pin_window::prepare_pin_order;
+pub(super) use platform::pin_window::prepare_pin;
 #[cfg(not(target_os = "windows"))]
-pub(super) fn prepare_pin_order(_: u64) -> Result<(), Message> {
+pub(super) fn prepare_pin(_: u64) -> Result<(), Message> {
     Ok(())
 }
 

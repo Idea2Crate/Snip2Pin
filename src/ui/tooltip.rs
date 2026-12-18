@@ -1,15 +1,62 @@
 //! One control-level API. The host chooses where egui's hint can be displayed.
-use egui::{Context, Id, Response, ViewportId};
+use egui::{Context, Event, Pos2, Response};
+
+type Show = fn(&Response, String);
 
 /// A host can paint inside egui or attach a native tooltip to the control.
-#[derive(Clone, Copy)]
 struct Host {
-    show: fn(&Response, String),
+    show: Show,
     dismiss: fn(&Context) -> bool,
+    state: State,
+    pointer: Option<Pos2>,
 }
 
-pub fn install(ctx: &Context, show: fn(&Response, String), dismiss: fn(&Context) -> bool) {
-    ctx.data_mut(|d| d.insert_temp(Id::NULL, Host { show, dismiss }));
+enum State {
+    Ready,
+    Capturing,
+    WaitingForMovement,
+}
+
+impl egui::Plugin for Host {
+    fn debug_name(&self) -> &'static str {
+        "Hover hints"
+    }
+
+    fn on_begin_pass(&mut self, ui: &mut egui::Ui) {
+        // Uncovering a window can replay the same point after PointerGone.
+        // The capture overlay and the control have different local origins.
+        let point = ui.input(|i| {
+            i.events.iter().rev().find_map(|event| match event {
+                Event::PointerMoved(pos) | Event::PointerButton { pos, .. } => {
+                    let origin = i.viewport().inner_rect.map_or(Pos2::ZERO, |r| r.min);
+                    Some(((origin + pos.to_vec2()) * i.pixels_per_point()).round())
+                }
+                _ => None,
+            })
+        });
+        if let Some(point) = point
+            && self.pointer.replace(point) != Some(point)
+            && matches!(self.state, State::WaitingForMovement)
+        {
+            self.state = State::Ready;
+        }
+    }
+}
+
+pub fn install(ctx: &Context, show: Show, dismiss: fn(&Context) -> bool) {
+    // A display refresh can reconfigure the host during capture.
+    if let Some(host) = ctx.plugin_opt::<Host>() {
+        let mut host = host.lock();
+        host.show = show;
+        host.dismiss = dismiss;
+        return;
+    }
+    ctx.add_plugin(Host {
+        show,
+        dismiss,
+        state: State::Ready,
+        pointer: None,
+    });
 }
 
 /// Embedded surfaces and compositors without global window origins.
@@ -22,35 +69,26 @@ pub fn inline(response: &Response, text: String) {
     });
 }
 
-#[derive(Clone, Copy)]
-enum Suppression {
-    Capturing,
-    UntilMovement(f64),
-}
-
 /// This also runs on shortcuts while the owning window is not painting.
 pub fn begin_capture(ctx: &Context) -> bool {
-    let host = ctx.data_mut(|d| {
-        d.insert_temp(Id::NULL, Suppression::Capturing);
-        d.get_temp::<Host>(Id::NULL)
-    });
-    host.is_some_and(|host| (host.dismiss)(ctx))
+    ctx.with_plugin(|host: &mut Host| {
+        host.state = State::Capturing;
+        host.dismiss
+    })
+    .is_some_and(|dismiss| dismiss(ctx))
 }
 
 pub fn end_capture(ctx: &Context) {
-    let now = ctx.input(|input| input.time);
-    ctx.data_mut(|d| d.insert_temp(Id::NULL, Suppression::UntilMovement(now)));
+    ctx.with_plugin(|host: &mut Host| host.state = State::WaitingForMovement);
 }
 
-pub fn suppressed(ctx: &Context, owner: ViewportId) -> bool {
-    match ctx.data(|d| d.get_temp::<Suppression>(Id::NULL)) {
-        Some(Suppression::Capturing) => true,
-        Some(Suppression::UntilMovement(end)) => ctx.input_for(owner, |i| {
-            // Each viewport retains its own last pointer event.
-            i.pointer.time_since_last_movement() >= (i.time - end) as f32
-        }),
-        None => false,
-    }
+fn renderer(ctx: &Context) -> Option<Show> {
+    ctx.with_plugin(|host: &mut Host| matches!(host.state, State::Ready).then_some(host.show))
+        .unwrap_or(Some(inline))
+}
+
+pub fn suppressed(ctx: &Context) -> bool {
+    renderer(ctx).is_none()
 }
 
 pub(crate) trait HoverHint {
@@ -63,11 +101,9 @@ impl<T: std::borrow::Borrow<Response>> HoverHint for T {
         let ctx = &response.ctx;
         if response.hovered()
             && response.enabled()
-            && !suppressed(ctx, ctx.viewport_id())
             && ctx.input(|i| !i.pointer.any_down() && i.viewport().visible() != Some(false))
+            && let Some(show) = renderer(ctx)
         {
-            let host = ctx.data(|d| d.get_temp::<Host>(Id::NULL));
-            let show: fn(&Response, String) = host.map_or(inline, |h| h.show);
             show(response, text.into());
         }
         self
