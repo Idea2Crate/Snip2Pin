@@ -70,7 +70,7 @@ impl Snip2Pin {
                 initial,
                 pin.content.can_transform(),
             ));
-            ctx.show_viewport_deferred(pin_id(id), builder, move |ui, _| {
+            let paint = move |ui: &mut egui::Ui, _: egui::ViewportClass| {
                 let Some(frame) = read_frame(ui, DESKTOP_UNITS.viewport_scale(ui.ctx())) else {
                     return;
                 };
@@ -142,7 +142,15 @@ impl Snip2Pin {
                     let _ = events.send(Event::PinFrameDrawn(id));
                     ui.ctx().request_repaint_of(ViewportId::ROOT);
                 }
-            });
+            };
+            let viewport = pin_id(id);
+            if std::env::var_os("S2P_GROUP_QA").is_some()
+                && ctx.input(|i| i.raw.viewports.contains_key(&viewport))
+            {
+                ctx.show_viewport_immediate(viewport, builder, paint);
+            } else {
+                ctx.show_viewport_deferred(viewport, builder, paint);
+            }
         }
     }
 
