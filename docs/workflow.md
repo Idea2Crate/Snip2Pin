@@ -111,8 +111,8 @@ rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version "$(cargo xtask wasm-bindgen-version)" --locked
 ```
 
-在画布内可用 Tab 选中「网页链接」，按 Enter 前往下载和许可。焦点位于下载链接时，按 Shift+Tab 返回画布。
-发布页的标题、下载和许可跟随浏览器语言；Snip2Pin 的语言设置立即应用于应用界面。
+在线桌面和本地 `i2app run` 的操作相同。从 Dock 打开记事本和 Snip2Pin，首次截图时允许应用截取虚拟桌面。
+点击桌面版本号查看下载和许可。桌面跟随浏览器语言，Snip2Pin 的语言设置立即应用于应用界面。
 演示快捷键跟随浏览器所在平台，例如 macOS 使用 Command+Shift+2。
 读取截图时可再次点击截图按钮取消，贴图列表暂时不可操作。框选时可点击「取消截图」。
 画布尺寸或像素密度变化、读取失败或超时都会结束本次截图，保留已有贴图和剪贴板，并丢弃迟到的画面。
@@ -121,8 +121,9 @@ cargo install wasm-bindgen-cli --version "$(cargo xtask wasm-bindgen-version)" -
 两个宿主共用贴图会话、OCR 调度及 egui 界面。原生宿主调用系统窗口和截屏接口，网页宿主接入 Virtual Desktop 的虚拟窗口和合成截图。
 
 `cargo xtask preview-site` 加载 `i2app cargo-config` 生成的 Cargo 配置，用 `web` 优化配置编译
-`snip2pin.wasm`，再由 `i2app export-site` 导出网页、模型和许可证。`VIRTUAL_DESKTOP_CLI` 可指定 CLI 路径。
-GitHub Pages 部署 `.build/site/`，入口页默认打开 Snip2Pin。保留整个目录，确保入口页能找到应用资源和许可证。
+`snip2pin.wasm`，将模型、图标和许可打入应用包，再用 `i2app export-site --desktop --no-system-clipboard`
+导出完整桌面。使用[发行版 CLI](#用-virtual-desktop-cli-启动演示) 并保留旁边的 `apps/`，可用 `VIRTUAL_DESKTOP_CLI` 指定路径。
+GitHub Pages 在许可声明中附上宿主和内置应用的声明，只部署 `.build/site/`。演示默认使用页内剪贴板。
 新站点生成并通过源码路径检查后才替换旧产物。构建中断后的下次构建会先恢复可用的旧站点。
 公开演示与原生 release 均会重映射编译器记录的工作区及 Cargo 依赖路径，避免在产物中保留本机路径。
 
@@ -134,7 +135,7 @@ Windows 和 Linux 打包时附带 `ocr/` 模型目录。便携包和 Windows 安
 Linux 系统包安装到 `/usr/share/snip2pin/ocr/`。桌面应用启动后在独立线程预加载模型。
 macOS 用内置中英文样图预热系统 Vision，不读取屏幕或剪贴板。首次识别可能触发设备端模型编译。
 如果预热尚未完成，首张贴图的识别会在后台等待。预热失败后仍可发起识别。模型缓存由系统管理。
-网页导出把同一套模型放在 `files/ocr/`。Virtual Desktop 挂载到应用的文件系统，后台线程首次识别时通过 `std::fs` 读取模型。
+网页导出把同一套模型放在应用资源目录的 `files/ocr/` 下。Virtual Desktop 挂载到应用的文件系统，后台线程首次识别时通过 `std::fs` 读取模型。
 原生和网页共用 `std::thread` 调度和结果处理。启动识别后，界面在等待结果期间安排重绘，线程本身只发送结果。
 关闭贴图后，识别任务不会延长位图生命周期，旧结果也不会写入替代的位图。网页、Windows 和 Linux 会跳过检测器无法处理的极小贴图。
 即使发起识别的贴图已经关闭，队列仍会把已收到的共享模型错误交给受影响的贴图。
@@ -152,13 +153,11 @@ macOS 用内置中英文样图预热系统 Vision，不读取屏幕或剪贴板�
 desktop_cli=${VIRTUAL_DESKTOP_CLI:-i2app}
 "$desktop_cli" --version
 VIRTUAL_DESKTOP_CLI="$desktop_cli" cargo xtask preview-package
-"$desktop_cli" run target/wasm32-unknown-unknown/web/snip2pin.i2app -p 0
+"$desktop_cli" run target/wasm32-unknown-unknown/web/snip2pin.i2app -p 0 --no-system-clipboard
 ```
 
-打开打印的地址，从桌面或 Dock 启动 Snip2Pin。包声明了桌面截图权限，OCR 使用包里的模型，
-启动时无需传挂载参数。选用空闲端口可以同时运行多份构建。
-这个包也可以拖入已经打开的虚拟桌面。运行后，Snip2Pin 的图标设置通过 egui 窗口命令更新桌面和 Dock 图标。
-有独立的 Notes 包时，可把它和 Snip2Pin 一起传给 `run`，再从桌面或 Dock 打开作为截图目标。
+打开终端打印的地址。用发行版 CLI 启动时，可从 Dock 打开记事本，输入几行文字，再打开 Snip2Pin，允许它截取虚拟桌面并框选文字。OCR 直接使用包内模型。
+也可以把 `snip2pin.i2app` 拖入已打开的虚拟桌面。切换图标时，桌面和 Dock 会同步更新。
 
 ### 本地浏览器回归
 
@@ -170,9 +169,14 @@ npm exec --offline --prefix tests/browser -- playwright install chromium --only-
 ```
 
 已有兼容的 Chromium 或 Chrome 时，可设置 `CHROMIUM_EXECUTABLE` 为可执行文件的绝对路径，省去浏览器下载。
-完整回归会验证发布页的下载和许可链接。运行 `cargo xtask preview-site` 后，在本机提供整个站点目录。
+先构建公开桌面和用于单应用回归的独立页面。分别提供两个目录，避免暴露工作区中的其他内容。
 
 ```sh
+cargo xtask preview-site
+cargo xtask preview-site --standalone
+python3 -m http.server 8766 --bind 127.0.0.1 --directory .build/standalone &
+standalone_server=$!
+trap 'kill "$standalone_server"' EXIT
 python3 -m http.server 8767 --bind 127.0.0.1 --directory .build/site
 ```
 
@@ -180,12 +184,13 @@ python3 -m http.server 8767 --bind 127.0.0.1 --directory .build/site
 测试预构建包时，可用 `VIRTUAL_DESKTOP_CLIENT` 指定同版本的本地客户端文件。
 
 ```sh
-VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ npm test --prefix tests/browser
+VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ node tests/browser/package.mjs
+VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ node tests/browser/workspace.mjs --site
+VIRTUAL_DESKTOP_URL=http://127.0.0.1:8766/ npm test --prefix tests/browser
 ```
 
-验证跨应用截图和鼠标穿透时，用 `Cargo.toml` 中 Virtual Desktop 的 `rev` 构建 CLI 和 Notes，
-再按上一节打包 Snip2Pin。鼠标穿透依赖宿主对不同应用的点击区域进行合成。
-停止上面的站点服务，在同一端口启动虚拟桌面。
+桌面测试覆盖下载和许可链接、随包 OCR、跨应用截图和鼠标穿透。独立页面覆盖单应用操作、异常恢复和键盘导航。
+要验证临时安装，停止 8767 端口的静态服务，在同一端口启动未安装 Snip2Pin 的桌面。
 添加 `--no-system-clipboard` 将复制操作限定在测试页面内。Virtual Desktop 会加载 CLI 同目录下
 `apps/` 中的 Notes，也可把 Notes 包作为参数传给 `run`。
 
@@ -205,10 +210,8 @@ VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ SNIP2PIN_BUNDLE=target/wasm32-unknown
 浏览器测试用 `tests/browser/i18n.mjs` 的 `translations(locale)` 按 `Text` 键读取项目翻译。
 截图像素验证使用 Chromium 进程级缩放，并核对画布缓冲区尺寸。只用 CDP 更改页面报告的 DPR 时，画布缓冲区可能不会同比例变化。
 
-`pages.yml` 在 PR 中使用校验过的发布版 Virtual Desktop CLI 和配套标准库构建，在 Pages 仓库子路径验证产物和许可链接。
-它先用发布版 CLI 验证 `.i2app` 的随包 OCR 模型，再从 Cargo 锁定的源码构建宿主和 Notes，用同一个包跑多应用回归。
-`.i2app` 往返导出由 Virtual Desktop 仓库的测试覆盖。
-部署直接使用通过测试的站点产物。
+`pages.yml` 按 Cargo 锁定的版本下载 CLI，校验 SHA-256 和版本，在仓库子路径验证将要部署的桌面。
+随后用发行版 CLI 和从 Cargo 锁定源码构建的宿主分别安装同一个包，验证与记事本的交互。独立页面只用于测试。
 在 `main` 更新或手动运行时部署。仓库 Pages 来源设置为
 GitHub Actions，`github-pages` 环境仅允许 `main`；只有部署任务持有 Pages 写权限与
 OIDC 权限。它只发布交互演示，与桌面安装包、签名和 GitHub Releases 流程独立。
@@ -224,10 +227,10 @@ Dependabot 每周提交 Cargo 和 Actions 更新 PR，不自动合并；Cargo.lo
 `BrowserContext` 和页面。截图、贴图、剪贴板和重置都作用于各自的 Snip2Pin 实例。
 `window.idea2crateVirtualDesktop.snapshot()` 提供控件语义和坐标。长列表只报告视口内的行，
 先滚动到目标行，再读取坐标并发送鼠标或键盘事件。通过 `VirtualDesktopPage.reset()` 可以等待重置完成。
-启动 Virtual Desktop CLI 后，运行 Snip2Pin 的并发隔离测试。
+启动上面的独立页面服务后，运行 Snip2Pin 的并发隔离测试。
 
 ```sh
-VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ npm run test:desktops --prefix tests/browser
+VIRTUAL_DESKTOP_URL=http://127.0.0.1:8766/ npm run test:desktops --prefix tests/browser
 ```
 
 该命令并行运行两个独立会话，覆盖 1×、2× 像素密度的贴图边框、框选期间改变视口尺寸，
@@ -519,14 +522,12 @@ Vision。Windows 和 Linux 从源码工作区读取打包使用的同一组模�
 
 - 首次安装、覆盖上一发行版、退出后重开；配置、主题、快捷键和自启选择保留。
 - 首次截图、拒绝后再次授权、撤销权限后的恢复；普通更新不反复丢失授权。
-- 在主页、贴图文字和编辑器显示提示。保持指针静止，分别遮住整个窗口和指针下的控件，检查提示收起。露出的未激活贴图仍要能显示提示，点击提示下的控件应一次生效。移出、隐藏、关闭或切换应用后检查有无残留。
-- 在小贴图和屏幕边缘检查提示换行。让提示覆盖一块已知图案，分别用快捷键和主页按钮截图。取消后检查屏幕无残留，再框选提示原先覆盖的区域，将贴图和剪贴板图像与原图逐像素比对。指针再次进入控件后提示恢复。
+- 按[提示实现](implementation.md#悬停提示)验证主页首次悬停、露出但未激活的小贴图、动态 OCR 文字和编辑器。保持指针静止，分别遮住整个窗口和指针下的控件，确认提示收起。移出、隐藏、关闭或切换应用后无残留，点击提示下的控件一次生效。在多屏、不同缩放、小贴图和屏幕边缘检查换行与显示范围，单独记录 Wayland 结果。
+- 让提示覆盖合成图案。快捷键和主页按钮两种截图方式都要分别取消和完成框选。选区须包含提示原来的位置，逐像素比对底图、贴图和剪贴板图像。确认屏幕无残留，指针静止时提示不会重现，移回控件后恢复。
 - 多显示器和不同 DPI 下框选、初始放置、原始分辨率复制、系统主体拖动与原生边缘缩放；Shift 约束遵循平台惯例，水平／垂直翻转由菜单执行。核对键盘和右键菜单的复制、粘贴、剪切；写入失败与锁定时不得剪切关闭。
 - 新建贴图后的首次拖动、应用失焦后的首次点击拖动和后续拖动都应保持鼠标抓取点，不能把图片左上角跳到鼠标处；快速按下松开不启动过期拖动。顶部框选须验证首次显示时的位置，不能以手动移到菜单栏后的结果代替初始放置验收。
 - 使用带文字或网格的生成图片验证普通、窄、极小和极端长宽比选区：小图不得放大，文字密度和初始尺寸须与框选一致；超出可用区时仅等比缩小。贴图内没有操作按钮；右键菜单和主页列表的关闭、锁定及 Esc 保持可用，复制采用翻转后的原始分辨率。
 - GUI 依赖升级后确认原生剪贴板功能仍启用；实际验证自动复制和手动复制得到的图片保持原始像素。输出命令的单元测试不能证明平台剪贴板后端可用，自动检查不得读取或覆盖真实剪贴板。
-- 按[提示实现](implementation.md#悬停提示)检查主页首次悬停、局部和完全遮挡、露出但未激活的小贴图、动态识别内容、编辑器和屏幕边缘。切换应用、隐藏或关闭所属窗口时检查提示撤销，点击不能丢失。多屏和不同缩放分别验证，记录 Wayland 的显示范围。
-- 在提示可见时分别用快捷键和主页按钮截图。取消与完成都要覆盖，框选须包含原提示位置。比对合成底图、贴图与剪贴板像素，检查屏幕无残留、静止时不误恢复、再次移动后提示正常。
 - 使用合成中英文截图，验证普通贴图按 Option／Alt 拖选、锁定贴图直接拖选、翻转缩放后仍能命中文字及复制整段。Windows 和 Linux 在断网的干净环境中验证首次识别。
 - Retina 奇数像素边界、反向框选、不同界面缩放：拖动预览、松手裁剪和初始原生内容区应使用相同边界。记录原生后端的坐标精度及尚未验证的平台差异，不能用隐藏窗口结果宣称合成器视觉验收通过。
 - macOS 菜单栏/Dock 不被普通贴图遮挡，图标更新符合已说明的安装行为。

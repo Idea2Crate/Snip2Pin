@@ -43,14 +43,28 @@ jobs:
       - name: 校验并解压 Virtual Desktop 发行包
         shell: bash
         run: |
-          archive="$RUNNER_TEMP/i2app-v1.0.0-alpha.3-x86_64-unknown-linux-gnu.tar.gz"
+          desktop=$(cargo metadata --locked --format-version 1 --filter-platform wasm32-unknown-unknown |
+            jq -ce '[.packages[] | select(.name == "idea2crate-virtual-desktop")] | select(length == 1) | first')
+          version=$(jq -er '.version' <<< "$desktop")
+          manifest=$(jq -er '.manifest_path' <<< "$desktop")
+          archive="$RUNNER_TEMP/i2app-v${version}-x86_64-unknown-linux-gnu.tar.gz"
           curl --fail --location --silent --show-error --retry 3 --output "$archive" \
-            "https://github.com/Idea2Crate/Idea2Crate/releases/download/v1.0.0-alpha.3/${archive##*/}"
-          printf '%s  %s\n' '7e8652cbfe41f9562160e3fc9151df6df677d3b010a7fa7c0adfd0c625d2dfc2' "$archive" | sha256sum --check --strict
+            "https://github.com/Idea2Crate/Idea2Crate/releases/download/v${version}/${archive##*/}"
+          printf '%s  %s\n' '917334c910fdbde71f303ee80bbfbe7a280960e8ca69a83b4e45ac99bfa6cd0c' "$archive" | sha256sum --check --strict
           tar -xzf "$archive" -C "$RUNNER_TEMP"
-          echo "VIRTUAL_DESKTOP_CLI=$RUNNER_TEMP/virtual-desktop/bin/i2app" >> "$GITHUB_ENV"
-      - name: 构建优化版演示并生成许可声明
-        run: cargo xtask preview-site
+          cli="$RUNNER_TEMP/virtual-desktop/bin/i2app"
+          test "$("$cli" --version)" = "i2app $version"
+          echo "VIRTUAL_DESKTOP_CLI=$cli" >> "$GITHUB_ENV"
+          echo "VIRTUAL_DESKTOP_MANIFEST=$manifest" >> "$GITHUB_ENV"
+      - name: 构建公开桌面和独立应用，合并发行包许可
+        shell: bash
+        run: |
+          cargo xtask preview-site
+          cargo xtask preview-site --standalone
+          for notice in LICENSE THIRD-PARTY-NOTICES.txt RUST-COPYRIGHT RUST-LICENSE-APACHE RUST-LICENSE-MIT; do
+            printf '\n---- Virtual Desktop · %s ----\n' "$notice"
+            cat "$RUNNER_TEMP/virtual-desktop/$notice"
+          done >> .build/site/links/THIRD_PARTY_NOTICES.txt
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24'
@@ -64,14 +78,18 @@ jobs:
           preview_root="$RUNNER_TEMP/pages-preview"
           mkdir -p "$preview_root"
           ln -s "$PWD/.build/site" "$preview_root/$repository"
+          ln -s "$PWD/.build/standalone" "$preview_root/standalone"
           python3 -m http.server 8765 --bind 127.0.0.1 --directory "$preview_root" &
           desktop_server=$!
-          trap 'kill "$desktop_server"' EXIT
-          preview_url="http://127.0.0.1:8765/$repository/"
-          curl --fail --silent --show-error --retry 5 --retry-connrefused --output /dev/null "$preview_url"
-          VIRTUAL_DESKTOP_URL="$preview_url" npm test --prefix tests/browser
-          VIRTUAL_DESKTOP_URL="$preview_url" npm run test:desktops --prefix tests/browser
-      - name: 用发行版 CLI 测试随包 OCR，用锁定的宿主验证跨应用输入
+          trap 'kill "$desktop_server"; wait' EXIT
+          export VIRTUAL_DESKTOP_URL="http://127.0.0.1:8765/$repository/"
+          curl --fail --silent --show-error --retry 5 --retry-connrefused --output /dev/null "$VIRTUAL_DESKTOP_URL"
+          node tests/browser/package.mjs
+          node tests/browser/workspace.mjs --site
+          export VIRTUAL_DESKTOP_URL=http://127.0.0.1:8765/standalone/
+          npm test --prefix tests/browser
+          npm run test:desktops --prefix tests/browser
+      - name: 用发行版和锁定源码构建的宿主验证应用包与跨应用输入
         shell: bash
         run: |
           cargo xtask preview-package
@@ -82,18 +100,16 @@ jobs:
             shift 2
             "$cli" run "$@" --no-system-clipboard --port 8768 --bind 127.0.0.1 &
             desktop_server=$!
-            trap 'kill "$desktop_server"' EXIT
+            trap 'kill "$desktop_server"; wait' EXIT
             export VIRTUAL_DESKTOP_URL=http://127.0.0.1:8768/
             curl --fail --silent --show-error --retry 5 --retry-connrefused --output /dev/null "$VIRTUAL_DESKTOP_URL"
             node "tests/browser/$scenario.mjs"
           )
           run_package_test package "$VIRTUAL_DESKTOP_CLI" "$SNIP2PIN_BUNDLE"
+          run_package_test workspace "$VIRTUAL_DESKTOP_CLI"
 
-          # 虚拟桌面合成器和记事本须与应用锁定的桌面依赖一致。
-          manifest=$(cargo metadata --locked --format-version 1 --filter-platform wasm32-unknown-unknown |
-            jq -er '.packages[] | select(.name == "idea2crate-virtual-desktop") | .manifest_path')
           out="$PWD/target/desktop-tests"
-          build=(cargo build --locked --release --manifest-path "$manifest" --target-dir "$out")
+          build=(cargo build --locked --release --manifest-path "$VIRTUAL_DESKTOP_MANIFEST" --target-dir "$out")
           "${build[@]}" --features cli --bin i2app
           "${build[@]}" -p virtual-desktop-notes --target wasm32-unknown-unknown \
             --config "$("$VIRTUAL_DESKTOP_CLI" cargo-config)"

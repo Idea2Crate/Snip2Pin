@@ -216,7 +216,7 @@ jobs:
     if: inputs.operation == 'publish'
     needs: validate
     permissions:
-      contents: write # GitHub requires write access to read unpublished release drafts.
+      contents: write # GitHub 要求有写权限才能读取未公开的发布草稿。
     timeout-minutes: 20
     strategy:
       fail-fast: false

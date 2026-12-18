@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {assertClipboardIsolated, click, control, copyPinText, demoUrl, drag, inspect, launchBrowser, openDemo, resetDemo, settle, startCapture, waitForDemo, waitForControl, waitForPin} from './helpers.mjs';
+import {assertClipboardIsolated, checkLicenseLinks, click, control, copyPinText, demoUrl, drag, inspect, launchBrowser, openDemo, resetDemo, settle, startCapture, waitForDemo, waitForControl, waitForPin} from './helpers.mjs';
 import {translations} from './i18n.mjs';
 
 // The application owns integration checks; the reusable crate tests only its own demo.
@@ -410,18 +410,7 @@ try {
   assert.deepEqual(await pinBounds(frame, 1), original, 'Tab navigation preserves the open pin');
   console.log('PASS: keyboard navigation can leave the canvas for page links and return');
 
-  const pageLinks = frame.locator('#app-links');
-  for (const [href, heading] of [
-    ['./links/LICENSE.txt', /^MIT License\b/],
-    ['./links/THIRD_PARTY_NOTICES.txt', /^Snip2Pin third-party notices\b/],
-  ]) {
-    assert.equal(await pageLinks.locator(`a[href="${href}"]`).count(), 1);
-    const response = await page.request.get(new URL(href, frame.url()).href);
-    assert.ok(response.ok(), `${href} returned HTTP ${response.status()}`);
-    assert.match(response.headers()['content-type'], /^text\/plain\b/);
-    assert.match(await response.text(), heading);
-    await response.dispose();
-  }
+  await checkLicenseLinks(frame);
   await click(preview, zh.Language, 'ComboBox');
   await click(preview, 'English');
   await waitForControl(frame, en.Capture);

@@ -6,7 +6,7 @@
 
 **Snip a region. Pin it in place.** Snip2Pin copies a screenshot and keeps it above other windows on macOS, Windows and Linux.
 
-In the [web demo](https://idea2crate.github.io/Snip2Pin/), choose **Capture & pin** and drag over the sample report. The demo uses a simulated desktop without reading your screen.
+Open [the demo](https://idea2crate.github.io/Snip2Pin/) and launch Notes from the Dock. Type a few lines, open Snip2Pin and choose **Capture & pin**. Allow capture of the virtual desktop, drag over the text, then right-click the pin to copy the text. The demo can capture only the desktop inside the page. Reloading clears your changes.
 
 [![Last week's metrics pinned beside this week's report](assets/readme/data-comparison.webp)](assets/readme/data-comparison.webp)
 

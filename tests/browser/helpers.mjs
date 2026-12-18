@@ -119,6 +119,21 @@ export async function openVirtualDesktopPage(page, url) {
   assert.ok(response?.ok(), `Demo page returned HTTP ${response?.status() ?? 'unknown'}`);
 }
 
+export async function checkLicenseLinks(page) {
+  const pageLinks = page.locator('#app-links');
+  for (const [href, heading] of [
+    ['./links/LICENSE.txt', /^MIT License\b/],
+    ['./links/THIRD_PARTY_NOTICES.txt', /^Snip2Pin third-party notices\b/],
+  ]) {
+    assert.equal(await pageLinks.locator(`a[href="${href}"]`).count(), 1);
+    const response = await page.request.get(new URL(href, page.url()).href);
+    assert.ok(response.ok(), `${href} returned HTTP ${response.status()}`);
+    assert.match(response.headers()['content-type'], /^text\/plain\b/);
+    assert.match(await response.text(), heading);
+    await response.dispose();
+  }
+}
+
 export async function openDemo(page, url) {
   await openVirtualDesktopPage(page, url);
   const frame = await waitForDemo(page);

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {translations} from './i18n.mjs';
-import {assertClipboardIsolated, copyPinText, demoUrl, drag, inspect, launchBrowser, openDesktopApp, openVirtualDesktopPage, resetDemo, settle, waitForCapture, waitForKey, waitForPin} from './helpers.mjs';
+import {assertClipboardIsolated, checkLicenseLinks, copyPinText, demoUrl, drag, inspect, launchBrowser, openDesktopApp, openVirtualDesktopPage, resetDemo, settle, waitForCapture, waitForKey, waitForPin} from './helpers.mjs';
 
 const bundle = process.env.SNIP2PIN_BUNDLE;
-assert.ok(bundle, 'Set SNIP2PIN_BUNDLE to an installable Snip2Pin package');
+const site = process.argv.includes('--site');
+if (!site) assert.ok(bundle, 'Set SNIP2PIN_BUNDLE to an installable Snip2Pin package');
 const browser = await launchBrowser();
 const notesId = 'org.idea2crate.notes';
 const snipId = 'io.github.snip2pin.snip2pin';
@@ -13,8 +14,27 @@ try {
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
   });
   page.setDefaultTimeout(15000);
+  // A startup app can replace its package icon before the first user interaction.
+  await page.addInitScript(id => {
+    const observer = new MutationObserver(() => {
+      const image = document.querySelector(`#dock button[data-app-id="${id}"] img`);
+      if (!image) return;
+      window.firstSnipIcon = image;
+      observer.disconnect();
+    });
+    observer.observe(document, {childList: true, subtree: true});
+  }, snipId);
   await openVirtualDesktopPage(page, demoUrl());
   const dockSnip = page.locator(`#dock button[data-app-id="${snipId}"]`);
+  if (site) {
+    await dockSnip.waitFor();
+    await page.locator('#version').click();
+    await page.locator('#about[open]').waitFor();
+    await checkLicenseLinks(page);
+    assert.equal(await page.getByRole('link', {name: 'Download Snip2Pin'}).getAttribute('href'),
+      'https://github.com/Idea2Crate/Snip2Pin/releases/latest');
+    await page.keyboard.press('Escape');
+  }
 
   const notes = await openDesktopApp(page, notesId);
   const canvas = await notes.frame.surface().boundingBox();
@@ -31,8 +51,17 @@ try {
   await editor.fill('HELLO NOTES');
   const [noteX, noteY] = (await editor.read()).bounds;
 
-  await page.locator('#package').setInputFiles(bundle);
-  await page.locator('#install-confirm').click();
+  if (!site) {
+    await page.locator('#package').setInputFiles(bundle);
+    await page.locator('#install-confirm').click();
+  }
+  await dockSnip.waitFor();
+  const packageIcon = await page.evaluate(async () => {
+    const image = window.firstSnipIcon;
+    await image.decode();
+    return image.getAttribute('src');
+  });
+  assert.match(packageIcon, site ? /\/icon\.png$/ : /^blob:/);
   const snip = await openDesktopApp(page, snipId);
   const {main} = snip;
   assert.notEqual(await notes.frame.address(), await snip.frame.address());
@@ -168,7 +197,9 @@ try {
   await activeName.click();
   await windowMenu.locator('#close-app').click();
   await snip.frame.surface().waitFor({state: 'detached'});
-  await dockSnip.locator('img[src^="blob:"]').waitFor();
+  const restored = dockSnip.locator(`img[src="${packageIcon}"]`);
+  await restored.waitFor();
+  await restored.evaluate(image => image.decode());
   console.log('PASS: package icons, Mac screenshot shortcut, delayed permission, Notes and wallpaper captures, and OCR hints during cancellation, capture and click-through.');
 } finally {
   await browser.close();
