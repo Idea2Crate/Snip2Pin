@@ -50,7 +50,9 @@ impl Repaint {
 
 /// Only the capture worker waits. A cancelled job must not take a newer frame.
 pub(crate) fn wait_for_dismissal(ctx: &Context, cancelled: &AtomicBool) {
-    let pending = ctx.plugin::<Repaint>();
+    let Some(pending) = ctx.plugin_opt::<Repaint>() else {
+        return;
+    };
     let mut pending = pending.lock();
     if !cancelled.load(Ordering::Acquire)
         && let Some(frame) = pending.0.take()

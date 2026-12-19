@@ -122,7 +122,7 @@ impl Snip2Pin {
 
     pub(super) fn reset_capture(&mut self, ctx: &egui::Context) {
         if self.phase.active() {
-            ui::tooltip::end_capture(ctx);
+            ui::tooltip::resume_on_move(ctx);
         }
         drop(self.release_layer_presentation());
         ctx.set_cursor_icon(egui::CursorIcon::Default);

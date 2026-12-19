@@ -14,6 +14,13 @@ pub(super) const NATIVE_MENU: Option<Menu> = Some(platform::pin_menu::show);
 #[cfg(target_os = "linux")]
 pub(super) const NATIVE_MENU: Option<Menu> = None;
 
+#[cfg(target_os = "linux")]
+pub(super) use platform::uses_xwayland as paint_pins_with_parent;
+#[cfg(not(target_os = "linux"))]
+pub(super) fn paint_pins_with_parent() -> bool {
+    false
+}
+
 #[cfg(target_os = "windows")]
 pub(super) use platform::pin_window::prepare_pin;
 #[cfg(not(target_os = "windows"))]

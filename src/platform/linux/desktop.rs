@@ -1,4 +1,9 @@
 use super::egui;
+use std::sync::LazyLock;
+use x11rb::{
+    connection::Connection,
+    protocol::xproto::{Atom, AtomEnum, ConnectionExt, Window},
+};
 
 pub(crate) mod x11;
 
@@ -12,7 +17,6 @@ pub(super) const CJK_FONTS: &[&str] = &[
 ];
 
 pub fn pointer_position() -> Option<[f32; 2]> {
-    use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
     let (connection, screen) = x11rb::connect(None).ok()?;
     let root = connection.setup().roots.get(screen)?.root;
     let pointer = connection.query_pointer(root).ok()?.reply().ok()?;
@@ -22,7 +26,28 @@ pub fn pointer_position() -> Option<[f32; 2]> {
 }
 
 pub fn global_shortcuts_supported() -> bool {
-    std::env::var_os("WAYLAND_DISPLAY").is_none()
+    !x11::wayland_session()
+}
+
+pub(crate) fn uses_xwayland() -> bool {
+    static XWAYLAND: LazyLock<bool> =
+        LazyLock::new(|| std::env::var_os("DISPLAY").is_some() && x11::wayland_session());
+    *XWAYLAND
+}
+
+pub(crate) fn property_value(
+    connection: &impl Connection,
+    window: Window,
+    property: Atom,
+    kind: AtomEnum,
+) -> Option<u32> {
+    connection
+        .get_property(false, window, property, kind, 0, 1)
+        .ok()?
+        .reply()
+        .ok()?
+        .value32()?
+        .next()
 }
 
 pub fn finish_capture(_: &egui::Context) {

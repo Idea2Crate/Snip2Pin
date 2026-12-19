@@ -78,7 +78,8 @@ pub fn begin_capture(ctx: &Context) -> bool {
     .is_some_and(|dismiss| dismiss(ctx))
 }
 
-pub fn end_capture(ctx: &Context) {
+/// A capture or focus change can leave a stale hover at the last pointer position.
+pub fn resume_on_move(ctx: &Context) {
     ctx.with_plugin(|host: &mut Host| host.state = State::WaitingForMovement);
 }
 
