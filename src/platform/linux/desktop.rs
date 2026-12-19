@@ -1,4 +1,5 @@
 use super::egui;
+use std::sync::LazyLock;
 use x11rb::{
     connection::Connection,
     protocol::xproto::{Atom, AtomEnum, ConnectionExt, Window},
@@ -26,6 +27,12 @@ pub fn pointer_position() -> Option<[f32; 2]> {
 
 pub fn global_shortcuts_supported() -> bool {
     !x11::wayland_session()
+}
+
+pub(crate) fn uses_xwayland() -> bool {
+    static XWAYLAND: LazyLock<bool> =
+        LazyLock::new(|| std::env::var_os("DISPLAY").is_some() && x11::wayland_session());
+    *XWAYLAND
 }
 
 pub(crate) fn property_value(

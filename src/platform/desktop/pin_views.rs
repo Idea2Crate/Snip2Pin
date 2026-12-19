@@ -56,6 +56,7 @@ impl Snip2Pin {
     pub(super) fn show_pins(&self, ctx: &egui::Context) {
         let fallback_menu = self.uses_test_fixtures() || integration::NATIVE_MENU.is_none();
         self.session.launcher.recording.sync_input(ctx);
+        let grouped = integration::paint_pins_with_parent();
         for (&id, pin) in self.session.pins.iter() {
             let read_frame = pin.frame_reader(ctx, id);
             let events = self.sender.clone();
@@ -70,7 +71,7 @@ impl Snip2Pin {
                 initial,
                 pin.content.can_transform(),
             ));
-            ctx.show_viewport_deferred(pin_id(id), builder, move |ui, _| {
+            let paint = move |ui: &mut egui::Ui, _| {
                 let Some(frame) = read_frame(ui, DESKTOP_UNITS.viewport_scale(ui.ctx())) else {
                     return;
                 };
@@ -142,7 +143,15 @@ impl Snip2Pin {
                     let _ = events.send(Event::PinFrameDrawn(id));
                     ui.ctx().request_repaint_of(ViewportId::ROOT);
                 }
-            });
+            };
+            // A late deferred redraw can consume a press without running the pin UI.
+            // Let eframe register the window before painting it with the parent.
+            let viewport = pin_id(id);
+            if grouped && ctx.input(|i| i.raw.viewports.contains_key(&viewport)) {
+                ctx.show_viewport_immediate(viewport, builder, paint);
+            } else {
+                ctx.show_viewport_deferred(viewport, builder, paint);
+            }
         }
     }
 
