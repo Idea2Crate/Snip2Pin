@@ -7,12 +7,7 @@ fn retained_pin_callback_reads_lock_changes_before_body_input() {
         ctx.set_embed_viewports(false);
         let mut app = tiny_pin_app(&ctx);
         app.set_pin_locked(1, !locked, &ctx);
-        let mut setup = ctx.run_ui(egui::RawInput::default(), |ui| app.show_pins(ui.ctx()));
-        setup.textures_delta.clear();
-        let callback = setup.viewport_output[&pin_id(1)]
-            .viewport_ui_cb
-            .as_ref()
-            .unwrap();
+        let callback = pin_callback(&app, &ctx, pin_id(1));
         let rect = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(63.0, 42.0));
         let point = rect.size().to_pos2() / 2.0;
         let mut warm = ctx.run_ui(
@@ -259,14 +254,21 @@ fn input(id: u64, rect: egui::Rect, scale: f32, events: Vec<egui::Event>) -> egu
     input
 }
 
-fn paint_pin(app: &Snip2Pin, ctx: &egui::Context, input: egui::RawInput) -> egui::FullOutput {
-    let viewport = input.viewport_id;
+fn pin_callback(
+    app: &Snip2Pin,
+    ctx: &egui::Context,
+    viewport: ViewportId,
+) -> Arc<egui::DeferredViewportUiCallback> {
     let mut setup = ctx.run_ui(egui::RawInput::default(), |ui| app.show_pins(ui.ctx()));
     setup.textures_delta.clear();
-    let callback = setup.viewport_output[&viewport]
+    setup.viewport_output[&viewport]
         .viewport_ui_cb
-        .as_ref()
-        .expect("production pin callback");
+        .clone()
+        .expect("production pin callback")
+}
+
+fn paint_pin(app: &Snip2Pin, ctx: &egui::Context, input: egui::RawInput) -> egui::FullOutput {
+    let callback = pin_callback(app, ctx, input.viewport_id);
     let mut output = ctx.run_ui(input, |ui| {
         callback(ui);
         if ui.ctx().current_pass_index() == 0 {
@@ -404,13 +406,7 @@ fn unfocused_popup_escape_delivered_to_the_pin_closes_only_the_menu() {
     let mut app = tiny_pin_app(&ctx);
     let original = app.session.pins[&1].content.bitmap().pixels.clone();
     let rect = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(240.0, 160.0));
-    let mut setup = ctx.run_ui(egui::RawInput::default(), |ui| app.show_pins(ui.ctx()));
-    setup.textures_delta.clear();
-    let callback = setup.viewport_output[&pin_id(1)]
-        .viewport_ui_cb
-        .as_ref()
-        .expect("pin callback created before opening the menu")
-        .clone();
+    let callback = pin_callback(&app, &ctx, pin_id(1));
     let point = egui::pos2(100.0, 100.0);
     for events in [
         vec![egui::Event::PointerMoved(point)],
@@ -657,19 +653,27 @@ fn focus_loss_dismisses_a_popup_only_with_authoritative_external_focus() {
 }
 
 #[test]
+fn a_pin_frame_during_recapture_cannot_open_a_placeholder_overlay() {
+    let ctx = egui::Context::default();
+    ctx.set_embed_viewports(false);
+    let mut app = tiny_pin_app(&ctx);
+    let callback = pin_callback(&app, &ctx, pin_id(1));
+    let request = app.start_capture_request();
+    app.accept_capture(request, Ok(vec![fixtures::snapshot()]), None, &ctx);
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(197.0, 36.0));
+    let mut pin = ctx.run_ui(input(1, rect, 1.0, vec![]), |ui| callback(ui));
+    pin.textures_delta.clear();
+    assert!(!pin.viewport_output.contains_key(&layer_id(0)));
+}
+
+#[test]
 fn menu_dismissal_releases_pin_input_while_home_only_runs_logic() {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);
     let mut app = tiny_pin_app(&ctx);
     app.home_visible = false;
     let rect = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(240.0, 160.0));
-    let mut setup = ctx.run_ui(egui::RawInput::default(), |ui| app.show_pins(ui.ctx()));
-    setup.textures_delta.clear();
-    let callback = setup.viewport_output[&pin_id(1)]
-        .viewport_ui_cb
-        .as_ref()
-        .expect("pin callback")
-        .clone();
+    let callback = pin_callback(&app, &ctx, pin_id(1));
     let escape = || {
         let mut output = ctx.run_ui(
             input(1, rect, 1.0, key_tap(egui::Key::Escape).into()),
@@ -826,13 +830,7 @@ fn hiding_home_dismisses_recording_and_releases_existing_pin_callbacks() {
     let mut app = tiny_pin_app(&ctx);
     let previous = app.session.launcher.preferences.binding;
     app.session.launcher.recording.start();
-    let mut setup = ctx.run_ui(egui::RawInput::default(), |ui| app.show_pins(ui.ctx()));
-    setup.textures_delta.clear();
-    let callback = setup.viewport_output[&pin_id(1)]
-        .viewport_ui_cb
-        .as_ref()
-        .expect("callback made while recording")
-        .clone();
+    let callback = pin_callback(&app, &ctx, pin_id(1));
     assert!(ui::shortcut::Recorder::input_blocked(&ctx));
     let hidden = ctx.run_logic(&egui::RawInput::default(), |ctx| app.hide_home(ctx));
     assert!(!app.home_visible && !app.exiting);
