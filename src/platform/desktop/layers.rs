@@ -24,12 +24,15 @@ impl Snip2Pin {
     pub(super) fn prepare_capture_layers(&mut self, ctx: &egui::Context) {
         if let Some(areas) = layer_window::capture_areas(&self.layers) {
             self.layer_presentation = Some(LayerPresentation::new(LayerPurpose::Capture, areas));
-            for layer in self.layers.values_mut() {
-                layer.paint_pending = true;
-            }
         }
-        for layer in self.layers.values() {
-            ctx.request_repaint_of(layer.viewport_id());
+        // Wake existing overlays immediately. For a new one, let show_layers
+        // register its builder before a pin can flush a placeholder window.
+        for layer in self.layers.values_mut() {
+            let id = layer.viewport_id();
+            if ctx.cumulative_pass_nr_for(id) > 0 {
+                ctx.request_repaint_of(id);
+            }
+            layer.paint_pending = self.layer_presentation.is_some();
         }
         Self::request_layer_update(ctx);
     }

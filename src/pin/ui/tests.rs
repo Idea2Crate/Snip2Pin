@@ -684,7 +684,8 @@ fn fallback_menu_fits_both_languages_and_disables_locked_pin_actions() {
             let page = || {
                 let output = paint(vec![]);
                 for shape in &output.shapes {
-                    if matches!(shape.shape, egui::Shape::Text(_)) {
+                    if let egui::Shape::Text(text) = &shape.shape {
+                        assert!(!text.galley.elided, "{}", text.galley.text());
                         let text_bounds = shape.shape.visual_bounding_rect();
                         assert!(
                             bounds.contains_rect(text_bounds),
@@ -727,7 +728,9 @@ fn fallback_menu_fits_both_languages_and_disables_locked_pin_actions() {
             }
             let more = menu_item(&primary, locale.text(Text::MoreActions));
             assert!(click(more).is_empty());
-            let restore = menu_item(&page(), locale.text(Text::RestoreSize));
+            let secondary = page();
+            assert!(bounds.contains(menu_item(&secondary, locale.text(Text::Paste))));
+            let restore = menu_item(&secondary, locale.text(Text::RestoreSize));
             let expected = (!locked).then(|| Action::Zoom(7, vec![Zoom::Original]));
             assert_eq!(click(restore).as_slice(), expected.as_slice());
 
