@@ -123,6 +123,14 @@ fn prepare_capture_layers(app: &mut Snip2Pin, ctx: &egui::Context) {
 #[cfg(target_os = "windows")]
 #[test]
 fn capture_paints_hidden_then_mapped_before_accepting_input() {
+    // Windows can update the DPI while hidden or on show, then restore stale bounds.
+    for hidden_dpi in [1.5, 2.0] {
+        check_capture_handoff(hidden_dpi);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn check_capture_handoff(hidden_dpi: f32) {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);
     let mut app = app();
@@ -137,12 +145,11 @@ fn capture_paints_hidden_then_mapped_before_accepting_input() {
         output.textures_delta.clear();
         output
     };
-    // Windows may keep the old DPI until the first ShowWindow, then resize the HWND.
     let screen = egui::vec2(2560.0, 1600.0);
     let stale = egui::vec2(2582.0, 1622.0);
     for (visible, dpi, pixels) in [
         (false, 2.0, stale),
-        (false, 2.0, screen),
+        (false, hidden_dpi, screen),
         (true, 1.5, stale),
         (true, 1.5, screen),
     ] {

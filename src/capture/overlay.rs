@@ -4,7 +4,7 @@ use eframe::egui::{
 use snip2pin::{
     capture::{CaptureSurface, WindowBounds},
     geometry::{self, PixelRect},
-    pin::CaptureCrop,
+    pin::{CaptureCrop, PinBitmap},
 };
 use std::sync::Arc;
 
@@ -51,11 +51,7 @@ impl Selection {
         windows: impl IntoIterator<Item = WindowBounds>,
     ) -> Self {
         let windows = surface.window_regions(windows, source.resolution().map(|side| side as u32));
-        let texture = ctx.load_texture(
-            "frozen-capture",
-            source.clone(),
-            egui::TextureOptions::LINEAR,
-        );
+        let texture = ctx.load_texture("frozen-capture", source.clone(), PinBitmap::SAMPLING);
         Self {
             source,
             texture,

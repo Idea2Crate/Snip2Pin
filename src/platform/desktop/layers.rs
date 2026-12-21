@@ -63,6 +63,13 @@ impl Snip2Pin {
                     return;
                 }
                 current.ready.insert(display, bounds);
+                // Mapping can restore stale window bounds even at an unchanged DPI.
+                // A late hidden callback must not consume the visible frame's request.
+                if matches!(current.purpose, LayerPurpose::Capture)
+                    && let Some(layer) = self.layers.get_mut(&display)
+                {
+                    layer.applied_ratio = Arc::default();
+                }
                 if !current.needs_frame(display) && current.until.is_none() {
                     current.start_hint_timer(ctx);
                 }

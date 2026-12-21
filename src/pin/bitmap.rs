@@ -74,8 +74,14 @@ pub struct PinBitmap {
 }
 
 impl PinBitmap {
+    // Preserve individual screen pixels at native size. Smooth only downscaled images.
+    pub(crate) const SAMPLING: TextureOptions = TextureOptions {
+        magnification: egui::TextureFilter::Nearest,
+        ..TextureOptions::LINEAR
+    };
+
     pub fn upload(ctx: &Context, id: u64, pixels: Arc<ColorImage>) -> Arc<Self> {
-        let texture = ctx.load_texture(format!("pin-{id}"), pixels.clone(), TextureOptions::LINEAR);
+        let texture = ctx.load_texture(format!("pin-{id}"), pixels.clone(), Self::SAMPLING);
         Self::with_texture(pixels, texture)
     }
 
@@ -141,7 +147,7 @@ impl PinBitmap {
                         })
                     })
             });
-        let texture = ctx.load_texture(format!("pin-{id}"), pixels.clone(), TextureOptions::LINEAR);
+        let texture = ctx.load_texture(format!("pin-{id}"), pixels.clone(), Self::SAMPLING);
         Arc::new(Self {
             pixels,
             texture,
