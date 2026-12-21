@@ -1,11 +1,11 @@
 //! Present pin commands as a compact page or an adjacent submenu.
 use super::{Action, MenuInput, PIN};
 use crate::i18n::{Text, tag};
-use eframe::egui::{self, Pos2, Rect, containers::menu::SubMenuButton};
+use eframe::egui::{self, Pos2, containers::menu::SubMenuButton};
 use snip2pin::pin::{MenuCommand, TextRecognition};
 
 const MENU_PADDING: f32 = 8.0;
-const MENU_ROWS: usize = 6;
+const MENU_ROWS: usize = 7;
 pub const MENU_SIZE: egui::Vec2 = egui::vec2(
     PIN.menu_width,
     MENU_PADDING * 2.0
@@ -25,82 +25,44 @@ pub fn fallback_menu(
     let os = ui.ctx().os();
     let editing = crate::ui::editor::active(ui.ctx(), id);
     let bounds = ui.max_rect().shrink(MENU_PADDING);
-    let buttons = ui.scope_id().with(("pin-menu-buttons", id));
     let [copy, edit, lock] = MenuCommand::PRIMARY.map(Some);
     let [text, cut, paste, restore, horizontal, vertical] =
         MenuCommand::secondary(recognition).map(Some);
-    let rows: &[[Option<MenuCommand>; 2]] = if more {
-        &[
-            [text, None],
-            [cut, paste],
-            [restore, None],
-            [horizontal, None],
-            [vertical, None],
-            [None, None],
-        ]
+    let rows: &[Option<MenuCommand>] = if more {
+        &[text, cut, paste, restore, horizontal, vertical, None]
     } else {
-        &[
-            [copy, None],
-            [edit, None],
-            [lock, None],
-            [None, None],
-            [Some(MenuCommand::Close), None],
-        ]
+        &[copy, edit, lock, None, Some(MenuCommand::Close)]
     };
-    let height = (bounds.height() - PIN.menu_gap * (rows.len() - 1) as f32) / rows.len() as f32;
-    for (index, &row) in rows.iter().enumerate() {
-        let rect = Rect::from_min_size(
-            bounds.min + egui::vec2(0.0, index as f32 * (height + PIN.menu_gap)),
-            egui::vec2(bounds.width(), height),
-        );
-        if row[0].is_none() {
-            let caption = if more { Text::Back } else { Text::MoreActions };
-            let button = if more {
-                egui::Button::new(locale.text(caption))
+    let height = (bounds.height() + PIN.menu_gap) / rows.len() as f32 - PIN.menu_gap;
+    let size = egui::vec2(bounds.width(), height);
+    let page = egui::UiBuilder::new()
+        .scope_id(ui.scope_id().with(("pin-menu", id, more)))
+        .max_rect(bounds)
+        .layout(egui::Layout::top_down(egui::Align::Min));
+    ui.scope_builder(page, |ui| {
+        ui.spacing_mut().item_spacing.y = PIN.menu_gap;
+        for &row in rows {
+            if let Some(command) = row {
+                let label = locale.text(command.text(locked, recognition));
+                let enabled = command.enabled_in_menu(locked, editing, recognition);
+                let button = command_button(label, command, os).min_size(size);
+                if tag(command.key(), ui.add_enabled(enabled, button)).clicked() {
+                    return Some(Action::from_menu(id, command));
+                }
             } else {
-                egui::Button::new(locale.text(caption)).right_text(SubMenuButton::arrow_atom(None))
-            };
-            // Both pages use the same navigation control, at different positions.
-            if caption
-                .tag(menu_button(ui, buttons.with("page"), rect, button, true))
-                .clicked()
-            {
-                MenuInput::set_more_actions(ui.ctx(), id, !more);
-            }
-            continue;
-        }
-        for (column, command) in row.into_iter().flatten().enumerate() {
-            let rect = if row[1].is_some() {
-                let width = (rect.width() - PIN.menu_gap) / 2.0;
-                Rect::from_min_size(
-                    rect.min + egui::vec2(column as f32 * (width + PIN.menu_gap), 0.0),
-                    egui::vec2(width, rect.height()),
-                )
-            } else {
-                rect
-            };
-            let label = if command == MenuCommand::Paste && row[1].is_some() {
-                crate::i18n::Text::PasteShort
-            } else {
-                command.text(locked, recognition)
-            };
-            if tag(
-                command.key(),
-                menu_button(
-                    ui,
-                    buttons.with(command.key()),
-                    rect,
-                    command_button(locale.text(label), command, os),
-                    command.enabled_in_menu(locked, editing, recognition),
-                ),
-            )
-            .clicked()
-            {
-                return Some(Action::from_menu(id, command));
+                let caption = if more { Text::Back } else { Text::MoreActions };
+                let mut button = egui::Button::new(locale.text(caption)).min_size(size);
+                if !more {
+                    button = button.right_text(SubMenuButton::arrow_atom(None));
+                }
+                if caption.tag(ui.add(button)).clicked() {
+                    MenuInput::set_more_actions(ui.ctx(), id, !more);
+                }
             }
         }
-    }
-    None
+        None
+    })
+    .inner
 }
 
 /// Show a context menu on a surface with room for an adjacent submenu.
@@ -197,22 +159,4 @@ fn command_button(
         button = button.shortcut_text(format!("{prefix}{key}"));
     }
     button
-}
-
-fn menu_button(
-    ui: &mut egui::Ui,
-    id: egui::Id,
-    rect: Rect,
-    button: egui::Button<'_>,
-    enabled: bool,
-) -> egui::Response {
-    let layout = egui::Layout::centered_and_justified(egui::Direction::TopDown);
-    let mut slot = egui::UiBuilder::new()
-        .scope_id(id)
-        .max_rect(rect)
-        .layout(layout);
-    if !enabled {
-        slot = slot.disabled();
-    }
-    ui.scope_builder(slot, |ui| ui.add(button)).inner
 }

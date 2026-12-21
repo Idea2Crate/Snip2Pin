@@ -32,11 +32,11 @@ impl Snip2Pin {
             native_focus: platform::pin_window::AppFocus::default(),
         });
         ui::pin::MenuInput::open(ctx, id, position);
-        ctx.request_repaint_of(pin_menu_id());
     }
 
     pub(super) fn close_pin_menu_window(&mut self, ctx: &egui::Context) {
         if self.pin_menu.take().is_some() {
+            ui::tooltip::resume_on_move(ctx);
             ctx.send_viewport_cmd_to(pin_menu_id(), ViewportCommand::Close);
         }
     }

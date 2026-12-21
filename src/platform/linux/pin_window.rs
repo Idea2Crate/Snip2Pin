@@ -28,20 +28,41 @@ impl AppFocus {
                 .ok()?
                 .reply()
                 .ok()?;
-            let process = if property.format == 0 {
-                None
-            } else if property.format == 32 && property.bytes_after == 0 {
-                Some(property.value32()?.next()?)
-            } else {
+            if property.format == 32 && property.bytes_after == 0 {
+                return Some((Some(property.value32()?.next()?), 0));
+            }
+            if property.format != 0 {
                 return None;
-            };
-            let parent = if process.is_some() {
-                0
-            } else {
-                connection.query_tree(window).ok()?.reply().ok()?.parent
-            };
-            Some((process, parent))
+            }
+            let tree = connection.query_tree(window).ok()?.reply().ok()?;
+            if tree.parent == tree.root && crate::platform::uses_xwayland() {
+                // When focus leaves XWayland, Mutter can focus its own window
+                // without _NET_WM_PID. Ask the server who owns that window.
+                return Some((local_client_pid(connection, window), 0));
+            }
+            Some((None, tree.parent))
         })
+    }
+}
+
+fn local_client_pid(connection: &impl x11rb::connection::Connection, window: u32) -> Option<u32> {
+    use x11rb::protocol::res::{self, ClientIdMask, ClientIdSpec};
+
+    let version = res::query_version(connection, 1, 2).ok()?.reply().ok()?;
+    if (version.server_major, version.server_minor) < (1, 2) {
+        return None;
+    }
+    let spec = ClientIdSpec {
+        client: window,
+        mask: ClientIdMask::LOCAL_CLIENT_PID,
+    };
+    let reply = res::query_client_ids(connection, &[spec])
+        .ok()?
+        .reply()
+        .ok()?;
+    match reply.ids.as_slice() {
+        [id] if id.spec.mask == spec.mask => id.value.first().copied(),
+        _ => None,
     }
 }
 

@@ -154,6 +154,14 @@ fn text_hint_escapes_a_small_pin_and_stays_on_the_pointed_display() {
             .contains_key(id),
         "text hints must resume after a native drag without another click"
     );
+
+    // The menu can take the leave event when another application gets focus.
+    app.open_pin_menu(1, None, &ctx);
+    app.close_pin_menu(&ctx);
+    let after_menu = |events| paint_pin(&app, &ctx, input(1, moved, scale, events));
+    assert!(!after_menu(vec![]).viewport_output.contains_key(id));
+    let hover = egui::Event::PointerMoved(point + egui::vec2(1.0, 0.0));
+    assert!(after_menu(vec![hover]).viewport_output.contains_key(id));
 }
 
 #[test]
@@ -668,6 +676,7 @@ fn menu_dismissal_releases_pin_input_while_home_only_runs_logic() {
             |ui| callback(ui),
         );
         output.textures_delta.clear();
+        output.viewport_output
     };
     let handle_events = |app: &mut Snip2Pin| {
         ctx.run_logic(&egui::RawInput::default(), |ctx| {
@@ -675,7 +684,10 @@ fn menu_dismissal_releases_pin_input_while_home_only_runs_logic() {
         })
     };
     app.open_pin_menu(1, None, &ctx);
-    escape();
+    assert!(
+        !escape().contains_key(&pin_menu_id()),
+        "a pin frame before menu registration must not create a placeholder window"
+    );
     app.open_pin_menu(1, None, &ctx);
     let _ = handle_events(&mut app);
     assert!(

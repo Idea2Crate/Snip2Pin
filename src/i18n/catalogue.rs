@@ -90,7 +90,6 @@ catalogue! {
     Back => ("Back", "返回"),
     FlipHorizontal => ("Flip horizontally", "水平翻转"),
     FlipVertical => ("Flip vertically", "垂直翻转"),
-    PasteShort => ("Paste", "粘贴"),
     EditorSpace => ("The toolbar does not fit. Use V to select, 1–5 to switch tools, Enter to finish, or Esc to cancel.", "当前屏幕无法容纳工具条。V 选择，1–5 切换工具，Enter 完成，Esc 取消。"),
     Cut => ("Cut", "剪切"),
     Paste => ("Paste image", "粘贴图片"),
