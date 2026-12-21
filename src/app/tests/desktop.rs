@@ -126,22 +126,26 @@ fn capture_paints_hidden_then_mapped_before_accepting_input() {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);
     let mut app = app();
+    let mut snapshot = fixtures::snapshot();
+    snapshot.display.scale = 1.5;
+    snapshot.display.size = [2560.0, 1600.0];
     let request = app.start_capture_request();
-    app.accept_capture(request, Ok(vec![fixtures::snapshot()]), None, &ctx);
+    app.accept_capture(request, Ok(vec![snapshot]), None, &ctx);
     let publish = |app: &Snip2Pin| {
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.show_layers(ui.ctx()));
         output.textures_delta.clear();
         output
     };
-    for visible in [false, true] {
+    // The retained HWND can still have its pre-resize client area after a DPI change.
+    let expected = egui::vec2(2560.0, 1600.0) / 1.5;
+    let stale = egui::vec2(2582.0, 1622.0) / 1.5;
+    for (visible, size) in [(false, stale), (false, expected), (true, expected)] {
+        app.test_fixtures = size == expected;
         let output = publish(&app);
         let viewport = &output.viewport_output[&layer_id(0)];
         assert_eq!(viewport.builder.visible, Some(visible));
         assert_eq!(viewport.builder.mouse_passthrough, Some(true));
-        let bounds = egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            app.layers[&0].display.logical_size().into(),
-        );
+        let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
         let mut input = egui::RawInput {
             viewport_id: layer_id(0),
             screen_rect: Some(bounds),
@@ -162,11 +166,22 @@ fn capture_paints_hidden_then_mapped_before_accepting_input() {
             ],
             ..Default::default()
         };
-        input
-            .viewports
-            .insert(layer_id(0), egui::ViewportInfo::default());
+        input.viewports.insert(
+            layer_id(0),
+            egui::ViewportInfo {
+                native_pixels_per_point: Some(1.5),
+                inner_rect: Some(bounds),
+                ..Default::default()
+            },
+        );
         let mut frame = ctx.run_ui(input, |ui| viewport.viewport_ui_cb.as_ref().unwrap()(ui));
         frame.textures_delta.clear();
+        if size == stale {
+            let commands = &frame.viewport_output[&layer_id(0)].commands;
+            assert!(commands.contains(&ViewportCommand::InnerSize(expected)));
+            assert!(app.events.try_recv().is_err(), "stale frame reported ready");
+            continue;
+        }
         assert!(
             frame
                 .shapes
