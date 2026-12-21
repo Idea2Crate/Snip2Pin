@@ -26,7 +26,8 @@ local-dev = []
 eframe = { git = "https://github.com/emilk/egui", rev = "5cab9d0818da12a3fca6f7b2e6adbeabda33461f" }
 egui = { git = "https://github.com/emilk/egui", rev = "5cab9d0818da12a3fca6f7b2e6adbeabda33461f" }
 egui-winit = { git = "https://github.com/emilk/egui", rev = "5cab9d0818da12a3fca6f7b2e6adbeabda33461f" }
-# Windows 重新进入窗口时，即使坐标相同也需向 egui 报告位置。
+# TODO(winit): egui 正式支持 winit 0.31 后，用上游版本复验 Windows 原地点击。
+# 通过后移除 winit 和 dpi 两项覆盖，见 docs/implementation.md。
 winit = { git = "https://github.com/Idea2Crate/winit", rev = "596a50d7f74ae4fa104aa3513a7f710bf5aa00e1" }
 
 # 源码仓库内置 dpi 0.1.1。窗口与托盘沿用同一份已发布的 0.1.2。
