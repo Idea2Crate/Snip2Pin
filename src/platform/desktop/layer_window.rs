@@ -71,20 +71,29 @@ pub(super) fn hint_rect(local: egui::Rect, viewport: egui::Rect) -> egui::Rect {
     local.intersect(viewport)
 }
 
-#[cfg(not(target_os = "macos"))]
 pub(super) fn position_ready(
     ui: &egui::Ui,
     first: bool,
-    position: egui::Pos2,
-    _: egui::Vec2,
-    scale: f32,
-    _: bool,
+    bounds: egui::Rect,
+    capture: bool,
+    isolated: bool,
 ) -> bool {
-    // Correct position after the window resolves its actual monitor DPI.
+    let ctx = ui.ctx();
+    let resize = backend::restore_size(capture);
+    let error = (ui.max_rect().size() - bounds.size()).abs().max_elem();
+    let ready =
+        !resize || isolated || error * DESKTOP_UNITS.per_point(ctx.pixels_per_point()) <= 0.5;
+
+    // A retained window can move or resize without changing egui's cached builder.
+    // Restore it once, then let native resize events unblock the first frame.
     if first {
-        let target = position * (scale / ui.ctx().pixels_per_point());
-        ui.ctx()
-            .send_viewport_cmd(ViewportCommand::OuterPosition(target));
+        if resize {
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(bounds.size()));
+        }
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(bounds.min));
+        if !ready && IDLE_VISIBILITY == Some(false) {
+            ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
+        }
     }
-    true
+    ready
 }

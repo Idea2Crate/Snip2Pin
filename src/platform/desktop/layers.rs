@@ -254,8 +254,7 @@ impl Snip2Pin {
                 .map(|p| p.raised.clone());
             let display_bounds = display.logical_bounds();
             let bounds = layer_window::bounds(active, display_bounds, hint_panel);
-            let position = bounds.unwrap_or(display_bounds).min;
-            let size = bounds.unwrap_or(display_bounds).size();
+            let target = bounds.unwrap_or(display_bounds);
             let mut builder = self
                 .window_icon(egui::ViewportBuilder::default())
                 .with_title(snip2pin::SELECTION_WINDOW_TITLE)
@@ -317,12 +316,16 @@ impl Snip2Pin {
                     {
                         return;
                     }
+                    let ratio = DESKTOP_UNITS.coordinate_ratio(
+                        display.scale,
+                        ui.ctx().zoom_factor(),
+                        ui.ctx().pixels_per_point(),
+                    );
                     if !layer_window::position_ready(
                         ui,
                         !positioned.swap(true, Ordering::AcqRel),
-                        position,
-                        size,
-                        display.scale,
+                        target * ratio,
+                        active,
                         isolated,
                     ) {
                         return;
@@ -348,12 +351,7 @@ impl Snip2Pin {
                     if !active {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
                         if let Some(area) = hint_area {
-                            let ratio = DESKTOP_UNITS.coordinate_ratio(
-                                display.scale,
-                                ui.ctx().zoom_factor(),
-                                ui.ctx().pixels_per_point(),
-                            );
-                            let origin = position.to_vec2();
+                            let origin = target.min.to_vec2();
                             let local = layer_window::hint_rect(
                                 area.translate(-origin) * ratio,
                                 ui.max_rect(),

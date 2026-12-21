@@ -4,6 +4,10 @@ use super::{egui, overlay};
 // restored another application. Release the window with the selection.
 pub(crate) const IDLE_VISIBILITY: Option<bool> = None;
 
+pub(crate) fn restore_size(_: bool) -> bool {
+    false
+}
+
 // A slow X11 display can delay another display's redraw. eframe's fallback
 // drains deferred viewport input without delivering it (egui#9297). Immediate
 // viewports keep the mouse events until the root actually paints the selection.
