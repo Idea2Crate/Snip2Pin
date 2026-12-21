@@ -2,14 +2,16 @@ name: PR and commit conventions
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [main]
 permissions:
   contents: read
 concurrency:
-  group: messages-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: messages-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   messages:
-    if: github.event.pull_request.state == 'open'
+    if: github.event_name == 'push' || github.event.pull_request.state == 'open'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -17,9 +19,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: 检查提交和 PR 署名
+        run: |
+          python3 -m unittest discover -s tests -p test_attribution.py
+          python3 hooks/check_attribution.py "$GITHUB_EVENT_PATH"
       - name: 确认锁定的 Rust 工具链
+        if: github.event_name == 'pull_request'
         run: rustup show active-toolchain
       - name: 检查 PR 标题和分支全部提交
+        if: github.event_name == 'pull_request'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
