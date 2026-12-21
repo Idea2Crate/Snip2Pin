@@ -91,7 +91,8 @@ Images stay in memory. There is no upload or capture history. The OS manages the
 
 - Window capture matches the visible preview, including overlaps, and is clipped to the current monitor. Unrecognized areas select the whole display. Dragging still selects a region. Hold before dragging a tiny region inside a window.
 - A graphics driver supporting OpenGL 2.0 or newer is required. Basic display drivers in some virtual machines or remote desktop sessions may not provide it.
-- On **Linux**, use an X11 session for global shortcuts and pinning in place. On Wayland, Snip2Pin needs XWayland to detect displays. Start captures from the app. Screenshot access, pinning and placement depend on the desktop environment. The tray requires a StatusNotifier host. Without global window coordinates, native Wayland wraps hints inside the window. Very small pins can still clip them.
+- On **Linux**, use an X11 session for global shortcuts, pinning in place and hints that extend beyond the window. On Wayland, Snip2Pin needs XWayland to detect displays. Start captures from the app. Screenshot access, pinning and placement depend on the desktop environment. The tray requires a StatusNotifier host.
+- On Wayland, hints wrap inside the window and may be clipped on very small pins. XWayland can miss pointer exits, so hints there close after about five seconds without movement.
 - Linux packages target Ubuntu 24.04 / glibc 2.39. Older distributions are not guaranteed. Chinese UI needs a system CJK font. The .deb recommends WenQuanYi Micro Hei. Existing Noto CJK works too. For tar.gz / Arch, install the distribution's Micro Hei font package if needed.
 - On macOS, Dock icons update immediately. Local update installs apply the saved icon to Finder and Launchpad.
 

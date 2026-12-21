@@ -4391,7 +4391,9 @@ fn home_frame(
     ctx: &egui::Context,
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
-    let mut output = ctx.run_ui(
+    paint_home(
+        app,
+        ctx,
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -4400,15 +4402,57 @@ fn home_frame(
             events,
             ..Default::default()
         },
-        |ui| {
-            // The native host declares live pin viewports during App::logic
-            // before painting home. Keep that lifecycle in this headless frame.
-            app.show_pins(ui.ctx());
-            eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest());
-        },
-    );
+    )
+}
+
+fn paint_home(app: &mut Snip2Pin, ctx: &egui::Context, input: egui::RawInput) -> egui::FullOutput {
+    let mut output = ctx.run_ui(input, |ui| {
+        // App::logic declares live pin viewports before painting home.
+        app.show_pins(ui.ctx());
+        eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest());
+    });
     output.textures_delta.clear();
     output
+}
+
+#[test]
+fn xwayland_home_hint_expires_without_a_leave_and_recovers_while_inactive() {
+    let ctx = egui::Context::default();
+    ctx.set_embed_viewports(false);
+    platform::viewport_tooltip::configure_xwayland(&ctx);
+    let mut app = app();
+    let mut paint = |time, focused, events| {
+        let input = egui::RawInput {
+            time: Some(time),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(390.0, 640.0),
+            )),
+            focused,
+            events,
+            ..Default::default()
+        };
+        let output = paint_home(&mut app, &ctx, input);
+        assert_eq!(
+            output.viewport_output.len(),
+            1,
+            "no window above native Wayland clients"
+        );
+        ctx.viewport(|v| !v.prev_pass.tooltips.widget_tooltips.is_empty())
+    };
+    let hover = |x| vec![egui::Event::PointerMoved(egui::pos2(x, 150.0))];
+    paint(0.0, true, vec![]);
+    paint(0.1, true, hover(195.0));
+    assert!(paint(1.0, true, vec![]));
+    assert!(!paint(1.1, false, vec![egui::Event::WindowFocused(false)]));
+    assert!(!paint(2.0, false, hover(195.0)));
+    paint(2.1, false, hover(196.0));
+    assert!(paint(3.0, false, vec![]));
+    assert!(!paint(9.0, false, vec![]));
+    paint(9.1, false, hover(197.0));
+    assert!(paint(10.0, false, vec![]));
+    assert!(ui::tooltip::begin_capture(&ctx));
+    assert!(!paint(10.1, false, vec![]));
 }
 
 #[test]
@@ -4421,7 +4465,7 @@ fn shortcut_dismisses_home_hint_before_readback_and_waits_for_a_new_hover() {
     });
     let mut app = app();
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(390.0, 640.0));
-    platform::viewport_tooltip::configure(&ctx, || Arc::from([rect]));
+    platform::viewport_tooltip::configure_x11(&ctx, || Arc::from([rect]));
     let mut input = egui::RawInput {
         screen_rect: Some(rect),
         ..Default::default()
@@ -4432,15 +4476,15 @@ fn shortcut_dismisses_home_hint_before_readback_and_waits_for_a_new_hover() {
         .unwrap()
         .inner_rect = Some(rect);
     let paint = |app: &mut Snip2Pin, events| {
-        let mut output = ctx.run_ui(
+        paint_home(
+            app,
+            &ctx,
             egui::RawInput {
                 events,
                 ..input.clone()
             },
-            |ui| eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest()),
-        );
-        output.textures_delta.clear();
-        output.viewport_output
+        )
+        .viewport_output
     };
     let hover = egui::Event::PointerMoved(egui::pos2(195.0, 150.0));
     paint(&mut app, vec![]);

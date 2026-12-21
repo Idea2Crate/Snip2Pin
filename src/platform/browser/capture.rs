@@ -95,7 +95,7 @@ impl BrowserHost {
     }
 
     pub(super) fn finish_capture(&mut self, ctx: &egui::Context) {
-        tooltip::end_capture(ctx);
+        tooltip::resume_on_move(ctx);
         self.capture_phase.finish(Some(ctx));
         if let Some(id) = self
             .capture_focus

@@ -1,5 +1,5 @@
 use super::{Activation, focus_owned_by, title};
-use crate::platform::x11::existing_atom;
+use crate::platform::{property_value, x11::existing_atom};
 use snip2pin::i18n::{Message, Text};
 
 /// Event-triggered focus queries reuse an X11 connection for the menu's lifetime.
@@ -65,13 +65,6 @@ pub fn activate(id: u64, activation: Activation) -> Result<(), Message> {
         return Err(Text::PinNotFound.into());
     }
     let windows = named_x11_windows(&connection, root, &title(id))?;
-    let property_value = |window, property, property_type| {
-        connection
-            .get_property(false, window, property, property_type, 0, 1)
-            .ok()
-            .and_then(|cookie| cookie.reply().ok())
-            .and_then(|reply| reply.value32().and_then(|mut values| values.next()))
-    };
     let active = existing_atom(&connection, b"_NET_ACTIVE_WINDOW")?;
     let supported_atom = existing_atom(&connection, b"_NET_SUPPORTED")?;
     if supported_atom == 0 {
@@ -91,8 +84,8 @@ pub fn activate(id: u64, activation: Activation) -> Result<(), Message> {
     if !supports(active) {
         return Ok(());
     }
-    let sibling = property_value(root, active, AtomEnum::WINDOW).filter(|window| {
-        property_value(*window, pid, AtomEnum::CARDINAL) == Some(std::process::id())
+    let sibling = property_value(&connection, root, active, AtomEnum::WINDOW).filter(|window| {
+        property_value(&connection, *window, pid, AtomEnum::CARDINAL) == Some(std::process::id())
     });
     if let Some(window) = windows.into_iter().next() {
         let previous = sibling.filter(|sibling| *sibling != window);
@@ -158,21 +151,14 @@ pub(crate) fn named_x11_windows(
     if [clients, pid, name, utf8].contains(&0) {
         return Err(Text::PinNotFound.into());
     }
-    let clients = connection
+    let list = connection
         .get_property(false, root, clients, AtomEnum::WINDOW, 0, u32::MAX)
         .map_err(|error| error.to_string())?
         .reply()
         .map_err(|error| error.to_string())?;
     let mut windows = Vec::new();
-    for window in clients.value32().into_iter().flatten() {
-        let own = connection
-            .get_property(false, window, pid, AtomEnum::CARDINAL, 0, 1)
-            .ok()
-            .and_then(|cookie| cookie.reply().ok())
-            .is_some_and(|reply| {
-                reply.value32().and_then(|mut values| values.next()) == Some(std::process::id())
-            });
-        if !own {
+    for window in list.value32().into_iter().flatten() {
+        if property_value(connection, window, pid, AtomEnum::CARDINAL) != Some(std::process::id()) {
             continue;
         }
         let named = connection

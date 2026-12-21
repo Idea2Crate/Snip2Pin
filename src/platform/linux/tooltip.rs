@@ -12,7 +12,51 @@ mod repaint;
 #[cfg(target_os = "linux")]
 pub(crate) use repaint::wait_for_dismissal;
 
+#[cfg(target_os = "linux")]
 pub(crate) fn configure(ctx: &Context, areas: impl FnOnce() -> Arc<[Rect]>) {
+    if super::uses_xwayland() {
+        configure_xwayland(ctx);
+    } else {
+        configure_x11(ctx, areas);
+    }
+}
+
+pub(crate) fn configure_xwayland(ctx: &Context) {
+    tooltip::install(ctx, xwayland_hint, repaint_owners);
+}
+
+// XWayland can keep reporting the last X11 position after a native Wayland
+// surface covers the control. Keep hints inside their owner. If neither a
+// leave nor a focus event arrives, expire the hover without polling.
+fn xwayland_hint(response: &Response, text: String) {
+    let ctx = &response.ctx;
+    let (lost_focus, remaining) = ctx.input(|i| {
+        (
+            i.events.contains(&egui::Event::WindowFocused(false)),
+            5.0 - i.pointer.time_since_last_movement(),
+        )
+    });
+    if lost_focus || remaining <= 0.0 {
+        tooltip::resume_on_move(ctx);
+        return;
+    }
+    ctx.request_repaint_after_secs(remaining);
+    tooltip::inline(response, text);
+}
+
+fn repaint_owners(ctx: &Context) -> bool {
+    let owners = ctx.input(|i| i.raw.viewports.keys().copied().collect::<Vec<_>>());
+    let mut pending = false;
+    for owner in owners {
+        if ctx.viewport_for(owner, |v| !v.prev_pass.tooltips.widget_tooltips.is_empty()) {
+            ctx.request_repaint_of(owner);
+            pending = true;
+        }
+    }
+    pending
+}
+
+pub(crate) fn configure_x11(ctx: &Context, areas: impl FnOnce() -> Arc<[Rect]>) {
     #[cfg(target_os = "linux")]
     ctx.plugin_or_default::<repaint::Repaint>();
     let areas = areas();
@@ -64,9 +108,21 @@ fn show(response: &Response, text: String) {
         return;
     };
     let id = hint_id(owner);
-    if !ctx.input(|i| i.raw.viewports.contains_key(&id))
-        && !Tooltip::should_show_tooltip(response, false)
+    let registered = ctx.input(|i| i.raw.viewports.contains_key(&id));
+    if !registered && !Tooltip::should_show_tooltip(response, false) {
+        return;
+    }
+    // Create the window hidden. Set its input policy before the WM can map it.
+    if !registered {
+        ctx.request_repaint();
+    }
+    #[cfg(target_os = "linux")]
+    if registered
+        && ctx.viewport_for(id, |v| v.builder.visible == Some(false))
+        && refuse_focus().is_err()
     {
+        tooltip::install(ctx, tooltip::inline, repaint_owners);
+        tooltip::inline(response, text);
         return;
     }
     let style = ctx.global_style();
@@ -93,6 +149,7 @@ fn show(response: &Response, text: String) {
 
     let builder = ViewportBuilder::default()
         .with_window_type(egui::X11WindowType::Tooltip)
+        .with_visible(registered)
         .with_decorations(false)
         .with_has_shadow(false)
         .with_transparent(true)
@@ -111,4 +168,37 @@ fn show(response: &Response, text: String) {
             ui.add(egui::Label::new(galley.clone()));
         });
     });
+}
+
+// An unmapped winit window is a direct child of the root, not yet a WM client.
+// with_active(false) alone does not prevent subsequent focus transfers.
+#[cfg(target_os = "linux")]
+fn refuse_focus() -> Result<(), Box<dyn std::error::Error>> {
+    use super::{property_value, x11::existing_atom};
+    use x11rb::{
+        connection::Connection,
+        properties::WmHints,
+        protocol::xproto::{AtomEnum, ConnectionExt, MapState},
+    };
+
+    let (connection, screen) = x11rb::connect(None)?;
+    let root = connection.setup().roots[screen].root;
+    let pid = existing_atom(&connection, b"_NET_WM_PID")?;
+    let kind = existing_atom(&connection, b"_NET_WM_WINDOW_TYPE")?;
+    let tooltip = existing_atom(&connection, b"_NET_WM_WINDOW_TYPE_TOOLTIP")?;
+    let children = connection.query_tree(root)?.reply()?.children;
+    for window in children.into_iter().rev() {
+        if property_value(&connection, window, pid, AtomEnum::CARDINAL) == Some(std::process::id())
+            && property_value(&connection, window, kind, AtomEnum::ATOM) == Some(tooltip)
+            && connection.get_window_attributes(window)?.reply()?.map_state == MapState::UNMAPPED
+        {
+            let mut hints = WmHints::get(&connection, window)?
+                .reply()?
+                .unwrap_or_default();
+            hints.input = Some(false);
+            hints.set(&connection, window)?.check()?;
+            return Ok(());
+        }
+    }
+    Err("no unmapped tooltip".into())
 }

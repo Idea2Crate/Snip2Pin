@@ -70,7 +70,7 @@ impl Snip2Pin {
                 initial,
                 pin.content.can_transform(),
             ));
-            ctx.show_viewport_deferred(pin_id(id), builder, move |ui, _| {
+            integration::show_pin(ctx, pin_id(id), builder, move |ui| {
                 let Some(frame) = read_frame(ui, DESKTOP_UNITS.viewport_scale(ui.ctx())) else {
                     return;
                 };

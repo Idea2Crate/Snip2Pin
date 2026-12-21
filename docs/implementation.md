@@ -22,6 +22,7 @@
 - [CaptureSurface](../src/capture/mod.rs) 将选区映射到原图，预览、裁剪与贴图初始位置使用同一像素范围。`capture/windows.rs` 映射窗口区域，`geometry.rs` 校验边界。拖选和原生窗口按宿主网格向外取整，虚拟窗口按合成图像的像素边界就近取整。截图与粘贴共用工作区等比缩小和边界约束。原生首帧确认后复制截图，网页写入实例剪贴板。
 - Windows 的[框选层和贴图](../src/platform/windows/pin_window.rs)在 `WM_NCCALCSIZE` 中保留整个无边框窗口作为客户区，避免 winit 为阴影下移内容。最大化仍交给系统和框架处理。只有贴图需要排在任务栏下方。
 - 原生窗口决定当前几何。Rust 保存原图、方向和初始放置。主体拖动和边缘缩放交给窗口系统。键盘、滚轮和触摸板操作用实际几何换算一次，裁剪一次提交边界。`pin_window.rs` 和 `pin_zoom.rs` 提供共用入口，各系统实现进程内焦点和窗口调整。`pin/ui/session.rs` 管理输入归属和固定缩放锚点，`keyboard.rs` 按系统重复事件增长步长并设上限。
+- Linux 多屏框选层和 XWayland 贴图先由 eframe 注册窗口，再用 egui 的同步视口随父窗口绘制，避免延迟重绘超时时丢失按下或松开事件。其他贴图仍独立重绘。XWayland 激活贴图时，鼠标按下事件可能早于修饰键更新。若事件缺少 Alt 且主键仍按下，仅对这次按下向 X 服务器核对一次组合键。
 - 定位异常先查坐标单位、DPI、界面缩放、边框、系统约束与窗口生命周期。覆盖不同屏幕布局、图片尺寸和屏幕边缘。样式参数与阈值要有明确含义。禁止用预测位置、硬编码偏移、反复定位或缩放、轮询、巨大透明窗口和手动更新 GL 上下文补偿。确认查询本身是否改变窗口。图片绘制不能改变主窗口几何，也不能靠可能被 egui 丢弃的绘制轮次修正渲染表面。
 
 ### macOS 窗口约束
@@ -36,7 +37,8 @@
 
 - macOS 和 Windows 通过 [desktop/tooltip.rs](../src/platform/desktop/tooltip.rs) 绑定当前控件。eframe 的延迟视口不提供原生句柄，适配层核对事件位置最上方的窗口和客户区坐标，允许未激活但露出的贴图显示提示。系统决定时机、位置和外观。
 - [AppKit](../src/platform/macos/tooltip.rs) 在 `NSView` 注册区域，保留提示字符串，撤销时调用 `removeToolTip`。[Windows](../src/platform/windows/tooltip.rs) 使用 Common Controls 的 Tooltip 控件和系统命中测试，让指针下的实际控件收到首次点击。
-- [Linux](../src/platform/linux/tooltip.rs) 在有全局坐标的 X11 上用 egui 的 Tooltip 窗口类型。合成器可能在窗口撤销后仍显示旧画面，截图线程等窗口列表变化后的重绘通知。没有全局坐标时在当前视口内用 egui 换行，小窗口可显示的范围受限。
+- [Linux](../src/platform/linux/tooltip.rs) 在 X11 会话中使用 egui 的 Tooltip 窗口类型。显示前按进程和窗口类型找到尚未映射的提示窗，通过 `WM_HINTS` 声明不接收焦点。设置失败时改用窗口内提示。截图线程等待窗口管理器更新客户列表后的合成器重绘通知。
+- Wayland 会话用 egui 在所属窗口内换行，极小贴图可能裁切提示。XWayland 无法可靠判断原生窗口遮挡，甚至可能一直报告旧坐标。失焦时收起提示，实际移动后允许再次显示。若没有移出或失焦事件，按最近一次移动时间安排一次到期重绘。
 - 网页交给 Virtual Desktop 的 `desktop::tooltip` 绘制，越过子窗口裁剪范围。层级、遮挡和鼠标穿透由宿主统一处理。
 
 ## 贴图、编辑和识别

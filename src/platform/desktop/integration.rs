@@ -14,6 +14,18 @@ pub(super) const NATIVE_MENU: Option<Menu> = Some(platform::pin_menu::show);
 #[cfg(target_os = "linux")]
 pub(super) const NATIVE_MENU: Option<Menu> = None;
 
+#[cfg(target_os = "linux")]
+pub(super) use platform::show_pin;
+#[cfg(not(target_os = "linux"))]
+pub(super) fn show_pin(
+    ctx: &egui::Context,
+    id: ViewportId,
+    builder: egui::ViewportBuilder,
+    paint: impl Fn(&mut egui::Ui) + Send + Sync + 'static,
+) {
+    ctx.show_viewport_deferred(id, builder, move |ui, _| paint(ui));
+}
+
 #[cfg(target_os = "windows")]
 pub(super) use platform::pin_window::prepare_pin;
 #[cfg(not(target_os = "windows"))]
