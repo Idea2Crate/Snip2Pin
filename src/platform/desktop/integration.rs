@@ -15,10 +15,15 @@ pub(super) const NATIVE_MENU: Option<Menu> = Some(platform::pin_menu::show);
 pub(super) const NATIVE_MENU: Option<Menu> = None;
 
 #[cfg(target_os = "linux")]
-pub(super) use platform::uses_xwayland as paint_pins_with_parent;
+pub(super) use platform::show_pin;
 #[cfg(not(target_os = "linux"))]
-pub(super) fn paint_pins_with_parent() -> bool {
-    false
+pub(super) fn show_pin(
+    ctx: &egui::Context,
+    id: ViewportId,
+    builder: egui::ViewportBuilder,
+    paint: impl Fn(&mut egui::Ui) + Send + Sync + 'static,
+) {
+    ctx.show_viewport_deferred(id, builder, move |ui, _| paint(ui));
 }
 
 #[cfg(target_os = "windows")]
