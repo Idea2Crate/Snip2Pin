@@ -128,6 +128,7 @@ fn capture_paints_hidden_then_mapped_before_accepting_input() {
     let mut app = app();
     let mut snapshot = fixtures::snapshot();
     snapshot.display.scale = 1.5;
+    snapshot.display.origin = [0.0, 0.0];
     snapshot.display.size = [2560.0, 1600.0];
     let request = app.start_capture_request();
     app.accept_capture(request, Ok(vec![snapshot]), None, &ctx);
@@ -136,16 +137,21 @@ fn capture_paints_hidden_then_mapped_before_accepting_input() {
         output.textures_delta.clear();
         output
     };
-    // The retained HWND can still have its pre-resize client area after a DPI change.
-    let expected = egui::vec2(2560.0, 1600.0) / 1.5;
-    let stale = egui::vec2(2582.0, 1622.0) / 1.5;
-    for (visible, size) in [(false, stale), (false, expected), (true, expected)] {
-        app.test_fixtures = size == expected;
+    // Windows may keep the old DPI until the first ShowWindow, then resize the HWND.
+    let screen = egui::vec2(2560.0, 1600.0);
+    let stale = egui::vec2(2582.0, 1622.0);
+    for (visible, dpi, pixels) in [
+        (false, 2.0, stale),
+        (false, 2.0, screen),
+        (true, 1.5, stale),
+        (true, 1.5, screen),
+    ] {
+        app.test_fixtures = pixels == screen;
         let output = publish(&app);
         let viewport = &output.viewport_output[&layer_id(0)];
         assert_eq!(viewport.builder.visible, Some(visible));
         assert_eq!(viewport.builder.mouse_passthrough, Some(true));
-        let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, pixels / dpi);
         let mut input = egui::RawInput {
             viewport_id: layer_id(0),
             screen_rect: Some(bounds),
@@ -169,16 +175,17 @@ fn capture_paints_hidden_then_mapped_before_accepting_input() {
         input.viewports.insert(
             layer_id(0),
             egui::ViewportInfo {
-                native_pixels_per_point: Some(1.5),
+                native_pixels_per_point: Some(dpi),
                 inner_rect: Some(bounds),
                 ..Default::default()
             },
         );
         let mut frame = ctx.run_ui(input, |ui| viewport.viewport_ui_cb.as_ref().unwrap()(ui));
         frame.textures_delta.clear();
-        if size == stale {
+        if pixels == stale {
             let commands = &frame.viewport_output[&layer_id(0)].commands;
-            assert!(commands.contains(&ViewportCommand::InnerSize(expected)));
+            assert!(commands.contains(&ViewportCommand::InnerSize(screen / dpi)));
+            assert!(commands.contains(&ViewportCommand::OuterPosition(egui::Pos2::ZERO)));
             assert!(app.events.try_recv().is_err(), "stale frame reported ready");
             continue;
         }
@@ -559,16 +566,7 @@ fn background_bootstrap_keeps_capture_layers_available_without_painting_home() {
     app.booting = true;
     let display = fixtures::display();
     let display_id = display.id;
-    app.layers.insert(
-        display_id,
-        Layer {
-            display,
-            generation: 0,
-            selection: None,
-            positioned: Arc::new(AtomicBool::new(false)),
-            paint_pending: false,
-        },
-    );
+    app.layers.insert(display_id, Layer::idle(display, 0));
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
         app.show_layers(ui.ctx());
         assert!(!app.prepare_home(ui.ctx()));
@@ -3162,11 +3160,8 @@ fn unlock_notice_uses_the_pointed_display_layer_without_focus_or_capture() {
         app.layers.insert(
             display.id,
             Layer {
-                display,
-                generation: 0,
-                selection: None,
-                positioned: Arc::new(AtomicBool::new(true)),
-                paint_pending: false,
+                applied_ratio: Arc::new(AtomicU32::new(1.0_f32.to_bits())),
+                ..Layer::idle(display, 0)
             },
         );
     }
@@ -6186,16 +6181,7 @@ fn ready_and_cancel_repaint_warmed_selection_layers_without_pointer_events() {
     let ctx = egui::Context::default();
     ctx.set_embed_viewports(false);
     let mut app = app();
-    app.layers.insert(
-        0,
-        Layer {
-            display: fixtures::display(),
-            generation: 0,
-            selection: None,
-            positioned: Arc::new(AtomicBool::new(false)),
-            paint_pending: false,
-        },
-    );
+    app.layers.insert(0, Layer::idle(fixtures::display(), 0));
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.show_layers(ui.ctx()));
     output.textures_delta.clear();
     let drain = || {

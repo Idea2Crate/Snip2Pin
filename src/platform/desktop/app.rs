@@ -3,7 +3,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     time::{Duration, Instant},
@@ -210,7 +210,7 @@ struct Layer {
     display: Display,
     generation: u64,
     selection: Option<Arc<Mutex<overlay::Selection>>>,
-    positioned: Arc<AtomicBool>,
+    applied_ratio: Arc<AtomicU32>,
     paint_pending: bool,
 }
 
@@ -220,7 +220,7 @@ impl Layer {
             display,
             generation,
             selection: None,
-            positioned: Arc::new(AtomicBool::new(false)),
+            applied_ratio: Arc::default(),
             paint_pending: false,
         }
     }

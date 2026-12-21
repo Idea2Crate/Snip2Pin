@@ -73,7 +73,7 @@ pub(super) fn hint_rect(local: egui::Rect, viewport: egui::Rect) -> egui::Rect {
 
 pub(super) fn position_ready(
     ui: &egui::Ui,
-    first: bool,
+    scale_changed: bool,
     bounds: egui::Rect,
     capture: bool,
     isolated: bool,
@@ -85,8 +85,8 @@ pub(super) fn position_ready(
         !resize || isolated || error * DESKTOP_UNITS.per_point(ctx.pixels_per_point()) <= 0.5;
 
     // A retained window can move or resize without changing egui's cached builder.
-    // Restore it once, then let native resize events unblock the first frame.
-    if first {
+    // Apply once per scale, then wait for native resize events.
+    if scale_changed {
         if resize {
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(bounds.size()));
         }

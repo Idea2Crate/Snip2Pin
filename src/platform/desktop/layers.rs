@@ -237,7 +237,7 @@ impl Snip2Pin {
             // The layer owns the session. Retained framework callbacks must not
             // keep a cancelled selection (and its highlight) alive.
             let selection = layer.selection.as_ref().map(Arc::downgrade);
-            let positioned = layer.positioned.clone();
+            let applied_ratio = layer.applied_ratio.clone();
             let events = self.sender.clone();
             let active = current && selection.is_some();
             let pointer_display = self.active_display == Some(display_id);
@@ -245,7 +245,7 @@ impl Snip2Pin {
             let hint_area = presentation.and_then(|p| p.areas.get(&display_id).copied());
             if layer_window::IDLE_VISIBILITY.is_none() && selection.is_none() && hint_area.is_none()
             {
-                positioned.store(false, Ordering::Release);
+                applied_ratio.store(0, Ordering::Relaxed);
                 continue;
             }
             let hint_panel = presentation.and_then(|p| p.ready.get(&display_id).copied());
@@ -321,13 +321,11 @@ impl Snip2Pin {
                         ui.ctx().zoom_factor(),
                         ui.ctx().pixels_per_point(),
                     );
-                    if !layer_window::position_ready(
-                        ui,
-                        !positioned.swap(true, Ordering::AcqRel),
-                        target * ratio,
-                        active,
-                        isolated,
-                    ) {
+                    // A hidden HWND can receive its new DPI only when it becomes visible.
+                    let changed =
+                        applied_ratio.swap(ratio.to_bits(), Ordering::Relaxed) != ratio.to_bits();
+                    if !layer_window::position_ready(ui, changed, target * ratio, active, isolated)
+                    {
                         return;
                     }
                     let report_frame = |ui: &egui::Ui, bounds| {
