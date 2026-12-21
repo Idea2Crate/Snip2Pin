@@ -5,6 +5,8 @@ use tray_icon::menu::{ContextMenu, Menu};
 pub(super) fn show(id: u64, build: impl FnOnce() -> Result<Menu, Message>) -> Result<(), Message> {
     let window = crate::platform::pin_window::find(id)?;
     let menu = build()?;
+    // The menu's nested message loop can fire the tooltip's pending hover timer.
+    crate::platform::tooltip::dismiss_active();
     // SAFETY: This UI-thread call uses the live pin HWND found in this process.
     // Menu events only enqueue app actions; the app cannot remove the owner
     // while this synchronous native menu tracking call is still running.

@@ -56,7 +56,7 @@ impl egui::Plugin for Tooltips {
     }
 
     fn on_exit(&mut self, _: &Context) {
-        ACTIVE.set(None);
+        dismiss_active();
     }
 }
 
@@ -79,6 +79,10 @@ pub(crate) fn configure(ctx: &Context, _: impl FnOnce() -> Arc<[Rect]>) {
 
 fn dismiss(ctx: &Context) -> bool {
     ctx.plugin::<Tooltips>().lock().0 = None;
+    dismiss_active()
+}
+
+pub(crate) fn dismiss_active() -> bool {
     ACTIVE.take().is_some()
 }
 
