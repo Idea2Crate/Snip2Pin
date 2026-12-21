@@ -16,4 +16,8 @@ wildcards = "deny"
 unknown-registry = "deny"
 unknown-git = "deny"
 required-git-spec = "rev"
-allow-git = ["https://github.com/emilk/egui", "https://github.com/Idea2Crate/Idea2Crate"]
+allow-git = [
+    "https://github.com/emilk/egui",
+    "https://github.com/Idea2Crate/Idea2Crate",
+    "https://github.com/Idea2Crate/winit",
+]

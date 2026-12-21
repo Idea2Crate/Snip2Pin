@@ -26,6 +26,13 @@ local-dev = []
 eframe = { git = "https://github.com/emilk/egui", rev = "5cab9d0818da12a3fca6f7b2e6adbeabda33461f" }
 egui = { git = "https://github.com/emilk/egui", rev = "5cab9d0818da12a3fca6f7b2e6adbeabda33461f" }
 egui-winit = { git = "https://github.com/emilk/egui", rev = "5cab9d0818da12a3fca6f7b2e6adbeabda33461f" }
+# TODO(winit): egui 正式支持 winit 0.31 后，用上游版本复验 Windows 原地点击。
+# 通过后移除 winit 和 dpi 两项覆盖，见 docs/implementation.md。
+winit = { git = "https://github.com/Idea2Crate/winit", rev = "596a50d7f74ae4fa104aa3513a7f710bf5aa00e1" }
+
+# 源码仓库内置 dpi 0.1.1。窗口与托盘沿用同一份已发布的 0.1.2。
+[patch."https://github.com/Idea2Crate/winit"]
+dpi = "=0.1.2"
 
 [dependencies]
 eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
@@ -67,7 +74,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["N
 objc2-vision = { version = "0.3.2", default-features = false, features = ["VNObservation", "VNRecognizeTextRequest", "VNRequest", "VNRequestHandler", "objc2-core-foundation", "objc2-core-graphics"] }
 plist = "1.8"
 
-[target.'cfg(target_os = "macos")'.dev-dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dev-dependencies]
 egui-winit = { version = "0.37.0", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]

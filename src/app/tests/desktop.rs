@@ -16,6 +16,10 @@ mod pin_pipeline;
 #[path = "macos_drag.rs"]
 mod macos_drag;
 
+#[cfg(target_os = "windows")]
+#[path = "../../platform/windows/pointer_test.rs"]
+mod windows_pointer;
+
 #[cfg(target_os = "macos")]
 #[path = "../../platform/desktop/work_area.rs"]
 mod work_area;

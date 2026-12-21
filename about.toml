@@ -20,6 +20,13 @@ checksum = "943312cc53d8eb84176f7b2a62568bf4fa0d9cf9d66713d7b0cafae0b2086f40"
 [webpki-roots]
 accepted = ["CDLA-Permissive-2.0"]
 
+# 只取 winit 根目录的许可，避免重复收录其 dpi 子目录中的相同文件。
+[winit.clarify]
+license = "Apache-2.0"
+[[winit.clarify.git]]
+path = "LICENSE"
+checksum = "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a"
+
 # The pinned egui Git packages use the license from their local Cargo checkout.
 # Registry packages missing a license file use packaging/licenses/reviewed.json.
 [ecolor.clarify]
