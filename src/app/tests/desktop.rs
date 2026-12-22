@@ -31,8 +31,7 @@ fn app() -> Snip2Pin {
         Locale::Chinese,
         egui::os::OperatingSystem::from_target_os(),
     );
-    let mut session = AppSession::new(launcher, None);
-    session.recognition = Default::default();
+    let session = AppSession::new(launcher, None);
     Snip2Pin {
         services: Default::default(),
         session,

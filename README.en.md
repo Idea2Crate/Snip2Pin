@@ -70,7 +70,7 @@ When you copy and paste an entire pin within the same session, its marks stay ed
 
 Text recognition runs on your device. You can still select the original text after adding annotations. Cropping keeps only the visible text.
 
-Desktop builds recognize Chinese and English offline. On Mac, Snip2Pin uses Apple Vision and switches to the bundled models while Vision warms up or if it reports an error. The web demo loads models on demand and copies to its own clipboard.
+All platforms use the same Chinese and English OCR models and process images locally. Desktop builds load the bundled models in the background at launch and work offline from the first capture. The web demo loads the models on demand and copies to its own clipboard.
 If recognition fails, choose **Retry Text Recognition** under **Other actions** on the same pin.
 
 ## Shortcuts
