@@ -2,6 +2,11 @@ use super::*;
 
 pub(crate) const IDLE_VISIBILITY: Option<bool> = Some(false);
 
+// A DPI change can resize hidden windows. Passive notices keep their measured size.
+pub(crate) fn restore_size(capture: bool) -> bool {
+    capture
+}
+
 // Keep every HWND transparent until all target displays have painted a visible frame.
 pub(crate) fn capture_areas(layers: &BTreeMap<u32, Layer>) -> Option<BTreeMap<u32, egui::Rect>> {
     Some(
