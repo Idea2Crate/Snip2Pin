@@ -68,7 +68,9 @@ While editing, copy, cut and paste act on selected marks or text. In a text box,
 After leaving the text box, press Enter to finish editing the pin or Esc to cancel the edit.
 When you copy and paste an entire pin within the same session, its marks stay editable.
 
-The desktop app warms up OCR at startup. Recognition runs on-device against the original image. Annotations reuse its text, and cropping keeps the visible recognized text. macOS uses system recognition. Windows and Linux packages ship Chinese and English model files and work offline from the first use. The web demo loads models on demand, runs OCR in the browser and copies to its own clipboard.
+Text recognition runs on your device. You can still select the original text after adding annotations. Cropping keeps only the visible text.
+
+Desktop builds recognize Chinese and English offline. On Mac, Snip2Pin uses Apple Vision and switches to the bundled models while Vision warms up or if it reports an error. The web demo loads models on demand and copies to its own clipboard.
 If recognition fails, choose **Retry Text Recognition** under **Other actions** on the same pin.
 
 ## Shortcuts

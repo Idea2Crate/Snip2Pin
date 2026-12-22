@@ -151,7 +151,10 @@ fn output(command: &mut Command) -> Result<String> {
 
 fn application_build(target: &str, profile: &str) -> Command {
     let mut command = cargo();
-    let profile = if profile == "debug" { "dev" } else { profile };
+    let profile = match profile {
+        "debug" => "dev",
+        _ => platform::cargo_profile(target, profile),
+    };
     command
         .args(["build", "--locked"])
         .args(APPLICATION_ARGS)
@@ -174,6 +177,7 @@ fn binary_path(target: &str, profile: &str) -> Result<PathBuf> {
     let metadata =
         output(cargo().args(["metadata", "--locked", "--no-deps", "--format-version", "1"]))?;
     let metadata: serde_json::Value = serde_json::from_str(&metadata)?;
+    let profile = platform::cargo_profile(target, profile);
     metadata["target_directory"]
         .as_str()
         .map(|directory| Path::new(directory).join(target).join(profile).join(name))

@@ -40,6 +40,8 @@ eframe = { version = "0.37.0", default-features = false, features = ["accesskit"
 egui = { version = "0.37.0", default-features = false, features = ["bytemuck", "monochrome_emoji_fonts"] }
 global-hotkey = "0.9.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
+rusto-core = { version = "0.4.1", default-features = false }
+rusto-nn = { version = "0.4.1", default-features = false, features = ["std"] }
 serde = { version = "1.0", features = ["derive"] }
 toml = "1.1"
 sys-locale = { version = "0.3.2", features = ["js"] }
@@ -58,10 +60,6 @@ idea2crate-virtual-desktop.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 idea2crate-virtual-desktop.workspace = true
-
-[target.'cfg(any(target_arch = "wasm32", target_os = "windows", target_os = "linux"))'.dependencies]
-rusto-core = { version = "0.4.1", default-features = false }
-rusto-nn = { version = "0.4.1", default-features = false, features = ["std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = { version = "0.30.13", default-features = false }
@@ -99,10 +97,13 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
-[profile.web]
+[profile.compact]
 inherits = "release"
 opt-level = "s"
 lto = true
+
+[profile.web]
+inherits = "compact"
 panic = "abort"
 # Let wasm-bindgen read the target features before removing debug names.
 strip = "debuginfo"

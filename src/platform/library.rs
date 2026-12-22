@@ -8,7 +8,6 @@ mod pixels;
 #[path = "../settings.rs"]
 mod preferences;
 
-#[cfg(any(target_arch = "wasm32", target_os = "windows", target_os = "linux"))]
 #[path = "../ocr/mod.rs"]
 pub mod ocr;
 

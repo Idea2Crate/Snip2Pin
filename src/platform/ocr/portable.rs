@@ -10,18 +10,16 @@ use snip2pin::{
     pin::{ImageText, OcrError},
 };
 
-use super::model_path::model_directory;
-
 static ENGINE: Mutex<Option<ocr::Engine>> = Mutex::new(None);
 
 fn load_model() -> Result<ocr::Engine, OcrError> {
-    ocr::Engine::read(&model_directory()).map_err(|error| match error.kind() {
+    ocr::Engine::read(&super::model_directory()?).map_err(|error| match error.kind() {
         ErrorKind::NotFound => OcrError::ModelMissing,
         _ => OcrError::ModelUnavailable,
     })
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "macos")))]
 pub fn warm_up() {
     if let Ok(mut model) = ENGINE.lock()
         && model.is_none()
@@ -46,7 +44,8 @@ fn recognize_with_model(
         return Ok(ImageText::default());
     };
     if !supports_size(size) {
-        return Ok(ImageText::default());
+        // The queue skips these sizes. A direct fallback cannot classify them as blank.
+        return Err(OcrError::Image);
     }
     let mut model = model.lock().map_err(|_| OcrError::ModelUnavailable)?;
     if model.is_none() {

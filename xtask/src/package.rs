@@ -278,9 +278,7 @@ pub fn prepare_payload(binary: &Path, target: &str, payload: &Path, revision: &s
         )?;
     } else {
         fs::copy(binary, payload.join(executable))?;
-        crate::ocr::stage(payload)?;
-        write_package_documents(payload, revision)?;
-        crate::ocr::append_notice(&payload.join("THIRD_PARTY_NOTICES.txt"))?;
+        write_package_resources(payload, revision)?;
         if target.contains("linux") {
             linux_resources(Path::new("."), payload)?;
         }
@@ -298,14 +296,17 @@ fn version_core(version: &str) -> &str {
     version.split_once('-').map_or(version, |(core, _)| core)
 }
 
-fn write_package_documents(directory: &Path, revision: &str) -> Result {
+fn write_package_resources(directory: &Path, revision: &str) -> Result {
     let manifest = manifest()?;
     let license = manifest["package"]
         .get("license-file")
         .and_then(|value| value.as_str())
         .unwrap_or("LICENSE");
     fs::copy(license, directory.join("LICENSE"))?;
-    crate::notices::write(&directory.join("THIRD_PARTY_NOTICES.txt"))?;
+    let notices = directory.join("THIRD_PARTY_NOTICES.txt");
+    crate::notices::write(&notices)?;
+    crate::ocr::stage(directory)?;
+    crate::ocr::append_notice(&notices)?;
     let [zh, en] = guide_urls(revision);
     let readme = include_str!("../../packaging/README.txt")
         .replace("{{GUIDE_URL}}", &zh)
@@ -438,7 +439,7 @@ fn macos_bundle_for(
     fs::copy(binary, destination.join("Contents/MacOS/snip2pin"))?;
     let plist = destination.join("Contents/Info.plist");
     fs::copy("packaging/macos/Info.plist", &plist)?;
-    write_package_documents(&resources, revision)?;
+    write_package_resources(&resources, revision)?;
     for locale in ["en", "zh-Hans"] {
         let directory = resources.join(format!("{locale}.lproj"));
         fs::create_dir_all(&directory)?;
@@ -822,9 +823,7 @@ fn verify_help_links(binary: &Path, resources: &Path, revision: &str) -> Result 
 
 fn verify_native_payload(binary: &Path, resources: &Path, manifest: &Manifest) -> Result {
     verify_license_notices(resources)?;
-    if !manifest.target.contains("apple") {
-        crate::ocr::verify(&resources.join(crate::ocr::DIRECTORY))?;
-    }
+    crate::ocr::verify(&resources.join(crate::ocr::DIRECTORY))?;
     verify_help_links(binary, resources, &manifest.revision)?;
     verify_version(binary, &manifest.version)
 }

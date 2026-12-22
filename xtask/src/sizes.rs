@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::Path;
 
 const MIB: u64 = 1024 * 1024;
-// Verified PP-OCRv6 resources shipped with Windows and Linux packages.
+// Windows and Linux have a separate allowance for the verified PP-OCRv6 files.
 const BUNDLED_MODEL_BYTES: u64 = 3_208_688;
 // Native release baselines are recorded in docs/workflow.md. Limits include
 // room for notices and platform metadata without hiding dependency growth.
