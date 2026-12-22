@@ -18,7 +18,7 @@ if "$MIGRATE" && ! "$INSTALL"; then
 fi
 HOST_TARGET="$(rustc -vV | awk '/^host:/ {print $2}')"
 OUTPUT_DIR="$PROJECT_DIR/.build/macos"
-cargo build --locked --release --package snip2pin --features local-dev --target "$HOST_TARGET"
+cargo build --locked --profile compact --package snip2pin --features local-dev --target "$HOST_TARGET"
 BINARY="$(cargo xtask binary-path "$HOST_TARGET" release)"
 APP_BUNDLE="Snip2Pin Dev.app"
 APP_DIR="$OUTPUT_DIR/$APP_BUNDLE"

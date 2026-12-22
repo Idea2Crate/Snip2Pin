@@ -129,12 +129,13 @@ GitHub Pages 在许可声明中附上宿主和内置应用的声明，只部署 
 
 ### OCR 模型
 
-网页与 Windows、Linux 共用 `assets/ocr/` 中由 Git LFS 管理的模型，以及同一套推理代码。
+各平台共用 `assets/ocr/` 中由 Git LFS 管理的中英文模型和推理代码。
 打包时按 `assets/ocr-model.toml` 核对文件大小和 SHA-256，并附上 PaddleOCR 许可证。
-Windows 和 Linux 打包时附带 `ocr/` 模型目录。便携包和 Windows 安装版将它放在可执行文件旁，
-Linux 系统包安装到 `/usr/share/snip2pin/ocr/`。桌面应用启动后在独立线程预加载模型。
-macOS 用内置中英文样图预热系统 Vision，不读取屏幕或剪贴板。首次识别可能触发设备端模型编译。
-如果预热尚未完成，首张贴图的识别会在后台等待。预热失败后仍可发起识别。模型缓存由系统管理。
+Windows 和 Linux 启动时在独立线程预加载模型。便携包和 Windows 安装版将 `ocr/` 放在可执行文件旁，Linux 系统包安装到 `/usr/share/snip2pin/ocr/`。
+
+macOS 用内置样图后台预热 Vision，不读取屏幕或剪贴板。首次编译和缓存由系统管理。
+预热期间或系统请求失败时，应用按需加载 `Contents/Resources/ocr/` 中的模型。预热结束后，每张新图先用 Vision。识别成功但没有文字时直接返回空结果。
+
 网页导出把同一套模型放在应用资源目录的 `files/ocr/` 下。Virtual Desktop 挂载到应用的文件系统，后台线程首次识别时通过 `std::fs` 读取模型。
 原生和网页共用 `std::thread` 调度和结果处理。启动识别后，界面在等待结果期间安排重绘，线程本身只发送结果。
 关闭贴图后，识别任务不会延长位图生命周期，旧结果也不会写入替代的位图。网页、Windows 和 Linux 会跳过检测器无法处理的极小贴图。
@@ -313,7 +314,7 @@ Linux 取 tar.gz。
 | Windows x64 | 9,758,720 | 10,121,919 | 12 MiB | 14 MiB + 模型 |
 | Linux x64 | 17,278,936 | 17,679,487 | 20 MiB | 22 MiB + 模型 |
 
-Windows 和 Linux 的 payload 上限各增加 3,208,688 字节，用于随包 OCR 模型文件。压缩包实际增量在候选包构建时单独测量。
+随包 OCR 模型共 3,208,688 字节。Windows 和 Linux 的上限单列该项。macOS 保持表中上限，发行包与 Dev 版使用 Cargo 的 `compact` 配置，按体积优化并启用完整链接时优化。压缩包大小在候选构建时另行测量。
 
 新增依赖、内嵌资源或预算调整须说明体积变化和理由，不使用
 UPX 等压缩壳掩盖体积，也不牺牲启动速度、可访问性或必要的平台支持。
@@ -511,12 +512,13 @@ cargo xtask aur-package VERIFIED_FINAL_DIR NEW_AUR_DIR
 ```sh
 # macOS
 cargo test --release --locked -p snip2pin --bin snip2pin vision_recognizes_selectable_text -- --ignored
-# Windows / Linux
+# macOS / Windows / Linux
 cargo test --release --locked -p snip2pin --bin snip2pin portable_ocr_recognizes_selectable_text
 ```
 
-测试使用同一张中英混排合成截图，检查整图识别顺序，以及按图中位置单独选取英文单词和中文词组的结果。macOS 需能访问系统
-Vision。Windows 和 Linux 从源码工作区读取打包使用的同一组模型文件。测试不操作桌面、系统剪贴板或用户缓存。
+测试使用同一张中英混排合成截图，检查整图识别顺序和按位置选取的英文单词、中文词组。Mac 分别直测 Vision 和随包模型，避免备用引擎掩盖系统错误。测试不操作桌面或系统剪贴板。
+
+Mac 实包还要在启动后立即截图，预热结束后再截。若系统识别持续报错，保留进程，用同一张中英文样图复验新贴图的悬停、拖选与复制。记录系统识别和备用引擎各自的结果。
 
 在各平台从实际包安装或解压运行，记录系统版本、架构、包哈希和结果：
 

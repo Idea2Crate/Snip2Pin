@@ -1,6 +1,7 @@
 use std::{
+    path::PathBuf,
     ptr,
-    sync::{Arc, OnceLock, Weak},
+    sync::{Arc, Once, Weak},
 };
 
 use egui::{Color32, ColorImage, Rect, pos2};
@@ -9,21 +10,28 @@ use objc2_core_foundation::{CFData, CFRetained, CGRect};
 use objc2_core_graphics::{
     CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo,
 };
-use objc2_foundation::{NSArray, NSDictionary, NSRange};
+use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSRange};
 use objc2_vision::{VNImageRequestHandler, VNRecognizeTextRequest, VNRequest};
 use snip2pin::pin::{ImageText, OcrError, TextLine, TextSpan};
 use unicode_segmentation::UnicodeSegmentation;
+
+pub(super) fn model_directory() -> Result<PathBuf, OcrError> {
+    NSBundle::mainBundle()
+        .resourceURL()
+        .and_then(|url| url.to_file_path())
+        .map(|path| path.join(snip2pin::ocr::model_files::DIRECTORY))
+        .ok_or(OcrError::ModelMissing)
+}
 
 pub fn supports_size(_: [u32; 2]) -> bool {
     true
 }
 
-// Vision initializes its models during the first request. If a real pin wins
-// the race, skip the sample. Never cache the result or error of a request.
-static STARTED: OnceLock<()> = OnceLock::new();
+// Model compilation can take seconds. A pin need not wait for the sample.
+static WARM_UP: Once = Once::new();
 
 pub fn warm_up() {
-    STARTED.get_or_init(|| {
+    WARM_UP.call_once(|| {
         let Ok(sample) =
             image::load_from_memory(include_bytes!("../../../tests/fixtures/ocr-sample.png"))
         else {
@@ -37,9 +45,12 @@ pub fn warm_up() {
 }
 
 pub fn recognize(source: &Weak<ColorImage>) -> Result<ImageText, OcrError> {
-    let mut first = None;
-    STARTED.get_or_init(|| first = Some(recognize_image(source)));
-    first.unwrap_or_else(|| recognize_image(source))
+    if !WARM_UP.is_completed() {
+        return super::portable::recognize(source).or_else(|_| recognize_image(source));
+    }
+    // A failed Vision model can stay broken across fresh requests. Try the
+    // independent reader once. An empty result is a successful recognition.
+    recognize_image(source).or_else(|error| super::portable::recognize(source).map_err(|_| error))
 }
 
 #[allow(unsafe_code)]
@@ -207,6 +218,6 @@ fn vision_recognizes_selectable_text() {
     eprintln!("Vision warm-up: {:?}", start.elapsed());
     let source = Arc::new(fixture());
     let start = std::time::Instant::now();
-    assert_selectable_text(&recognize(&Arc::downgrade(&source)).expect("Vision OCR failed"));
+    assert_selectable_text(&recognize_image(&Arc::downgrade(&source)).expect("Vision OCR failed"));
     eprintln!("Vision first pin after warm-up: {:?}", start.elapsed());
 }
