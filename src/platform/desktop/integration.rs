@@ -15,7 +15,13 @@ pub(super) const NATIVE_MENU: Option<Menu> = Some(platform::pin_menu::show);
 pub(super) const NATIVE_MENU: Option<Menu> = None;
 
 #[cfg(target_os = "linux")]
-pub(super) use platform::show_pin;
+pub(super) use platform::{paste_focus_ready, show_pin};
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn paste_focus_ready(_: &egui::Ui) -> bool {
+    true
+}
+
 #[cfg(not(target_os = "linux"))]
 pub(super) fn show_pin(
     ctx: &egui::Context,

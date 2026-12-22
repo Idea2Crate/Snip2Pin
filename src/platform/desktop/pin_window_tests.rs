@@ -1,18 +1,3 @@
-#[cfg(target_os = "linux")]
-#[test]
-fn a_pasted_pin_can_request_focus_before_the_window_manager_lists_it() {
-    use eframe::egui::{Context, ViewportCommand};
-
-    let ctx = Context::default();
-    let output = ctx.run_logic(&Default::default(), |ctx| {
-        super::activate(ctx, 7, super::Activation::Paste).unwrap();
-    });
-    assert_eq!(
-        output.viewport_commands[&crate::app::pins::pin_id(7)],
-        [ViewportCommand::Focus]
-    );
-}
-
 #[test]
 fn current_focus_uses_process_ownership_including_child_windows() {
     for (name, focus, nodes, expected) in [

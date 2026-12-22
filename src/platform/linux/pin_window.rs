@@ -76,8 +76,7 @@ pub fn activate(ctx: &Context, id: u64, activation: Activation) -> Result<(), Me
         },
     };
 
-    // A new pin can draw before the WM adds it to _NET_CLIENT_LIST.
-    // Ask the owning viewport directly. Only Locate needs sibling stacking.
+    // Only Locate needs to find a sibling and preserve its stacking order.
     if activation == Activation::Paste {
         ctx.send_viewport_cmd_to(pin_id(id), ViewportCommand::Focus);
         return Ok(());
