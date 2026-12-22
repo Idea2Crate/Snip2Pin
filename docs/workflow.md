@@ -131,14 +131,11 @@ GitHub Pages 在许可声明中附上宿主和内置应用的声明，只部署 
 
 各平台共用 `assets/ocr/` 中由 Git LFS 管理的中英文模型和推理代码。
 打包时按 `assets/ocr-model.toml` 核对文件大小和 SHA-256，并附上 PaddleOCR 许可证。
-Windows 和 Linux 启动时在独立线程预加载模型。便携包和 Windows 安装版将 `ocr/` 放在可执行文件旁，Linux 系统包安装到 `/usr/share/snip2pin/ocr/`。
-
-macOS 用内置样图后台预热 Vision，不读取屏幕或剪贴板。首次编译和缓存由系统管理。
-预热期间或系统请求失败时，应用按需加载 `Contents/Resources/ocr/` 中的模型。预热结束后，每张新图先用 Vision。识别成功但没有文字时直接返回空结果。
+桌面版启动时在后台加载随包模型，不读取屏幕或剪贴板。macOS 从应用包的 `Contents/Resources/ocr/` 读取，Linux 系统包从 `/usr/share/snip2pin/ocr/` 读取，便携包和 Windows 安装版从可执行文件旁的 `ocr/` 读取。
 
 网页导出把同一套模型放在应用资源目录的 `files/ocr/` 下。Virtual Desktop 挂载到应用的文件系统，后台线程首次识别时通过 `std::fs` 读取模型。
 原生和网页共用 `std::thread` 调度和结果处理。启动识别后，界面在等待结果期间安排重绘，线程本身只发送结果。
-关闭贴图后，识别任务不会延长位图生命周期，旧结果也不会写入替代的位图。网页、Windows 和 Linux 会跳过检测器无法处理的极小贴图。
+关闭贴图后，识别任务不会延长位图生命周期，旧结果也不会写入替代的位图。所有平台都跳过检测器无法处理的极小贴图。
 即使发起识别的贴图已经关闭，队列仍会把已收到的共享模型错误交给受影响的贴图。
 用户可从「其他操作」手动重试，截图与整图复制照常可用。
 失败恢复由 [浏览器回归](#本地浏览器回归) 和 [原生 OCR 冒烟测试](#安装与交互验收) 覆盖。
@@ -510,15 +507,12 @@ cargo xtask aur-package VERIFIED_FINAL_DIR NEW_AUR_DIR
 在各原生平台可单独运行 OCR 冒烟测试：
 
 ```sh
-# macOS
-cargo test --release --locked -p snip2pin --bin snip2pin vision_recognizes_selectable_text -- --ignored
-# macOS / Windows / Linux
-cargo test --release --locked -p snip2pin --bin snip2pin portable_ocr_recognizes_selectable_text
+cargo test --release --locked -p snip2pin --bin snip2pin ocr_recognizes_selectable_text
 ```
 
-测试使用同一张中英混排合成截图，检查整图识别顺序和按位置选取的英文单词、中文词组。Mac 分别直测 Vision 和随包模型，避免备用引擎掩盖系统错误。测试不操作桌面或系统剪贴板。
+测试先模拟模型缺失，再用实际模型重试同一张中英混排样图，检查整图识别顺序和按位置选取的英文单词、中文词组。随后复用模型识别空白图。测试不操作桌面或系统剪贴板。
 
-Mac 实包还要在启动后立即截图，预热结束后再截。若系统识别持续报错，保留进程，用同一张中英文样图复验新贴图的悬停、拖选与复制。记录系统识别和备用引擎各自的结果。
+各桌面平台从实际安装包启动后立即截图，保持同一进程，预热完成及空闲数分钟后再连续截图。用同一张中英文样图检查新旧贴图的悬停、拖选与复制。核对空白图不提供重试。若识别失败，记录原图重试和新图识别的结果。
 
 在各平台从实际包安装或解压运行，记录系统版本、架构、包哈希和结果：
 

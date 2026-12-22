@@ -48,7 +48,7 @@
 - [editor.rs](../src/editor.rs) 管理原像素、历史与裁剪。编辑开始时固定方向，新标记保存创建时的画布变换。`editor/transform.rs` 和 `text.rs` 分别处理局部变换与文字排版。`selection.rs` 管理拖动事务，`Document` 过滤无变化的提交。裁剪和撤销只传递源像素范围变化，宿主读取实际内容区调整窗口。
 - `EditorPlacement` 和粘贴共用 `geometry::best_work_area`，按图片位置选择工作区。macOS 使用系统点，Windows 和 Linux 使用桌面像素，菜单和工具条按实际窗口缩放换算为界面点。工具条、样式面板和拖动沿用同一工作区。优先单行，其次紧凑布局，仍放不下时隐藏工具条并提示快捷键。
 - `pin/clipboard.rs` 保存整图指纹、位置和编辑快照。共享编辑会话判断剪贴板命令归属，原生贴图只路由到自己的编辑器。Esc 只关闭有焦点的贴图。菜单、快捷键录制和文字编辑消费自己的事件，不能误操纵贴图。
-- [platform/ocr](../src/platform/ocr/) 负责预热和定位模型。[macOS](../src/platform/macos/ocr.rs) 优先调用 Vision，预热期间或请求出错时复用其他平台的[本地识别引擎](../src/ocr/)。详见 [OCR 模型](workflow.md#ocr-模型)。
+- [platform/ocr](../src/platform/ocr/) 按安装位置读取模型并在线程中复用同一个[本地识别引擎](../src/ocr/)。各平台共用[贴图识别队列](../src/pin/bitmap.rs)、尺寸判断和选字逻辑。详见 [OCR 模型](workflow.md#ocr-模型)。
 
 ## 设置、身份和图标
 

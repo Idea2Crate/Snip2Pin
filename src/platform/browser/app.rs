@@ -333,7 +333,7 @@ impl BrowserHost {
         {
             if let Some(pin) = self.session.pins.get(&id) {
                 let restore_focus = ui.input(|input| input.key_pressed(egui::Key::Escape));
-                let recognition = self.session.recognition.status(pin.content.bitmap());
+                let recognition = pin.content.bitmap().recognition();
                 if let Some(action) =
                     pin_view::floating_menu(ui, id, position, pin.content.locked(), &recognition)
                 {

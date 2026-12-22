@@ -264,47 +264,13 @@ impl RecognitionCompletion {
     }
 }
 
-/// Dispatch one host recognition job.
-pub trait RecognitionBackend {
-    fn supports_size(&self, size: [u32; 2]) -> bool;
-    fn start(
-        &self,
-        pixels: &Arc<ColorImage>,
-        completion: RecognitionCompletion,
-    ) -> std::io::Result<()>;
-}
-
 /// Own one recognition job at a time and publish the result on its original image.
-pub struct RecognitionWorker<B> {
-    backend: Option<B>,
+#[derive(Default)]
+pub struct RecognitionWorker {
     pending: Option<RecognitionJob>,
 }
 
-impl<B> Default for RecognitionWorker<B> {
-    fn default() -> Self {
-        Self {
-            backend: None,
-            pending: None,
-        }
-    }
-}
-
-impl<B: RecognitionBackend> RecognitionWorker<B> {
-    pub fn ready(backend: B) -> Self {
-        Self {
-            backend: Some(backend),
-            pending: None,
-        }
-    }
-
-    pub fn status(&self, bitmap: &PinBitmap) -> TextRecognition {
-        if self.backend.is_some() {
-            bitmap.recognition()
-        } else {
-            TextRecognition::Unavailable
-        }
-    }
-
+impl RecognitionWorker {
     /// Collect results before dispatching work. A completed model
     /// failure still affects queued pins when its original bitmap has closed.
     pub fn update<'a>(
@@ -313,20 +279,16 @@ impl<B: RecognitionBackend> RecognitionWorker<B> {
         pins: impl Iterator<Item = (u64, &'a Arc<PinBitmap>)>,
         editing: Option<u64>,
         can_start: bool,
+        start: impl FnOnce(Weak<ColorImage>, RecognitionCompletion) -> std::io::Result<()>,
     ) {
-        let Some(backend) = &self.backend else {
-            return;
-        };
-        let next = Self::refresh(&mut self.pending, ctx, pins, editing, backend);
+        let next = self.refresh(ctx, pins, editing);
         if can_start
             && self.pending.is_none()
             && let Some(source) = next
         {
             let (sender, result) = mpsc::channel();
-            if backend
-                .start(&source.pixels, RecognitionCompletion { sender })
-                .is_ok()
-            {
+            let completion = RecognitionCompletion { sender };
+            if start(Arc::downgrade(&source.pixels), completion).is_ok() {
                 *source.recognition.lock() = TextRecognition::Running;
                 self.pending = Some(RecognitionJob {
                     target: Arc::downgrade(source),
@@ -345,13 +307,13 @@ impl<B: RecognitionBackend> RecognitionWorker<B> {
 
     /// Apply completed work, classify queued images, and find the next eligible pin.
     fn refresh<'a>(
-        pending: &mut Option<RecognitionJob>,
+        &mut self,
         ctx: &Context,
         pins: impl Iterator<Item = (u64, &'a Arc<PinBitmap>)>,
         editing: Option<u64>,
-        backend: &B,
     ) -> Option<&'a Arc<RecognitionSource>> {
-        let completed = pending
+        let completed = self
+            .pending
             .as_ref()
             .and_then(|job| match job.result.try_recv() {
                 Ok(result) => Some(result),
@@ -364,7 +326,7 @@ impl<B: RecognitionBackend> RecognitionWorker<B> {
         };
         let mut changed = completed.is_some();
         if let Some(result) = completed
-            && let Some(source) = pending.take().and_then(|job| job.target.upgrade())
+            && let Some(source) = self.pending.take().and_then(|job| job.target.upgrade())
         {
             source.finish(result);
         }
@@ -379,19 +341,16 @@ impl<B: RecognitionBackend> RecognitionWorker<B> {
             if !matches!(*recognition, TextRecognition::Queued) {
                 continue;
             }
-            let supported =
-                backend.supports_size(source.pixels.resolution().map(|side| side as u32));
-            *recognition = if supported {
-                if let Some(error) = shared_failure {
-                    TextRecognition::Failed(error)
-                } else {
-                    if editing != Some(id) {
-                        next.get_or_insert(source);
-                    }
-                    continue;
-                }
-            } else {
+            let size = source.pixels.resolution().map(|side| side as u32);
+            *recognition = if !crate::ocr::supports_size(size) {
                 TextRecognition::Empty
+            } else if let Some(error) = shared_failure {
+                TextRecognition::Failed(error)
+            } else {
+                if editing != Some(id) {
+                    next.get_or_insert(source);
+                }
+                continue;
             };
             changed = true;
         }

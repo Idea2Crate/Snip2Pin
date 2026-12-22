@@ -18,9 +18,7 @@ fn ocr_pin_app(ctx: &egui::Context) -> (Snip2Pin, mpsc::Receiver<pin::Recognitio
         Arc::new(ColorImage::filled([8, 8], egui::Color32::WHITE)),
     ));
     let (send, jobs) = mpsc::channel();
-    app.session.recognition = pin::RecognitionWorker::ready(crate::app::ocr::Worker {
-        fixture: Some(send),
-    });
+    app.session.ocr_jobs = Some(send);
     (app, jobs)
 }
 
