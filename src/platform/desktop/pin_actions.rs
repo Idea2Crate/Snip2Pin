@@ -103,7 +103,7 @@ impl Snip2Pin {
             return;
         }
         if !self.uses_test_fixtures()
-            && let Err(error) = platform::pin_window::activate(id, activation)
+            && let Err(error) = platform::pin_window::activate(ctx, id, activation)
         {
             self.session.message = Some(error);
         }
