@@ -162,7 +162,7 @@ pub(crate) fn selection_opacity(alpha: u8) -> Result<(), Message> {
 }
 
 #[allow(unsafe_code)]
-pub fn activate(id: u64, activation: Activation) -> Result<(), Message> {
+pub fn activate(_: &eframe::egui::Context, id: u64, activation: Activation) -> Result<(), Message> {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GetForegroundWindow, GetWindowLongW, GetWindowThreadProcessId, HWND_TOPMOST,

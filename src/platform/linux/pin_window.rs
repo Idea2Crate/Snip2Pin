@@ -1,5 +1,7 @@
 use super::{Activation, focus_owned_by, title};
+use crate::app::pins::pin_id;
 use crate::platform::{property_value, x11::existing_atom};
+use eframe::egui::{Context, ViewportCommand};
 use snip2pin::i18n::{Message, Text};
 
 /// Event-triggered focus queries reuse an X11 connection for the menu's lifetime.
@@ -66,13 +68,20 @@ fn local_client_pid(connection: &impl x11rb::connection::Connection, window: u32
     }
 }
 
-pub fn activate(id: u64, activation: Activation) -> Result<(), Message> {
+pub fn activate(ctx: &Context, id: u64, activation: Activation) -> Result<(), Message> {
     use x11rb::{
         connection::Connection,
         protocol::xproto::{
             AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt, EventMask, StackMode,
         },
     };
+
+    // A new pin can draw before the WM adds it to _NET_CLIENT_LIST.
+    // Ask the owning viewport directly. Only Locate needs sibling stacking.
+    if activation == Activation::Paste {
+        ctx.send_viewport_cmd_to(pin_id(id), ViewportCommand::Focus);
+        return Ok(());
+    }
 
     // The app chooses X11 whenever DISPLAY exists. Native Wayland provides no
     // equivalent request through this backend; native focus remains authoritative.
@@ -109,8 +118,7 @@ pub fn activate(id: u64, activation: Activation) -> Result<(), Message> {
         property_value(&connection, *window, pid, AtomEnum::CARDINAL) == Some(std::process::id())
     });
     if let Some(window) = windows.into_iter().next() {
-        let previous = sibling.filter(|sibling| *sibling != window);
-        let sibling = previous.filter(|_| activation == Activation::Locate);
+        let sibling = sibling.filter(|sibling| *sibling != window);
         let restack = existing_atom(&connection, b"_NET_RESTACK_WINDOW")?;
         if sibling.is_some() && !supports(restack) {
             // Do not cover the initiating list when its WM cannot keep it above us.
@@ -126,7 +134,7 @@ pub fn activate(id: u64, activation: Activation) -> Result<(), Message> {
                     32,
                     window,
                     active,
-                    [1, x11rb::CURRENT_TIME, previous.unwrap_or(0), 0, 0],
+                    [1, x11rb::CURRENT_TIME, sibling.unwrap_or(0), 0, 0],
                 ),
             )
             .map_err(|error| error.to_string())?

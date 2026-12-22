@@ -12,7 +12,7 @@ pub(crate) fn find(id: u64) -> Result<objc2::rc::Retained<objc2_app_kit::NSWindo
 }
 
 /// Called once on the UI thread to focus an existing window.
-pub fn activate(id: u64, activation: Activation) -> Result<(), Message> {
+pub fn activate(_: &eframe::egui::Context, id: u64, activation: Activation) -> Result<(), Message> {
     let window = find(id)?;
     let thread = objc2::MainThreadMarker::new().ok_or(Text::UiThread)?;
     let app = objc2_app_kit::NSApplication::sharedApplication(thread);
