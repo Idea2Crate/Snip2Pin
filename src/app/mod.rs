@@ -9,7 +9,6 @@ use snip2pin::{
 
 pub(crate) mod capture;
 pub(crate) mod editor;
-pub(crate) mod ocr;
 pub(crate) mod pins;
 pub(crate) mod session;
 

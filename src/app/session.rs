@@ -1,7 +1,6 @@
 //! Long-lived application state used by both window hosts.
 use super::{
     editor::Panels,
-    ocr,
     pins::{PinSession, PinWindow, pin_id},
 };
 use egui::{ColorImage, Context, Pos2, ViewportCommand, ViewportId};
@@ -22,7 +21,9 @@ pub(crate) struct AppSession<W> {
     pub(crate) pins: PinSession<W>,
     editing: Option<Panels>,
     pub(crate) message: Option<Message>,
-    pub(crate) recognition: RecognitionWorker<ocr::Worker>,
+    recognition: RecognitionWorker,
+    #[cfg(test)]
+    pub(crate) ocr_jobs: Option<std::sync::mpsc::Sender<snip2pin::pin::RecognitionCompletion>>,
 }
 
 impl<W> AppSession<W> {
@@ -32,7 +33,9 @@ impl<W> AppSession<W> {
             pins: PinSession::default(),
             editing: None,
             message,
-            recognition: RecognitionWorker::ready(ocr::Worker::default()),
+            recognition: RecognitionWorker::default(),
+            #[cfg(test)]
+            ocr_jobs: None,
         }
     }
 
@@ -62,6 +65,9 @@ impl<W> AppSession<W> {
     }
 
     pub(crate) fn update_recognition(&mut self, ctx: &Context, can_start: bool) {
+        // App tests use a controlled queue and never launch background I/O.
+        #[cfg(test)]
+        let can_start = can_start && self.ocr_jobs.is_some();
         self.recognition.update(
             ctx,
             self.pins
@@ -70,6 +76,13 @@ impl<W> AppSession<W> {
                 .map(|(&id, pin)| (id, pin.content.bitmap())),
             self.editing_pin(),
             can_start,
+            |source, job| {
+                #[cfg(test)]
+                if let Some(jobs) = &self.ocr_jobs {
+                    return jobs.send(job).map_err(std::io::Error::other);
+                }
+                crate::platform::ocr::start(source, job)
+            },
         );
     }
 }

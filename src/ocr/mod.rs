@@ -1,4 +1,4 @@
-//! Local PP-OCR inference for the portable recognition backends.
+//! Local PP-OCR inference shared by the desktop and web apps.
 
 use std::{io, path::PathBuf, sync::Arc};
 
@@ -148,7 +148,7 @@ fn run(session: &mut Session<'_>, input: ArrayD<f32>) -> Result<ArrayD<f32>, Cor
 }
 
 /// Whether the detector can analyze these dimensions after resampling.
-pub fn supports_size(size: [u32; 2]) -> bool {
+pub(crate) fn supports_size(size: [u32; 2]) -> bool {
     analysis_size(size).is_some()
 }
 

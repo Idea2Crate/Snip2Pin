@@ -39,6 +39,12 @@ pub(crate) fn uses_xwayland() -> bool {
     *XWAYLAND
 }
 
+pub(crate) fn paste_focus_ready(ui: &egui::Ui) -> bool {
+    // X11 can draw before mapping. winit ignores focus requests until the first
+    // VisibilityNotify, which eframe exposes as an initial occlusion state.
+    ui.input(|i| i.viewport().occluded.is_some()) || (x11::wayland_session() && !uses_xwayland())
+}
+
 pub(crate) fn show_pin(
     ctx: &egui::Context,
     id: egui::ViewportId,

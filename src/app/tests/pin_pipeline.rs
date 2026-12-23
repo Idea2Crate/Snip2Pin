@@ -1,5 +1,36 @@
 use super::*;
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pasted_pin_requests_focus_once_after_mapping() {
+    let ctx = egui::Context::default();
+    ctx.set_embed_viewports(false);
+    let mut app = app();
+    let image = ColorImage::filled([120, 60], egui::Color32::BLUE);
+    app.sender
+        .send(super::clipboard::paste_event(Some(Arc::new(image))))
+        .unwrap();
+    consume(&mut app, &ctx, Default::default());
+
+    // The Linux focus path emits an egui command without touching a real window.
+    app.test_fixtures = false;
+    let rect = app.session.pins[&1].window.initial;
+    let mut frame = |occluded| {
+        let mut raw = input(1, rect, 1.5, vec![]);
+        raw.viewports.get_mut(&pin_id(1)).unwrap().occluded = occluded;
+        paint_pin(&app, &ctx, raw);
+        let root = consume(&mut app, &ctx, Default::default());
+        root.viewport_output[&pin_id(1)]
+            .commands
+            .contains(&ViewportCommand::Focus)
+    };
+    if !platform::x11::wayland_session() || platform::uses_xwayland() {
+        assert!(!frame(None), "drawing does not imply X11 visibility");
+    }
+    assert!(frame(Some(false)));
+    assert!(!frame(Some(false)), "later frames must not steal focus");
+}
+
 #[test]
 fn retained_pin_callback_reads_lock_changes_before_body_input() {
     for locked in [true, false] {

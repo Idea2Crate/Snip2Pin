@@ -63,6 +63,13 @@ impl Snip2Pin {
                     return;
                 }
                 current.ready.insert(display, bounds);
+                // Mapping can restore stale window bounds even at an unchanged DPI.
+                // A late hidden callback must not consume the visible frame's request.
+                if matches!(current.purpose, LayerPurpose::Capture)
+                    && let Some(layer) = self.layers.get_mut(&display)
+                {
+                    layer.applied_ratio = Arc::default();
+                }
                 if !current.needs_frame(display) && current.until.is_none() {
                     current.start_hint_timer(ctx);
                 }
@@ -237,7 +244,7 @@ impl Snip2Pin {
             // The layer owns the session. Retained framework callbacks must not
             // keep a cancelled selection (and its highlight) alive.
             let selection = layer.selection.as_ref().map(Arc::downgrade);
-            let positioned = layer.positioned.clone();
+            let applied_ratio = layer.applied_ratio.clone();
             let events = self.sender.clone();
             let active = current && selection.is_some();
             let pointer_display = self.active_display == Some(display_id);
@@ -245,7 +252,7 @@ impl Snip2Pin {
             let hint_area = presentation.and_then(|p| p.areas.get(&display_id).copied());
             if layer_window::IDLE_VISIBILITY.is_none() && selection.is_none() && hint_area.is_none()
             {
-                positioned.store(false, Ordering::Release);
+                applied_ratio.store(0, Ordering::Relaxed);
                 continue;
             }
             let hint_panel = presentation.and_then(|p| p.ready.get(&display_id).copied());
@@ -254,8 +261,7 @@ impl Snip2Pin {
                 .map(|p| p.raised.clone());
             let display_bounds = display.logical_bounds();
             let bounds = layer_window::bounds(active, display_bounds, hint_panel);
-            let position = bounds.unwrap_or(display_bounds).min;
-            let size = bounds.unwrap_or(display_bounds).size();
+            let target = bounds.unwrap_or(display_bounds);
             let mut builder = self
                 .window_icon(egui::ViewportBuilder::default())
                 .with_title(snip2pin::SELECTION_WINDOW_TITLE)
@@ -317,14 +323,16 @@ impl Snip2Pin {
                     {
                         return;
                     }
-                    if !layer_window::position_ready(
-                        ui,
-                        !positioned.swap(true, Ordering::AcqRel),
-                        position,
-                        size,
+                    let ratio = DESKTOP_UNITS.coordinate_ratio(
                         display.scale,
-                        isolated,
-                    ) {
+                        ui.ctx().zoom_factor(),
+                        ui.ctx().pixels_per_point(),
+                    );
+                    // A hidden HWND can receive its new DPI only when it becomes visible.
+                    let changed =
+                        applied_ratio.swap(ratio.to_bits(), Ordering::Relaxed) != ratio.to_bits();
+                    if !layer_window::position_ready(ui, changed, target * ratio, active, isolated)
+                    {
                         return;
                     }
                     let report_frame = |ui: &egui::Ui, bounds| {
@@ -348,12 +356,7 @@ impl Snip2Pin {
                     if !active {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
                         if let Some(area) = hint_area {
-                            let ratio = DESKTOP_UNITS.coordinate_ratio(
-                                display.scale,
-                                ui.ctx().zoom_factor(),
-                                ui.ctx().pixels_per_point(),
-                            );
-                            let origin = position.to_vec2();
+                            let origin = target.min.to_vec2();
                             let local = layer_window::hint_rect(
                                 area.translate(-origin) * ratio,
                                 ui.max_rect(),

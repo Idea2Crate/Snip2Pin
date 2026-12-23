@@ -60,6 +60,7 @@ impl Snip2Pin {
             let read_frame = pin.frame_reader(ctx, id);
             let events = self.sender.clone();
             let first_frame_drawn = pin.window.first_frame_drawn.clone();
+            let focus_on_paste = self.pending_paste_focus == Some(id);
             let work_areas = pin.window.work_areas.clone();
             let fallback_area = pin.window.fallback_area;
             let initial = pin.window.initial;
@@ -138,7 +139,9 @@ impl Snip2Pin {
                 }) {
                     ctx.request_repaint_of(ViewportId::ROOT);
                 }
-                if !first_frame_drawn.swap(true, Ordering::AcqRel) {
+                if (!focus_on_paste || integration::paste_focus_ready(ui))
+                    && !first_frame_drawn.swap(true, Ordering::AcqRel)
+                {
                     let _ = events.send(Event::PinFrameDrawn(id));
                     ui.ctx().request_repaint_of(ViewportId::ROOT);
                 }

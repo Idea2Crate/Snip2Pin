@@ -12,10 +12,7 @@ use crate::{
 };
 
 mod bitmap;
-pub use bitmap::{
-    OcrError, PinBitmap, RecognitionBackend, RecognitionCompletion, RecognitionWorker,
-    TextRecognition,
-};
+pub use bitmap::{OcrError, PinBitmap, RecognitionCompletion, RecognitionWorker, TextRecognition};
 mod menu;
 pub use menu::MenuCommand;
 mod clipboard;
