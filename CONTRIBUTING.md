@@ -46,17 +46,18 @@ PR 标题和每个提交主题均使用 Conventional Commits，最长 100 个字
 
 PR 先说问题，再写改动后的行为。验收评论先写结论，再给复现步骤、证据链接和未覆盖项。更新同一结论时编辑原评论，保留仍有用的失败记录。
 
-每个提交和 PR 正文都要空一行再写尾注。按实际参与情况填写，普通协作者的署名照常保留。
+提交和 PR 正文末尾空一行再写署名。按实际参与情况填写，普通协作者的署名照常保留。
 
 - 有 AI 参与时写工具、模型和署名邮箱。多组工具和模型各占一行，PR 汇总分支的全部署名。
-- 纯人工或未使用 AI 的依赖更新写 `AI-Assisted: no`。自动生成的提交也要核对并补齐声明。
+- 纯人工提交和 PR 写 `AI-Assisted: no`。
+- 仅 Dependabot 自动更新使用[标题前缀](.github/dependabot.yml)声明无 AI 参与，例如 `ci(deps): [AI-Assisted: no] bump actions/setup-node`。提交和 PR 都要明确声明，机器人签字不能代替声明。若有 AI 参与后续修订，移除 PR 标题中的无 AI 声明，按实际情况在修订提交和 PR 末尾署名。
 - PR 评论末尾可省略邮箱，如 `Co-authored-by: Codex (GPT-6)`。没有 AI 参与时仍写 `AI-Assisted: no`。
 
 ```text
 Co-authored-by: Codex (GPT-6) <noreply@openai.com>
 ```
 
-CI 检查每个分支提交和 PR 正文。squash 时用 PR 标题和正文，保留尾注。合并后 CI 复核 `main` 的实际提交。
+CI 检查每个分支提交和 PR。squash 时用 PR 标题和正文，保留完整声明。合并后 CI 复核 `main` 的实际提交。
 
 ## 打包工具
 

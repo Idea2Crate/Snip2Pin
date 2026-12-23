@@ -284,30 +284,6 @@
     "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
   },
   {
-    "name": "objc2-av-foundation",
-    "version": "0.3.2",
-    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
-    "manifest_sha256": "11f9fea3e046ac951cb2b2e1248c28bd2130b73ff470a9f6a333a52c32367abd",
-    "statement": "packaging/licenses/objc2-LICENSE.md",
-    "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
-  },
-  {
-    "name": "objc2-avf-audio",
-    "version": "0.3.2",
-    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
-    "manifest_sha256": "34d2f324811ae1be1ec767394fff06f5405a2c72bb0259cf3649fd61b59ac387",
-    "statement": "packaging/licenses/objc2-LICENSE.md",
-    "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
-  },
-  {
-    "name": "objc2-cloud-kit",
-    "version": "0.3.2",
-    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
-    "manifest_sha256": "64e059344995e74ca1d22cee17edd17dde101cc3e37eb4bd7c7967a54f54a6f5",
-    "statement": "packaging/licenses/objc2-LICENSE.md",
-    "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
-  },
-  {
     "name": "objc2-core-audio",
     "version": "0.3.2",
     "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
@@ -320,14 +296,6 @@
     "version": "0.3.2",
     "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
     "manifest_sha256": "f26066fe0a9932213e31793ec1b72578746e3ceb07dd667be2595daaf84760e1",
-    "statement": "packaging/licenses/objc2-LICENSE.md",
-    "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
-  },
-  {
-    "name": "objc2-core-data",
-    "version": "0.3.2",
-    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
-    "manifest_sha256": "cac3cd4dd382310e930b39f922ea650c83688bbb65a680b5b8fa76d9e2db674c",
     "statement": "packaging/licenses/objc2-LICENSE.md",
     "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
   },
@@ -348,14 +316,6 @@
     "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
   },
   {
-    "name": "objc2-core-image",
-    "version": "0.3.2",
-    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
-    "manifest_sha256": "11e6de07b724221273af1609c9833d06c9c7623354ee7f5821da0846f0b988b8",
-    "statement": "packaging/licenses/objc2-LICENSE.md",
-    "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
-  },
-  {
     "name": "objc2-core-media",
     "version": "0.3.2",
     "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
@@ -368,14 +328,6 @@
     "version": "0.3.2",
     "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
     "manifest_sha256": "3a8a1cd082ba4d328efb9e347584940f782eb6245ae179a6afd40750d31dc0c3",
-    "statement": "packaging/licenses/objc2-LICENSE.md",
-    "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
-  },
-  {
-    "name": "objc2-core-text",
-    "version": "0.3.2",
-    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
-    "manifest_sha256": "ee9c5dd4f36414afdf971820df60d8b4ea4f0767f93c6ea7fdbcf71e6cbab250",
     "statement": "packaging/licenses/objc2-LICENSE.md",
     "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
   },
@@ -412,22 +364,6 @@
     "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
   },
   {
-    "name": "objc2-image-io",
-    "version": "0.3.2",
-    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
-    "manifest_sha256": "3b944c934cc3db5e031db1cb3bb4390c1682845781e727fbdfc46415e24d351d",
-    "statement": "packaging/licenses/objc2-LICENSE.md",
-    "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
-  },
-  {
-    "name": "objc2-media-toolbox",
-    "version": "0.3.2",
-    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
-    "manifest_sha256": "4f386856f2e8fa5a7c2b64bb7187f494392ec21199301cb883dd101fc2803646",
-    "statement": "packaging/licenses/objc2-LICENSE.md",
-    "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
-  },
-  {
     "name": "objc2-metal",
     "version": "0.3.2",
     "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
@@ -436,10 +372,10 @@
     "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
   },
   {
-    "name": "objc2-quartz-core",
+    "name": "objc2-screen-capture-kit",
     "version": "0.3.2",
     "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
-    "manifest_sha256": "7af27150fadd5ac0b3e86ec173b4e3e2b0dd42d614de963a0c9f0bf55cc7b4d9",
+    "manifest_sha256": "41ec980d3c2b4d68e7cab2cad31c54131610be26dff48ced2e62aa4a8201bc9e",
     "statement": "packaging/licenses/objc2-LICENSE.md",
     "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
   }

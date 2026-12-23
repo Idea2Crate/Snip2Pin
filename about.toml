@@ -16,10 +16,6 @@ checksum = "27ebda9d51f0a56b7e281ccd8230a27236dcb51c05f64b07869ecf6e965d68b0"
 path = "THIRDPARTYNOTICES"
 checksum = "943312cc53d8eb84176f7b2a62568bf4fa0d9cf9d66713d7b0cafae0b2086f40"
 
-# Mozilla trust-store data used only by the desktop OCR model downloader.
-[webpki-roots]
-accepted = ["CDLA-Permissive-2.0"]
-
 # 只取 winit 根目录的许可，避免重复收录其 dpi 子目录中的相同文件。
 [winit.clarify]
 license = "Apache-2.0"

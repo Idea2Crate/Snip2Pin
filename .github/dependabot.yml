@@ -6,8 +6,8 @@ updates:
       interval: weekly
     open-pull-requests-limit: 3
     commit-message:
-      prefix: chore
-      include: scope
+      # 末尾空格避免 Dependabot 在声明后再加冒号。
+      prefix: "chore(deps): [AI-Assisted: no] "
     groups:
       gui:
         patterns: [eframe, egui, egui-winit]
@@ -19,5 +19,4 @@ updates:
       interval: weekly
     open-pull-requests-limit: 3
     commit-message:
-      prefix: ci
-      include: scope
+      prefix: "ci(deps): [AI-Assisted: no] "

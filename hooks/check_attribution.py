@@ -1,4 +1,4 @@
-"""用 Git 解析尾注，核对 PR、分支提交和合并后的 main 提交。"""
+"""核对 PR、分支提交和合并后的 main 提交中的协作署名。"""
 
 import json
 import re
@@ -8,10 +8,17 @@ from pathlib import Path
 
 NAME = r"[^\s<>()]+(?: [^\s<>()]+)*"
 CREDIT = re.compile(rf"Co-authored-by: {NAME} \({NAME}\) <[^<>\s@]+@[^<>\s@]+>")
+DEPENDABOT_EMAIL = "49699333+dependabot[bot]@users.noreply.github.com"
+DEPENDABOT_TITLE = re.compile(r"(?:chore|ci)\(deps\): \[AI-Assisted: no\] \S")
 
 
-def credits(source, trailers):
+def credits(source, trailers, *, title="", dependabot=False):
     lines = trailers.splitlines()
+    # Dependabot 的 commit-message.prefix 同时写入提交主题和 PR 标题。
+    if DEPENDABOT_TITLE.match(title):
+        if not dependabot:
+            raise SystemExit(f"{source} 只有 Dependabot 可以用标题声明无 AI 参与。")
+        lines.append("AI-Assisted: no")
     authors = {line for line in lines if CREDIT.fullmatch(line)}
     if "AI-Assisted: no" in lines:
         if authors:
@@ -25,21 +32,23 @@ def credits(source, trailers):
 
 def check(event):
     pr = event.get("pull_request")
+    bot_pr = pr is not None and pr["user"]["login"] == "dependabot[bot]"
     if pr:
         base, head = pr["base"]["sha"], pr["head"]["sha"]
     else:
         base, head = event["before"], event["after"]
 
     history = subprocess.check_output(
-        ["git", "log", "-z", "--format=%h%n%(trailers:only,unfold)", f"{base}..{head}"],
+        ["git", "log", "-z", "--format=%h%n%ae%n%s%n%(trailers:only,unfold)", f"{base}..{head}"],
         text=True,
     )
     if not history:
         raise SystemExit("没有可检查的提交。")
     authors = set()
     for entry in history.rstrip("\0").split("\0"):
-        commit, _, trailers = entry.partition("\n")
-        authors.update(credits(commit, trailers))
+        commit, email, title, trailers = entry.split("\n", 3)
+        bot_commit = email == DEPENDABOT_EMAIL and (not pr or bot_pr)
+        authors.update(credits(commit, trailers, title=title, dependabot=bot_commit))
 
     if pr:
         trailers = subprocess.check_output(
@@ -47,7 +56,8 @@ def check(event):
             input=(pr["body"] or "").replace("\r\n", "\n"),
             text=True,
         )
-        if not authors.issubset(credits("PR", trailers)):
+        pr_authors = credits("PR", trailers, title=pr["title"], dependabot=bot_pr)
+        if not authors.issubset(pr_authors):
             raise SystemExit("请在 PR 末尾保留分支提交中的所有工具和模型署名。")
 
 
