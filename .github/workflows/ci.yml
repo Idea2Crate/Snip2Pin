@@ -189,7 +189,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           desktop: 'false'
-      - name: 验证 WebAssembly 共享界面（不调用桌面和系统服务）
+      - name: 检查 WebAssembly 应用、共享库和测试目标
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo clippy --locked --package snip2pin --bin snip2pin --target wasm32-unknown-unknown -- -D warnings
+          cargo clippy --locked --package snip2pin --all-targets --target wasm32-unknown-unknown -- -D warnings
