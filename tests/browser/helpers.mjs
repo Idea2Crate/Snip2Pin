@@ -169,12 +169,15 @@ export async function waitForCapture(target) {
     getComputedStyle(document.querySelector(selector)).cursor === 'crosshair', clientFor(target.frame).canvas);
 }
 
-export async function drag(page, from, to, beforeRelease) {
+export async function drag(page, from, to, waitForPointer) {
   await page.mouse.move(...from);
+  const hover = await waitForPointer?.(from);
   await page.mouse.down();
   try {
+    // Give egui a frame for the press before moving away from the drag target.
+    await waitForPointer?.(from, hover.frame);
     await page.mouse.move(...to, {steps: 12});
-    return await beforeRelease?.();
+    await waitForPointer?.(to);
   } finally {
     await page.mouse.up();
   }

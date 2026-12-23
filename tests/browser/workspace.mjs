@@ -42,10 +42,10 @@ try {
   const [left, top] = notes.main.bounds;
   const start = [canvas.x + left + 80, canvas.y + top + 11];
   const dropX = start[0] - 335;
-  // Releasing capture can send pointerleave before the worker paints the final drag frame.
-  await drag(page, start, [dropX, start[1]], () =>
-    notes.frame.waitForSnapshot(({pointer, zoom_factor: zoom}) =>
-      pointer && Math.abs(canvas.x + pointer.position[0] * zoom - dropX) <= 1));
+  // Wait for the worker to paint the drop before pointerleave.
+  await drag(page, start, [dropX, start[1]], ([x], after = -1) =>
+    notes.frame.waitForSnapshot(({frame, pointer, zoom_factor: zoom}) =>
+      frame > after && pointer && Math.abs(canvas.x + pointer.position[0] * zoom - x) <= 1));
   const moved = (await notes.frame.snapshot()).windows.find(window => window.id === notes.main.id);
   assert.ok(moved && moved.bounds[0] < left - 100, 'Notes moves independently on the desktop');
   const editor = await waitForKey(notes.frame, 'NoteText');
