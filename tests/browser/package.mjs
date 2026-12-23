@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {assertClipboardIsolated, copyPinText, demoUrl, drag, inspect, launchBrowser, openDesktopApp, openVirtualDesktopPage, waitForCapture, waitForKey, waitForPin} from './helpers.mjs';
+import {assertClipboardIsolated, copyPinText, demoUrl, drag, inspect, launchBrowser, openVirtualDesktopPage, waitForCapture, waitForDesktopApp, waitForKey, waitForPin} from './helpers.mjs';
 
 const url = demoUrl();
 const locale = 'en-US';
@@ -11,7 +11,7 @@ try {
     if (new URL(request.url()).pathname.endsWith('.wasm')) wasmRequests++;
   });
   await openVirtualDesktopPage(page, url);
-  const demo = await openDesktopApp(page, 'io.github.snip2pin.snip2pin');
+  const demo = await waitForDesktopApp(page, 'io.github.snip2pin.snip2pin');
   const {frame} = demo;
   const desktop = await inspect(frame);
   const heading = await (await waitForKey(frame, 'Heading')).read();
@@ -33,7 +33,7 @@ try {
   await copyPinText(frame);
   assert.equal(wasmRequests, 1, 'the OCR Worker reuses the compiled app module');
   await assertClipboardIsolated(frame);
-  console.log('PASS: the Snip2Pin package pins a screenshot and recognizes text using its bundled OCR model');
+  console.log('PASS: Snip2Pin opens automatically, pins a screenshot and recognizes text using its bundled OCR model');
 } finally {
   await browser.close();
 }

@@ -74,8 +74,7 @@ export async function waitForDemo(page) {
   return page;
 }
 
-export async function openDesktopApp(page, id) {
-  await page.locator(`#dock button[data-app-id="${id}"]`).click();
+export async function waitForDesktopApp(page, id) {
   const frame = new VirtualDesktopPage(page, {canvas: `canvas.app-surface[data-app-id="${id}"]`});
   await frame.ready();
   await page.waitForFunction(selector =>
