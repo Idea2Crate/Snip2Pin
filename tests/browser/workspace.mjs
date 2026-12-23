@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {translations} from './i18n.mjs';
-import {assertClipboardIsolated, checkLicenseLinks, copyPinText, demoUrl, drag, inspect, launchBrowser, openDesktopApp, openVirtualDesktopPage, resetDemo, settle, waitForCapture, waitForKey, waitForPin} from './helpers.mjs';
+import {assertClipboardIsolated, checkLicenseLinks, copyPinText, demoUrl, drag, inspect, launchBrowser, openVirtualDesktopPage, resetDemo, settle, waitForCapture, waitForDesktopApp, waitForKey, waitForPin} from './helpers.mjs';
 
 const bundle = process.env.SNIP2PIN_BUNDLE;
 const site = process.argv.includes('--site');
@@ -36,7 +36,8 @@ try {
     await page.keyboard.press('Escape');
   }
 
-  const notes = await openDesktopApp(page, notesId);
+  await page.locator(`#dock button[data-app-id="${notesId}"]`).click();
+  const notes = await waitForDesktopApp(page, notesId);
   const canvas = await notes.frame.surface().boundingBox();
   const [left, top] = notes.main.bounds;
   const start = [canvas.x + left + 80, canvas.y + top + 11];
@@ -62,7 +63,8 @@ try {
     return image.getAttribute('src');
   });
   assert.match(packageIcon, site ? /\/icon\.png$/ : /^blob:/);
-  const snip = await openDesktopApp(page, snipId);
+  await dockSnip.click();
+  const snip = await waitForDesktopApp(page, snipId);
   const {main} = snip;
   assert.notEqual(await notes.frame.address(), await snip.frame.address());
   assert.equal(await page.locator('iframe').count(), 0);

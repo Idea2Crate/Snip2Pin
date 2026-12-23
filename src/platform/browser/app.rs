@@ -8,7 +8,7 @@ use snip2pin::{
     i18n::{Locale, Text},
     pin,
     settings::Preferences,
-    ui::{launcher, pin as pin_view, shortcut},
+    ui::{launcher, pin as pin_view, shortcut, style::LAUNCHER},
 };
 mod capture;
 mod editor;
@@ -81,6 +81,7 @@ impl BrowserHost {
         });
         let launcher =
             crate::app::initialize_ui(ctx, Preferences::defaults_for(ctx.os()), system_locale);
+        ctx.all_styles_mut(|style| style.spacing.default_area_size = LAUNCHER.window.into());
         Self {
             session: AppSession::new(launcher, None),
             capture_phase: CapturePhase::Idle,

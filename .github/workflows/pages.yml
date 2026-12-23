@@ -50,7 +50,7 @@ jobs:
           archive="$RUNNER_TEMP/i2app-v${version}-x86_64-unknown-linux-gnu.tar.gz"
           curl --fail --location --silent --show-error --retry 3 --output "$archive" \
             "https://github.com/Idea2Crate/Idea2Crate/releases/download/v${version}/${archive##*/}"
-          printf '%s  %s\n' '917334c910fdbde71f303ee80bbfbe7a280960e8ca69a83b4e45ac99bfa6cd0c' "$archive" | sha256sum --check --strict
+          printf '%s  %s\n' '7475d565147eb1ecf980c72579354405d4999b0866535dcf4458f100a7a31ba4' "$archive" | sha256sum --check --strict
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           cli="$RUNNER_TEMP/virtual-desktop/bin/i2app"
           test "$("$cli" --version)" = "i2app $version"

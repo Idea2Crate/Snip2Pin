@@ -73,7 +73,8 @@ CI 对 PR、`main` 推送和手动验证运行，取消同一分支的过期检�
 CI 在四种原生 runner 上用 `cargo xtask check-unverified` 验证包结构、完整性和 `--version`。
 macOS 日常检查使用 ad-hoc 签名，清单标为 `adhoc`，只能用于验证，不能用于发版。
 
-WASM 检查编译共享 UI 和网页入口。`cargo test --workspace` 直接驱动网页宿主的 Rust 界面，
+WASM CI 用 Clippy 检查应用、共享库和所有测试目标。涉及文件读写的设置测试只在原生平台运行。
+`cargo test --workspace` 直接驱动网页宿主的 Rust 界面，
 验证焦点、菜单、快捷键录制、晚到截图结果、锁定与主题变化。跨端改动还需验证各宿主的实际事件流。
 通用观察与内存测试环境由 [Idea2Crate Virtual Desktop](https://github.com/Idea2Crate/Idea2Crate)
 提供。本地与 CI 都按 `Cargo.toml` 的 `rev` 和 `Cargo.lock` 固定 Rust 依赖。联调时可用
@@ -111,7 +112,7 @@ rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version "$(cargo xtask wasm-bindgen-version)" --locked
 ```
 
-在线桌面和本地 `i2app run` 的操作相同。从 Dock 打开记事本和 Snip2Pin，首次截图时允许应用截取虚拟桌面。
+在线演示和下方传入应用包的 `i2app run` 都会自动打开 Snip2Pin。首次截图时允许应用截取虚拟桌面。
 点击桌面版本号查看下载和许可。桌面跟随浏览器语言，Snip2Pin 的语言设置立即应用于应用界面。
 演示快捷键跟随浏览器所在平台，例如 macOS 使用 Command+Shift+2。
 读取截图时可再次点击截图按钮取消，贴图列表暂时不可操作。框选时可点击「取消截图」。
@@ -154,7 +155,7 @@ VIRTUAL_DESKTOP_CLI="$desktop_cli" cargo xtask preview-package
 "$desktop_cli" run target/wasm32-unknown-unknown/web/snip2pin.i2app -p 0 --no-system-clipboard
 ```
 
-打开终端打印的地址。用发行版 CLI 启动时，可从 Dock 打开记事本，输入几行文字，再打开 Snip2Pin，允许它截取虚拟桌面并框选文字。OCR 直接使用包内模型。
+打开终端打印的地址。从 Dock 启动记事本，输入几行文字，再切回 Snip2Pin 框选文字。OCR 直接使用包内模型。
 也可以把 `snip2pin.i2app` 拖入已打开的虚拟桌面。切换图标时，桌面和 Dock 会同步更新。
 
 ### 本地浏览器回归
@@ -187,7 +188,7 @@ VIRTUAL_DESKTOP_URL=http://127.0.0.1:8767/ node tests/browser/workspace.mjs --si
 VIRTUAL_DESKTOP_URL=http://127.0.0.1:8766/ npm test --prefix tests/browser
 ```
 
-桌面测试覆盖下载和许可链接、随包 OCR、跨应用截图和鼠标穿透。独立页面覆盖单应用操作、异常恢复和键盘导航。
+桌面测试先在未点击 Dock 时检查主页能否自动打开和内容区尺寸，再验证下载和许可链接、随包 OCR、跨应用截图和鼠标穿透。独立页面覆盖单应用操作、异常恢复和键盘导航。
 要验证临时安装，停止 8767 端口的静态服务，在同一端口启动未安装 Snip2Pin 的桌面。
 添加 `--no-system-clipboard` 将复制操作限定在测试页面内。Virtual Desktop 会加载 CLI 同目录下
 `apps/` 中的 Notes，也可把 Notes 包作为参数传给 `run`。
