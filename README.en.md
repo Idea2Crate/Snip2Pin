@@ -1,14 +1,14 @@
 # Snip2Pin
 
-[简体中文](README.md) · [Download stable](https://github.com/Idea2Crate/Snip2Pin/releases/latest) · [All releases and prereleases](https://github.com/Idea2Crate/Snip2Pin/releases) · [Try the demo](https://idea2crate.github.io/Snip2Pin/)
+[简体中文](README.md) · [Demo](https://idea2crate.github.io/Snip2Pin/) · [Stable](https://github.com/Idea2Crate/Snip2Pin/releases/latest) · [Releases](https://github.com/Idea2Crate/Snip2Pin/releases)
 
-[![CI](https://img.shields.io/github/actions/workflow/status/Idea2Crate/Snip2Pin/ci.yml?branch=main&label=CI)](https://github.com/Idea2Crate/Snip2Pin/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/Idea2Crate/Snip2Pin)](LICENSE) [![Rust 1.95+](https://img.shields.io/badge/Rust-1.95%2B-b7410e?logo=rust)](Cargo.toml) [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-2563eb)](#install)
+**Drag to capture. Release to pin.** Snip2Pin keeps the image where you captured it and copies it to the clipboard on macOS, Windows and Linux.
 
-**Drag to capture. Release to pin.** Snip2Pin keeps the image where you captured it and copies it to the clipboard on macOS, Windows and Linux. Drag a budget snapshot to one side to compare the numbers as you edit.
+| [Check costs](#try-it-in-your-browser) | [Review code](#edit-a-pin) | [Copy tasks](#recognize-text) |
+| :---: | :---: | :---: |
+| [![The updated budget is ¥680. The pin still shows ¥800.](assets/readme/compare.webp)](assets/readme/compare.webp) | [![A red arrow points to the free shipping condition in the code.](assets/readme/mark-code.webp)](assets/readme/mark-code.webp) | [![Two selected lines from the pin pasted into Notes.](assets/readme/extract-tasks.webp)](assets/readme/extract-tasks.webp) |
 
-[![The updated budget on the left is ¥680. The pin on the right still shows ¥800.](assets/readme/compare.webp)](assets/readme/compare.webp)
-
-[Watch the six-second capture and drag sequence](assets/readme/capture-and-pin.webp). Both images use fictional data in the live browser demo.
+[Watch the six-second capture and drag sequence](assets/readme/capture-and-pin.webp). Click a heading for instructions or an image to enlarge it. The demo uses fictional data.
 
 ## Try it in your browser
 
@@ -64,7 +64,7 @@ If Snip2Pin is already allowed but reopening it after an update does not restore
 | Resize | Use the native window edges, wheel or pinch |
 | Flip | Choose horizontal or vertical flip under Other actions in the context menu |
 | Copy, cut and paste | Use the context menu or shortcuts on the whole image. Paste lands near the copied pin. The first paste after a cut returns to the original position |
-| Copy text from an image | Choose **Copy Text from Image** under **Other actions** to copy all recognized text. Hold Option or Alt to drag across characters, double-click a word, or triple-click a line, then press Command+C or Ctrl+C. Locked pins support direct selection |
+| Copy text from an image | Right-click and choose **Other actions → Copy Text from Image** to copy everything, or [select just a few lines](#recognize-text) |
 | Crop and annotate | Focus a pin and press E, or use Edit in the context menu or Home list |
 | Lock | Use the context menu or home list to prevent moving, resizing, cutting and closing |
 | Locate, rename and reorder | Locate a pin in the Home list. Double-click its name to edit. Drag the left handle to reorder |
@@ -78,6 +78,8 @@ After leaving the text box, press Enter to finish editing the pin or Esc to canc
 When you copy and paste an entire pin within the same session, its marks stay editable.
 
 ### Recognize text
+
+Hold Option on Mac or Alt on other systems and drag to select text. Double-click for a word or triple-click for a line. Press Command+C or Ctrl+C, then paste into your checklist. On locked pins, select text without holding a key.
 
 Chinese and English text recognition runs locally. Desktop builds preload the bundled models at launch and work offline from the first capture. You can still select the original text after annotating a pin. Cropping limits selection to the visible area. If recognition fails, choose **Retry Text Recognition** under **Other actions** on the same pin.
 
@@ -111,6 +113,8 @@ Images stay in memory. There is no upload or capture history. The OS manages the
 </details>
 
 ## Development
+
+[![CI](https://img.shields.io/github/actions/workflow/status/Idea2Crate/Snip2Pin/ci.yml?branch=main&label=CI)](https://github.com/Idea2Crate/Snip2Pin/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/Idea2Crate/Snip2Pin)](LICENSE) [![Rust 1.95+](https://img.shields.io/badge/Rust-1.95%2B-b7410e?logo=rust)](Cargo.toml) [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-2563eb)](#install)
 
 The native app uses Rust and egui/eframe. Install [Rust](https://rustup.rs/), [Git LFS](https://git-lfs.com/) and the [platform dependencies](CONTRIBUTING.md#本地构建). The repository pins its toolchain in `rust-toolchain.toml`.
 

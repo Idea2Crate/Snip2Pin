@@ -66,7 +66,7 @@ pub fn release_notes(version: &str) -> Result<String> {
     }
     // GitHub renders the draft outside docs/releases/, so link to the tagged file.
     let english = format!("docs/releases/{version}.en.md");
-    read(&english, &[])?;
+    read(&english, &[&format!("{version}.md"), "../../README.en.md"])?;
     let url = format!("{repository}/blob/v{version}/{english}");
     read(&format!("docs/releases/{version}.md"), &[&url])
 }
@@ -284,7 +284,7 @@ pub fn publish(
         return Err("publication is restricted to the manually approved GitHub workflow".into());
     }
     let data = verify_release(directory, version, revision, distribution)?;
-    preflight(version, revision)?;
+    let source_notes = preflight(version, revision)?;
     check_run(run_id)?;
     let tag = format!("v{version}");
     let candidates = Path::new(".build/candidate-provenance").join(run_id);
@@ -338,7 +338,11 @@ pub fn publish(
     }
     let notes = draft["body"]
         .as_str()
-        .ok_or("missing draft release notes")?;
+        .ok_or("missing draft release notes")?
+        .replace("\r\n", "\n");
+    if !notes.contains(source_notes.replace("\r\n", "\n").trim()) {
+        return Err("draft is missing the reviewed release notes for this version".into());
+    }
     if distribution == Distribution::Unverified && !notes.contains(UNVERIFIED_NOTICE) {
         return Err("unverified release must retain its bilingual trust/permission notice".into());
     }

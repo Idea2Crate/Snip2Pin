@@ -324,9 +324,9 @@ UPX 等压缩壳掩盖体积，也不牺牲启动速度、可访问性或必要�
 
 仅在用户明确要求发版后执行本节及后续步骤。以下命令是操作手册，不是授权。
 
-1. 建立版本 PR，更新 `Cargo.toml` 和 `Cargo.lock`。手写 `docs/releases/VERSION.md` 和 `VERSION.en.md`，说明用户能看到的变化以及迁移方法。中文正文会直接用于 GitHub Release，请用完整的 `https://github.com/Idea2Crate/Snip2Pin/blob/vVERSION/docs/releases/VERSION.en.md` 链接到英文说明。
+1. 建立版本 PR，更新 `Cargo.toml` 和 `Cargo.lock`。手写 `docs/releases/VERSION.md` 和 `VERSION.en.md`，说明用户能看到的变化以及迁移方法。中文正文会直接用于 GitHub Release，请用完整的 `https://github.com/Idea2Crate/Snip2Pin/blob/vVERSION/docs/releases/VERSION.en.md` 链接到英文说明。英文说明用相对路径链接到 `VERSION.md` 和 `../../README.en.md`。
 2. 对照上一版，每次都核对[中文指南](../README.md)、[英文指南](../README.en.md)和演示。安装、权限、快捷键、识字或平台行为有变化时，同步更新两份指南和相关文档。仅版本号变化时保留准确的用法和配图。把实测结果和无需改动的理由写在同一条验收评论里。
-   `cargo xtask lint` 和发版预检都会核对双语指南的语言切换、演示和下载入口，确认两份说明非空且中文说明链接到同版本英文说明。Pages 另行验证实际导出页面上的链接和交互。
+   `cargo xtask lint` 和发版预检都会核对双语指南的语言切换、演示和下载入口，确认两份说明非空、互相链接到同一版。Pages 另行验证实际导出页面上的链接和交互。
 3. 合并后记下完整 SHA，等待该提交的主线 CI 通过。可使用 push 或在 main 上手动触发的 CI，不能用 PR 检查替代。
 4. 按许可证核查依赖和字体/图标的第三方声明，确保发行物包含所需许可文本。
 5. 默认选择 `unverified`。只在本仓库的 `release` 环境配置下节的两项 macOS 发行凭据。
@@ -569,7 +569,7 @@ run ID、与草稿一致的 `distribution`，以及 `publish VERSION` 验收确�
 时间戳和公证，模式不一致或混用即失败。随后冻结通过验证的文件。`release` Environment
 等待维护者批准。草稿上传和发布前复核共用同一份附件清单。发布任务用 GitHub 返回的 SHA-256 对照已通过原生校验的文件，
 全部一致后按已核对的草稿 ID 发布。资产缺失、重复、未上传完毕或哈希不符时停止。
-草稿须保留从同一份清单生成的下载链接及版本指南。
+草稿须保留源提交中已评审的发布说明，以及从同一份清单生成的下载链接和版本指南。可在正文前后补充说明。
 本次通过后不重新构建；tag 指向同一个源提交，发布后不能重写或删除版本 tag。
 
 `release` Environment 只允许 main 手动任务，要求维护者批准；单人维护允许本人批准

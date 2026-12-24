@@ -1,14 +1,14 @@
-# Snip2Pin · 截图置顶
+# Snip2Pin
 
-[English](README.en.md) · [下载稳定版](https://github.com/Idea2Crate/Snip2Pin/releases/latest) · [全部版本与预发布](https://github.com/Idea2Crate/Snip2Pin/releases) · [在线体验](https://idea2crate.github.io/Snip2Pin/)
+[English](README.en.md) · [在线演示](https://idea2crate.github.io/Snip2Pin/) · [稳定版](https://github.com/Idea2Crate/Snip2Pin/releases/latest) · [全部版本](https://github.com/Idea2Crate/Snip2Pin/releases)
 
-[![CI](https://img.shields.io/github/actions/workflow/status/Idea2Crate/Snip2Pin/ci.yml?branch=main&label=CI)](https://github.com/Idea2Crate/Snip2Pin/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/Idea2Crate/Snip2Pin)](LICENSE) [![Rust 1.95+](https://img.shields.io/badge/Rust-1.95%2B-b7410e?logo=rust)](Cargo.toml) [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-2563eb)](#安装)
+**框选截图，松手就能在原处置顶。** Snip2Pin 同时把截图复制到剪贴板。支持 macOS、Windows 和 Linux。
 
-**框选一块屏幕，松手就能贴在原处。** Snip2Pin 同时把截图复制到剪贴板。把预算初稿拖到一旁，修改原文时就能对照新旧数字。支持 macOS、Windows 和 Linux。
+| [对照预算](#在浏览器里试一遍) | [标注代码](#编辑贴图) | [提取待办](#识别文字) |
+| :---: | :---: | :---: |
+| [![左侧预算已改为 680 元，右侧贴图保留原来的 800 元](assets/readme/compare.webp)](assets/readme/compare.webp) | [![编辑器里的红箭头标出了免运费条件](assets/readme/mark-code.webp)](assets/readme/mark-code.webp) | [![贴图中选中的两行待办已粘贴到左侧记事本](assets/readme/extract-tasks.webp)](assets/readme/extract-tasks.webp) |
 
-[![左侧记事本里的预算已改为 680 元，右侧贴图仍保留原来的 800 元](assets/readme/compare.webp)](assets/readme/compare.webp)
-
-[看 6 秒动图，了解如何框选、原位贴图和拖动](assets/readme/capture-and-pin.webp) · 图像取自实际运行的网页演示，数据为虚构样例。
+[看 6 秒动图，了解如何框选和拖动贴图](assets/readme/capture-and-pin.webp) · 点标题看用法，点图放大。图片来自网页演示，使用虚构数据。
 
 ## 在浏览器里试一遍
 
@@ -64,7 +64,7 @@ macOS 首次截图时，按提示点击「打开授权设置」，允许 Snip2Pi
 | 缩放 | 使用系统原生边缘缩放，也可用滚轮、触摸板捏合缩放 |
 | 翻转 | 右键菜单「其他操作」中水平／垂直翻转 |
 | 复制、剪切、粘贴 | 用右键菜单或快捷键操作整图。复制后在原位附近粘贴，剪切后首次粘贴回原位 |
-| 复制图中文字 | 在右键菜单「其他操作」中选择「复制图中文字」，可复制全部识别文字。按住 Option／Alt 可按字符拖选、双击选词或三击选中一行，再按 Command+C／Ctrl+C 复制。锁定贴图后可直接选字 |
+| 复制图中文字 | 右键选择「其他操作」→「复制图中文字」复制全文。只要其中几行时可[拖选文字](#识别文字) |
 | 裁剪、标记 | 聚焦贴图按 E，或从右键菜单、主页列表进入 |
 | 锁定 | 右键菜单或主页列表锁定，锁定后无法移动、缩放、剪切或关闭 |
 | 定位、命名与排序 | 在主页列表中定位贴图，双击名称编辑，拖动左侧手柄排序 |
@@ -78,6 +78,8 @@ macOS 首次截图时，按提示点击「打开授权设置」，允许 Snip2Pi
 在同一次运行中复制、粘贴整张贴图，标记仍可编辑。
 
 ### 识别文字
+
+按住 Option（Mac）或 Alt 拖选文字，双击选词，三击选中一行。按 ⌘C 或 Ctrl+C 复制，再粘贴到清单里。锁定的贴图可以直接选字。
 
 中英文识别在本机完成。桌面版启动时在后台加载随包模型，首次截图即可离线识别。添加标注后仍可选取原图文字，裁剪后只能选取可见部分。识别失败时，可在原贴图的「其他操作」中选择「重试文字识别」。
 
@@ -111,6 +113,8 @@ macOS 首次截图时，按提示点击「打开授权设置」，允许 Snip2Pi
 </details>
 
 ## 开发
+
+[![CI](https://img.shields.io/github/actions/workflow/status/Idea2Crate/Snip2Pin/ci.yml?branch=main&label=CI)](https://github.com/Idea2Crate/Snip2Pin/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/Idea2Crate/Snip2Pin)](LICENSE) [![Rust 1.95+](https://img.shields.io/badge/Rust-1.95%2B-b7410e?logo=rust)](Cargo.toml) [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-2563eb)](#安装)
 
 原生窗口使用 Rust 和 egui/eframe，不依赖 WebView。安装 [Rust](https://rustup.rs/)、[Git LFS](https://git-lfs.com/) 及[平台构建依赖](CONTRIBUTING.md#本地构建)后，可从源码启动。工具链由 `rust-toolchain.toml` 固定。
 
