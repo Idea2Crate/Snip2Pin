@@ -100,11 +100,11 @@ pub fn site(standalone: bool) -> Result {
         let [label, label_zh] = i18n::labels("DemoThirdPartyLicenses")?;
         let mut export = Command::new(&desktop_cli);
         export.arg("export-site");
-        let download = "https://github.com/Idea2Crate/Snip2Pin/releases/latest";
+        let releases = format!("https://github.com/{}/releases", crate::release::REPOSITORY);
         if standalone {
             export
                 .arg(wasm)
-                .args(["--name", "Snip2Pin", "--download", download])
+                .args(["--name", "Snip2Pin", "--download", &releases])
                 .args(["--wasm-bindgen-version", &wasm_bindgen_version()?])
                 .args(["--copy", &format!("assets/{0}:{0}", ocr::DIRECTORY)]);
         } else {
@@ -112,7 +112,13 @@ pub fn site(standalone: bool) -> Result {
             export
                 .args(["--desktop", "--no-system-clipboard"])
                 .arg(bundle)
-                .args(["--link", "Download Snip2Pin|下载 Snip2Pin", download]);
+                .args([
+                    "--link",
+                    "All releases and prereleases|全部版本与预发布",
+                    &releases,
+                ])
+                .args(["--link", "Download stable|下载稳定版"])
+                .arg(format!("{releases}/latest"));
         }
         execute(
             export

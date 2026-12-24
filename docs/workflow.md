@@ -6,6 +6,8 @@ Snip2Pin 使用短分支、PR 和三平台检查，只有用户明确要求时�
 取得 Developer ID、公证凭据和 Authenticode 证书后可显式选择 `signed`。本地开发身份只留在本机。
 项目采用 MIT 许可证。贡献规范见 [AGENTS.md](../AGENTS.md)，产品范围和实现约束见 [项目说明](project.md)。
 
+[日常检查](#统一验证) · [演示与浏览器测试](#github-pages-交互演示) · [准备发版](#发版前准备) · [候选包](#构建候选包) · [安装验收](#安装与交互验收) · [公开发布](#草稿与正式发布) · [恢复](#失败与恢复)
+
 ## 日常开发
 
 1. 明确用户要完成的操作及验收标准。较大功能先开 Issue，小修复直接在 PR 描述。
@@ -112,8 +114,9 @@ rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version "$(cargo xtask wasm-bindgen-version)" --locked
 ```
 
-在线演示和下方传入应用包的 `i2app run` 都会自动打开 Snip2Pin。首次截图时允许应用截取虚拟桌面。
-点击桌面版本号查看下载和许可。桌面跟随浏览器语言，Snip2Pin 的语言设置立即应用于应用界面。
+[在线演示](https://idea2crate.github.io/Snip2Pin/)和下方传入应用包的 `i2app run` 都会自动打开 Snip2Pin。按[试用步骤](../README.md#在浏览器里试一遍)完成一次跨应用截图和文字粘贴。
+点击桌面版本号可查看全部版本、单独下载稳定版或阅读许可。独立页面的下载按钮指向全部版本，启动失败时仍可打开。
+桌面跟随浏览器语言，Snip2Pin 的语言设置立即应用于应用界面。
 演示快捷键跟随浏览器所在平台，例如 macOS 使用 Command+Shift+2。
 读取截图时可再次点击截图按钮取消，贴图列表暂时不可操作。框选时可点击「取消截图」。
 画布尺寸或像素密度变化、读取失败或超时都会结束本次截图，保留已有贴图和剪贴板，并丢弃迟到的画面。
@@ -321,12 +324,12 @@ UPX 等压缩壳掩盖体积，也不牺牲启动速度、可访问性或必要�
 
 仅在用户明确要求发版后执行本节及后续步骤。以下命令是操作手册，不是授权。
 
-1. 建立版本 PR，更新 `Cargo.toml` 和 `Cargo.lock`。在 `docs/releases/VERSION.md` 编写中文发布说明，链接同目录的 `VERSION.en.md` 英文说明。同步记录破坏性变化。
-2. 合并 PR，等待该 main 提交的全部 CI 通过（自动 push 或 main 上手动触发的 CI 均可，
-   PR 检查不能代替），记下完整 SHA。发布说明放在已提交的
-   文件中，例如本次发版专用 `docs/releases/VERSION.md`；不保留空白模板或虚构版本。
-3. 按许可证核查依赖和字体/图标的第三方声明，确保发行物包含所需许可文本。
-4. 默认选择 `unverified`。只在本仓库的 `release` 环境配置下节的两项 macOS 发行凭据。
+1. 建立版本 PR，更新 `Cargo.toml` 和 `Cargo.lock`。手写 `docs/releases/VERSION.md` 和 `VERSION.en.md`，说明用户能看到的变化以及迁移方法。中文正文会直接用于 GitHub Release，请用完整的 `https://github.com/Idea2Crate/Snip2Pin/blob/vVERSION/docs/releases/VERSION.en.md` 链接到英文说明。
+2. 对照上一版，每次都核对[中文指南](../README.md)、[英文指南](../README.en.md)和演示。安装、权限、快捷键、识字或平台行为有变化时，同步更新两份指南和相关文档。仅版本号变化时保留准确的用法和配图。把实测结果和无需改动的理由写在同一条验收评论里。
+   `cargo xtask lint` 和发版预检都会核对双语指南的语言切换、演示和下载入口，确认两份说明非空且中文说明链接到同版本英文说明。Pages 另行验证实际导出页面上的链接和交互。
+3. 合并后记下完整 SHA，等待该提交的主线 CI 通过。可使用 push 或在 main 上手动触发的 CI，不能用 PR 检查替代。
+4. 按许可证核查依赖和字体/图标的第三方声明，确保发行物包含所需许可文本。
+5. 默认选择 `unverified`。只在本仓库的 `release` 环境配置下节的两项 macOS 发行凭据。
    凭据缺失或证书不符时停止，不能退回 ad-hoc。选择 `signed` 还需 Apple Developer Program
    会员和对应的正式凭据。
 
@@ -411,8 +414,7 @@ GitHub 对相较默认分支存在工作流差异的目标提交有[额外权限
 
 手动运行已有的 **Manage release packages (manual)**（`publish.yml`），选择 `main`，
 `operation` 选择 `prepare`（默认），填写版本、完整源 SHA、
-上一节成功的候选构建 run ID 和 `distribution`（默认 `unverified`）。所选源提交必须已包含本流程及对应的
-`docs/releases/VERSION.md` 发布说明。校验任务不读取签名秘密，先检查来源、确切提交
+上一节成功的候选构建 run ID 和 `distribution`（默认 `unverified`）。源提交须包含本流程和[同版本的双语发布说明](#发版前准备)。校验任务不读取签名秘密，先检查来源、确切提交
 的成功 CI、四个原始候选包的版本和哈希，并重新审计依赖。
 
 准备和公开时，指定的源提交须与手动运行工作流时的 main 提交一致。
@@ -554,10 +556,11 @@ cargo xtask verify-release VERSION FULL_SHA dist/final signed
 单个平台归档可用 `cargo xtask verify DIR` 校验目录中已有清单对应的文件。使用本机备用签名入口且已完成安装验收时，才运行：
 
 ```sh
-cargo xtask stage VERSION FULL_SHA dist/final docs/releases/VERSION.md signed --confirm
+cargo xtask stage VERSION FULL_SHA dist/final signed --confirm
 ```
 
-只有这个显式命令才创建 Draft Release；它要求四个目标齐全、版本和提交一致、哈希
+`stage` 直接使用预检读到的本版中文发布说明，旧命令中的说明文件参数已删除。
+只有这个显式命令才创建 Draft Release。它要求四个目标齐全、版本和提交一致、哈希
 正确、CI 通过且版本未使用。不存在完整产物或真实验收结果时，不运行它。
 
 再次手动运行 **Manage release packages (manual)**，`operation` 选择 `publish`，填写版本、完整 SHA、成功候选构建

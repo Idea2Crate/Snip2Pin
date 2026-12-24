@@ -44,7 +44,34 @@ fn api(path: &str) -> Result<Value> {
     )?)?)
 }
 
-pub fn preflight(version: &str, expected_revision: &str) -> Result {
+pub fn release_notes(version: &str) -> Result<String> {
+    let read = |path: &str, links: &[&str]| -> Result<String> {
+        let text = std::fs::read_to_string(path).map_err(|err| format!("{path}: {err}"))?;
+        if text.trim().is_empty() {
+            return Err(format!("{path} is empty").into());
+        }
+        for link in links {
+            if !text.contains(&format!("]({link})")) {
+                return Err(format!("{path} is missing a link to {link}").into());
+            }
+        }
+        Ok(text)
+    };
+    let repository = format!("https://github.com/{REPOSITORY}");
+    let releases = format!("{repository}/releases");
+    let stable = format!("{releases}/latest");
+    let demo = "https://idea2crate.github.io/Snip2Pin/";
+    for (file, other) in [("README.md", "README.en.md"), ("README.en.md", "README.md")] {
+        read(file, &[other, demo, &releases, &stable])?;
+    }
+    // GitHub renders the draft outside docs/releases/, so link to the tagged file.
+    let english = format!("docs/releases/{version}.en.md");
+    read(&english, &[])?;
+    let url = format!("{repository}/blob/v{version}/{english}");
+    read(&format!("docs/releases/{version}.md"), &[&url])
+}
+
+pub fn preflight(version: &str, expected_revision: &str) -> Result<String> {
     validate_inputs(version, expected_revision)?;
     if revision()? != expected_revision || crate::version()? != version {
         return Err("checked-out commit/version differs from release inputs".into());
@@ -74,10 +101,11 @@ pub fn preflight(version: &str, expected_revision: &str) -> Result {
     if !Path::new("LICENSE").is_file() {
         return Err("missing LICENSE".into());
     }
+    let notes = release_notes(version)?;
     if !successful_main_ci(expected_revision, api)? {
         return Err("no successful main CI run for this exact commit".into());
     }
-    Ok(())
+    Ok(notes)
 }
 
 fn successful_main_ci(
@@ -181,15 +209,10 @@ pub fn stage(
     version: &str,
     revision: &str,
     directory: &Path,
-    notes: &Path,
     distribution: Distribution,
 ) -> Result {
     let data = verify_release(directory, version, revision, distribution)?;
-    preflight(version, revision)?;
-    let notes = std::fs::read_to_string(notes)?;
-    if notes.trim().is_empty() {
-        return Err("release notes are required".into());
-    }
+    let notes = preflight(version, revision)?;
     let tag = format!("v{version}");
     // Refuse replacement, including an existing unpublished draft/tag.
     if !output(Command::new("git").args([

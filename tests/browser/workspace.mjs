@@ -31,8 +31,9 @@ try {
     await page.locator('#version').click();
     await page.locator('#about[open]').waitFor();
     await checkLicenseLinks(page);
-    assert.equal(await page.getByRole('link', {name: 'Download Snip2Pin'}).getAttribute('href'),
-      'https://github.com/Idea2Crate/Snip2Pin/releases/latest');
+    const releases = 'https://github.com/Idea2Crate/Snip2Pin/releases';
+    assert.equal(await page.getByRole('link', {name: 'All releases and prereleases'}).getAttribute('href'), releases);
+    assert.equal(await page.getByRole('link', {name: 'Download stable'}).getAttribute('href'), `${releases}/latest`);
     await page.keyboard.press('Escape');
   }
 

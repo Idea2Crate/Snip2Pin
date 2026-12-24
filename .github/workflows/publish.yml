@@ -74,16 +74,14 @@ jobs:
         if: inputs.operation == 'prepare'
         with:
           desktop: 'false'
-      - name: 审批前核对已提交的发布说明、源码、CI 和原始候选包
+      - name: 审批前核对双语指南与发布说明、源码、CI 和原始候选包
         if: inputs.operation == 'prepare'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           REVISION: ${{ inputs.revision }}
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
-        run: |
-          test -s "docs/releases/$VERSION.md"
-          cargo xtask candidate-check "$VERSION" "$REVISION" "$CANDIDATE_RUN"
+        run: cargo xtask candidate-check "$VERSION" "$REVISION" "$CANDIDATE_RUN"
   prepare:
     if: inputs.operation == 'prepare'
     needs: validate
@@ -211,7 +209,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           REVISION: ${{ inputs.revision }}
           DISTRIBUTION: ${{ inputs.distribution }}
-        run: cargo xtask stage "$VERSION" "$REVISION" dist/final "docs/releases/$VERSION.md" "$DISTRIBUTION" --confirm
+        run: cargo xtask stage "$VERSION" "$REVISION" dist/final "$DISTRIBUTION" --confirm
   signatures:
     if: inputs.operation == 'publish'
     needs: validate
