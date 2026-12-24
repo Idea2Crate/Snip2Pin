@@ -91,14 +91,14 @@ fn run() -> Result {
             package::Distribution::parse(distribution)?,
         ),
         ["aur-package", directory, destination] => release::aur_package(Path::new(directory), Path::new(destination)),
-        ["release-check", version, revision] => release::preflight(version, revision),
-        ["stage", version, revision, directory, notes, distribution, "--confirm"] => {
-            release::stage(version, revision, Path::new(directory), Path::new(notes), package::Distribution::parse(distribution)?)
+        ["release-check", version, revision] => release::preflight(version, revision).map(|_| ()),
+        ["stage", version, revision, directory, distribution, "--confirm"] => {
+            release::stage(version, revision, Path::new(directory), package::Distribution::parse(distribution)?)
         }
         ["publish", version, revision, run_id, directory, distribution, "--confirm"] => {
             release::publish(version, revision, run_id, Path::new(directory), package::Distribution::parse(distribution)?)
         }
-        _ => Err("usage: cargo xtask check | lint | icons | preview-package | preview-site [--standalone] | preview-i18n | binary-path TARGET debug|release|web | wasm-bindgen-version | check-release-size TARGET | check-msrv [--web] [--install] | check-messages BASE_SHA HEAD_SHA PR_TITLE | candidate-check VERSION SHA RUN | verify-candidate DIR TARGET | package TARGET debug|release | bundle-macos BINARY DEST line|metal | verify DIR | verify-release VERSION SHA DIR signed|unverified | verify-native DIR TARGET signed|unverified | check-unverified CANDIDATE_DIR OUTPUT_DIR TARGET | prepare-unverified CANDIDATE_DIR OUTPUT_DIR TARGET | prepare-linux CANDIDATE_DIR OUTPUT_DIR signed|unverified | dmg APP OUTPUT_DMG | finalize CANDIDATE_DIR OUTPUT_DIR signed|unverified | aur-package FINAL_DIR NEW_OUTPUT_DIR | release-check VERSION SHA | stage VERSION SHA DIR NOTES signed|unverified --confirm | publish VERSION SHA BUILD_RUN DIR signed|unverified --confirm".into()),
+        _ => Err("usage: cargo xtask check | lint | icons | preview-package | preview-site [--standalone] | preview-i18n | binary-path TARGET debug|release|web | wasm-bindgen-version | check-release-size TARGET | check-msrv [--web] [--install] | check-messages BASE_SHA HEAD_SHA PR_TITLE | candidate-check VERSION SHA RUN | verify-candidate DIR TARGET | package TARGET debug|release | bundle-macos BINARY DEST line|metal | verify DIR | verify-release VERSION SHA DIR signed|unverified | verify-native DIR TARGET signed|unverified | check-unverified CANDIDATE_DIR OUTPUT_DIR TARGET | prepare-unverified CANDIDATE_DIR OUTPUT_DIR TARGET | prepare-linux CANDIDATE_DIR OUTPUT_DIR signed|unverified | dmg APP OUTPUT_DMG | finalize CANDIDATE_DIR OUTPUT_DIR signed|unverified | aur-package FINAL_DIR NEW_OUTPUT_DIR | release-check VERSION SHA | stage VERSION SHA DIR signed|unverified --confirm | publish VERSION SHA BUILD_RUN DIR signed|unverified --confirm".into()),
     }
 }
 
@@ -315,6 +315,7 @@ fn check_lfs_checkout() -> Result {
 }
 
 fn lint() -> Result {
+    release::release_notes(&version()?)?;
     for args in [
         vec!["fmt", "--all", "--", "--check"],
         vec![

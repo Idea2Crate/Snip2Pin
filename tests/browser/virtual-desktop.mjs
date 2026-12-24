@@ -1060,7 +1060,7 @@ try {
   assert.ok(!(await mobile.screenshot({clip: mobileInk})).equals(unannotated), 'the saved pin contains the touch annotation');
   console.log('PASS: narrow touch editing exposes every tool and saves a styled shape');
 
-  const releasePage = 'https://github.com/Idea2Crate/Snip2Pin/releases/latest';
+  const releasePage = 'https://github.com/Idea2Crate/Snip2Pin/releases';
   await mobile.context().route(releasePage, route => route.fulfill({body: 'Release page'}));
   const [popup] = await Promise.all([mobile.waitForEvent('popup'), downloadFromDemo.tap()]);
   await popup.waitForURL(releasePage);
@@ -1772,7 +1772,7 @@ try {
   await assert.rejects(openDemo(unavailable, entry), /Virtual Desktop startup failed:/);
   await unavailable.locator('#status[data-phase="failed"]').waitFor({timeout: 5000});
   const download = unavailable.locator('#download');
-  assert.equal(await download.getAttribute('href'), 'https://github.com/Idea2Crate/Snip2Pin/releases/latest');
+  assert.equal(await download.getAttribute('href'), releasePage);
   await unavailable.locator('#retry').click();
   await waitForDemo(unavailable);
   await waitForControl(unavailable, zh.Capture);
