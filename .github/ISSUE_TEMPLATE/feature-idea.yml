@@ -1,0 +1,31 @@
+name: 功能建议 / Feature idea
+description: 改进截图或贴图体验 / Suggest an improvement to capturing or pinning screenshots
+body:
+  - type: markdown
+    attributes:
+      value: |
+        可以用中文或英文描述你的需求。内容会公开，请隐去示例中的个人信息。
+
+        Write in Chinese or English. Suggestions are public, so remove personal details from examples.
+
+  - type: textarea
+    id: workflow
+    attributes:
+      label: 使用场景 / Workflow
+      description: 你想完成什么操作？哪一步不方便？ / What are you trying to do? Where do you get stuck?
+    validations:
+      required: true
+
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 期望结果 / Desired outcome
+      description: 改进后，你希望怎样完成这件事？ / How would you like to complete this task?
+    validations:
+      required: true
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: 现有做法 / Current workaround
+      description: 如果有临时办法，它还有哪些不足？ / If you have a workaround, where does it fall short?
