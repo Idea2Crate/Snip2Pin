@@ -2,7 +2,7 @@
 
 Snip2Pin 专注截图和贴图。贡献采用 [MIT 许可证](LICENSE)，无需签署 CLA。请先阅读[仓库约定](AGENTS.md)和[项目指南](docs/project.md)。
 
-1. 写清问题和可观察的验收标准。大改动先开 Issue，从最新 `main` 建立 `feat/…`、`fix/…` 或 `chore/…` 等短分支。
+1. 写清问题和可观察的验收标准。大改动先[开 Issue](https://github.com/Idea2Crate/Snip2Pin/issues/new/choose)，从最新 `main` 建立 `feat/…`、`fix/…` 或 `chore/…` 等短分支。
 2. 一个 PR 解决一个问题。复现后再修复，清理失效代码，补充必要的回归验证，行为变化时同步文档。
 3. 配置[提交检查](#提交检查)，提交前运行 `cargo xtask check`。公开验证只用合成数据，省略私人桌面、剪贴板、个人信息、对话和内部协作细节。
 4. 按[合并门槛](docs/workflow.md#修复验收与合并门槛)确认原问题消失。可见的原生交互要实际操作验收。结果待定、仍可复现或缺少证据时保持草稿，禁用自动合并。通过必需检查并解决讨论后 squash 合并，禁止直推 `main`。
@@ -11,13 +11,15 @@ Snip2Pin 专注截图和贴图。贡献采用 [MIT 许可证](LICENSE)，无需�
 
 准备 [Rust](https://rustup.rs/) 和 [Git LFS](https://git-lfs.com/)，在仓库根目录运行 `git lfs pull`。`rust-toolchain.toml` 固定开发工具链，`Cargo.toml` 声明最低 Rust 版本。安装工具或组件前先检查当前版本，代为安装时先征得同意。
 
-Ubuntu / Debian 编译所需的软件包如下。
+- **macOS** 运行 `xcode-select -p` 确认当前开发工具目录。编译可用 [Xcode 命令行工具](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)，打包应用还需要[完整 Xcode 和 ibtool](docs/workflow.md#本地-macos-菜单资源)。
+- **Windows x64** 使用 `x86_64-pc-windows-msvc` 工具链。按[微软的 Rust 环境设置指南](https://learn.microsoft.com/zh-cn/windows/dev-environment/rust/setup)在 Visual Studio 安装程序中选择“使用 C++ 的桌面开发”，确认包含 MSVC 和 Windows SDK。
+- **Ubuntu / Debian** 安装以下开发库和中文字体。
 
 ```sh
 sudo apt-get install pkg-config libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libxkbcommon-dev libfontconfig1-dev fonts-noto-cjk
 ```
 
-运行工作区检查，另行验证最低支持版本。`--demo` 使用合成图像，无需读取真实桌面。
+只编译应用时，在仓库根目录运行 `cargo build --locked`。提交前运行工作区检查，另行验证最低支持版本。`--demo` 使用合成图像，无需读取真实桌面。
 
 ```sh
 cargo xtask check
@@ -67,7 +69,7 @@ CI 检查每个分支提交和 PR。squash 时用 PR 标题和正文，保留完
 cargo install cargo-about --version 0.9.2 --locked --features cli
 ```
 
-macOS 需要[完整 Xcode 和 ibtool](docs/workflow.md#本地-macos-菜单资源)。Linux 制作 deb 还要安装 `dpkg-dev`，Windows 使用仓库固定的 NSIS。各平台操作见[发版流程](docs/workflow.md#支持的发行包)。提交、合并和推送标签都不会自动发版。
+Linux 制作 deb 还要安装 `dpkg-dev`，Windows 使用仓库固定的 NSIS。各平台操作见[发版流程](docs/workflow.md#支持的发行包)。提交、合并和推送标签都不会自动发版。
 
 ## 在 macOS 安装开发版
 

@@ -1,0 +1,61 @@
+name: 报告问题 / Bug report
+description: 说明如何复现问题 / Describe how to reproduce a problem
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先[查看已有问题](https://github.com/Idea2Crate/Snip2Pin/issues)。报告会公开，请用示例内容复现，移除截图和日志中的账号、私人路径和密钥。
+
+        [Check existing issues](https://github.com/Idea2Crate/Snip2Pin/issues) first. Reports are public. Use sample data and remove account details, private paths and secrets from screenshots and logs.
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: 运行环境 / Environment
+      options:
+        - macOS
+        - Windows
+        - Linux (X11)
+        - Linux (Wayland / XWayland)
+        - Linux (不确定会话类型 / Unsure of session type)
+        - 网页演示 / Web demo
+        - 其他 / Other
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: 版本 / Versions
+      description: |
+        桌面版请填应用版本（见主页底部或安装包文件名）和系统版本。网页演示请填浏览器名称和版本。
+
+        For desktop, include the app version from Home or the download filename and your OS version. For the web demo, give your browser name and version.
+      placeholder: Snip2Pin 1.0.0-alpha.2 · macOS 15.7
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: 列出最短步骤，包括点击位置或快捷键。 / List the shortest steps, including clicks or keyboard shortcuts.
+    validations:
+      required: true
+
+  - type: textarea
+    id: result
+    attributes:
+      label: 实际与预期结果 / Actual and expected results
+      description: 发生了什么？你原本预期什么？ / What happened? What did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: 补充信息 / Additional details
+      description: |
+        如与安装有关，请注明安装包类型、首次安装还是升级。如遇窗口位置或缩放问题，请说明显示器数量、排列和缩放比例。
+
+        For installation issues, include the package type and whether this was a new install or an upgrade. For positioning or scaling issues, describe the number, layout and scale of your displays.
