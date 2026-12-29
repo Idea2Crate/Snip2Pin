@@ -16,7 +16,7 @@ Snip2Pin 专注截图和贴图。贡献采用 [MIT 许可证](LICENSE)，无需�
 - **Ubuntu / Debian** 安装以下开发库和中文字体。
 
 ```sh
-sudo apt-get install pkg-config libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libxkbcommon-dev libfontconfig1-dev fonts-noto-cjk
+sudo apt-get install pkg-config libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libxkbcommon-dev libfontconfig1-dev fonts-noto-cjk
 ```
 
 只编译应用时，在仓库根目录运行 `cargo build --locked`。提交前运行工作区检查，另行验证最低支持版本。`--demo` 使用合成图像，无需读取真实桌面。

@@ -64,13 +64,14 @@ impl CaptureSurface {
         end: Pos2,
         pixels: [u32; 2],
     ) -> Option<PixelRect> {
-        let local = |point: Pos2| [point.x - bounds.min.x, point.y - bounds.min.y].map(f64::from);
-        geometry::selection_with_step(
-            local(start),
-            local(end),
-            [bounds.width(), bounds.height()].map(f64::from),
+        let components = |v: egui::Vec2| [f64::from(v.x), f64::from(v.y)];
+        geometry::selection_on_grid(
+            components(start - bounds.min),
+            components(end - bounds.min),
+            components(bounds.size()),
             pixels,
             self.native_pixel_step.unwrap_or([1, 1]),
+            f64::from(f32::EPSILON),
         )
     }
 
@@ -103,6 +104,20 @@ impl CaptureSurface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_nonempty_drag_next_to_a_pixel_edge_keeps_its_width() {
+        let bounds = Rect::from_min_size(Pos2::ZERO, egui::vec2(3840.0, 2160.0));
+        let surface = CaptureSurface::composited(bounds);
+        let a = egui::pos2(3000.0, 100.0);
+        let b = egui::pos2(a.x.next_up(), 110.0);
+        for (start, end) in [(a, b), (b, a)] {
+            let rect = surface
+                .drag_region(bounds, start, end, [3840, 2160])
+                .unwrap();
+            assert_eq!((rect.x, rect.width), (3000, 1));
+        }
+    }
 
     #[test]
     fn window_regions_clip_in_native_coordinates_and_use_the_same_source_grid_as_dragging() {

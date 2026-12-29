@@ -44,9 +44,9 @@ impl Orientation {
                 row.reverse();
             }
         } else {
-            for y in 0..height / 2 {
-                let (top, bottom) = pixels.split_at_mut((height - y - 1) * width);
-                top[y * width..(y + 1) * width].swap_with_slice(&mut bottom[..width]);
+            let mut rows = pixels.chunks_exact_mut(width);
+            while let (Some(top), Some(bottom)) = (rows.next(), rows.next_back()) {
+                top.swap_with_slice(bottom);
             }
         }
         image

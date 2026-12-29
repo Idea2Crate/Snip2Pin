@@ -30,13 +30,13 @@ pub(super) fn requests_menu(id: &tray_icon::TrayIconId, event: &tray_icon::TrayI
     } if source == id)
 }
 
-pub(super) fn show_menu(
-    icon: &tray_icon::TrayIcon,
-    menu: &tray_icon::menu::Menu,
-    capture: &tray_icon::menu::MenuId,
-) -> Result<bool, Message> {
-    popup::show(icon, menu, capture)
+impl super::Tray {
+    /// Capture is returned only after its native popup has been cancelled and unwound.
+    pub fn show_menu(&self) -> Result<bool, Message> {
+        popup::show(&self._icon, &self.menu, self.capture.id())
+    }
 }
+
 use windows_sys::{
     Win32::UI::{
         HiDpi::{GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi},
@@ -99,6 +99,7 @@ mod tests {
                         rect: Default::default(),
                         button,
                         button_state: state,
+                        activation_token: None,
                     };
                     assert_eq!(
                         requests_menu(&own, &event),

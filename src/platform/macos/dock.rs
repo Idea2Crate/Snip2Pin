@@ -285,11 +285,7 @@ impl Dock {
             .setTitle(&NSString::from_str(state.locale.text(Text::Home)));
         menu.home.setEnabled(true);
         menu.capture
-            .setTitle(&NSString::from_str(state.locale.text(if state.capturing {
-                Text::CancelCapture
-            } else {
-                Text::Capture
-            })));
+            .setTitle(&NSString::from_str(state.capture_label()));
         menu.capture.setEnabled(state.capture_enabled);
         menu.close_pins
             .setTitle(&NSString::from_str(state.locale.text(Text::ClosePins)));

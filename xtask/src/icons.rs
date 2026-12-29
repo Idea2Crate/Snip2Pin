@@ -55,7 +55,7 @@ fn render(svg: &str, size: u32, style: Option<&str>) -> Result<image::RgbaImage>
         style_sheet: style.map(str::to_owned),
         ..Default::default()
     };
-    let tree = resvg::usvg::Tree::from_str(svg, &options)?;
+    let tree = resvg::usvg::Tree::from_str(svg, &options, &resvg::usvg::Resolvers::default())?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size).ok_or("Invalid icon size")?;
     resvg::render(
         &tree,

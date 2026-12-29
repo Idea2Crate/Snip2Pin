@@ -58,7 +58,7 @@ impl Snip2Pin {
         image: pin::PreparedPaste<'_>,
         isolated: bool,
     ) -> Result<Pin, Message> {
-        let displays = Self::read_displays(isolated)?;
+        let displays = Self::read_displays(ctx, isolated)?;
         let pointer = Self::read_pointer(isolated);
         let work_areas = Self::read_work_areas(&displays, isolated);
         let fallback = pointer

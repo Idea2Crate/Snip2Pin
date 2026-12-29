@@ -120,6 +120,81 @@ fn prepare_capture_layers(app: &mut Snip2Pin, ctx: &egui::Context) {
 }
 
 #[cfg(target_os = "windows")]
+fn render_retained_layer(
+    mut input: egui::RawInput,
+    initial_size: egui::Vec2,
+) -> mpsc::Receiver<egui::FullOutput> {
+    let (frames, output) = mpsc::channel();
+    input.viewport_id = layer_id(0);
+    input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, initial_size));
+    egui::Context::set_immediate_viewport_renderer(move |ctx, viewport| {
+        assert_eq!(viewport.ids.this, input.viewport_id);
+        // Glow applies this builder's resize/show commands after the immediate paint.
+        let mut frame = ctx.run_ui(input.clone(), viewport.viewport_ui_cb);
+        frame.textures_delta.clear();
+        frames.send(frame).unwrap();
+    });
+    output
+}
+
+#[cfg(target_os = "windows")]
+fn paint_mapped_layer(
+    ctx: &egui::Context,
+    mut input: egui::RawInput,
+    viewport: &egui::ViewportOutput,
+) -> egui::FullOutput {
+    input.viewport_id = layer_id(0);
+    input.screen_rect = Some(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        viewport.builder.inner_size.unwrap(),
+    ));
+    let mut frame = ctx.run_ui(input, |ui| viewport.viewport_ui_cb.as_ref().unwrap()(ui));
+    frame.textures_delta.clear();
+    frame
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn retained_capture_prepares_without_a_hidden_redraw_but_waits_for_the_mapped_paint() {
+    let ctx = egui::Context::default();
+    ctx.set_embed_viewports(false);
+    let mut app = app();
+    let mut input = egui::RawInput::default();
+    input.viewports.insert(layer_id(0), Default::default());
+    let request = app.start_capture_request();
+    app.accept_capture(request, Ok(vec![fixtures::snapshot()]), None, &ctx);
+    let size = app.layers[&0].display.logical_size().into();
+    let frames = render_retained_layer(input.clone(), size);
+    // Only the root receives frames while the HWND is hidden.
+    ctx.run_ui(input.clone(), |ui| app.show_layers(ui.ctx()))
+        .textures_delta
+        .clear();
+    assert!(!frames.try_recv().unwrap().shapes.is_empty());
+    app.handle_event(app.events.try_recv().unwrap(), &ctx);
+    let mut mapped = ctx.run_ui(input.clone(), |ui| app.show_layers(ui.ctx()));
+    mapped.textures_delta.clear();
+    let layer = &mapped.viewport_output[&layer_id(0)];
+    assert_eq!(layer.builder.visible, Some(true));
+    assert_eq!(layer.builder.mouse_passthrough, Some(true));
+    assert!(
+        app.events.try_recv().is_err(),
+        "hidden frame reported visible"
+    );
+    let painted = paint_mapped_layer(&ctx, input.clone(), layer);
+    assert!(!painted.shapes.is_empty());
+    app.handle_event(app.events.try_recv().unwrap(), &ctx);
+    let mut ready = ctx.run_ui(input, |ui| app.show_layers(ui.ctx()));
+    ready.textures_delta.clear();
+    let layer = &ready.viewport_output[&layer_id(0)];
+    assert_eq!(layer.builder.visible, Some(true));
+    assert_eq!(layer.builder.mouse_passthrough, Some(false));
+    assert!(
+        layer.viewport_ui_cb.is_some(),
+        "selection repaints independently"
+    );
+}
+
+#[cfg(target_os = "windows")]
 #[test]
 fn capture_paints_hidden_then_mapped_before_accepting_input() {
     // Windows can update the DPI while hidden or on show, then restore stale bounds.
@@ -3750,16 +3825,17 @@ fn passive_notice_maps_only_its_measured_panel_and_hides_without_expanding() {
                 );
                 input
             };
+            let ratio = app.layers[&0].display.scale / (native_scale * ctx.zoom_factor());
+            let expected_size = egui::Vec2::from(app.layers[&0].display.logical_size()) * ratio;
+            let frames = render_retained_layer(input(), expected_size);
             let mut pending = ctx.run_ui(input(), |ui| {
                 app.show_layers(ui.ctx());
                 app.paint_pending_layers(ui.ctx());
             });
             pending.textures_delta.clear();
             let viewport = &pending.viewport_output[&layer_id(0)];
-            let ratio = app.layers[&0].display.scale / (native_scale * ctx.zoom_factor());
             assert!(viewport.builder.position.is_none());
             assert!(viewport.builder.inner_size.is_none());
-            let expected_size = egui::Vec2::from(app.layers[&0].display.logical_size()) * ratio;
             let tolerance = expected_size.max_elem() * f32::EPSILON * 4.0;
             assert_eq!(viewport.builder.visible, Some(false));
             assert!(
@@ -3768,15 +3844,7 @@ fn passive_notice_maps_only_its_measured_panel_and_hides_without_expanding() {
                     .contains(&ViewportCommand::RequestPaintWhileHidden)
             );
             let mut native_builder = viewport.builder.clone();
-            let paint = |callback: &Arc<egui::DeferredViewportUiCallback>, size| {
-                let mut child = input();
-                child.viewport_id = layer_id(0);
-                child.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size));
-                let mut output = ctx.run_ui(child, |ui| callback(ui));
-                output.textures_delta.clear();
-                output
-            };
-            let measured = paint(viewport.viewport_ui_cb.as_ref().unwrap(), expected_size);
+            let measured = frames.try_recv().unwrap();
             for event in app.events.try_iter().collect::<Vec<_>>() {
                 app.handle_event(event, &ctx);
             }
@@ -3794,7 +3862,14 @@ fn passive_notice_maps_only_its_measured_panel_and_hides_without_expanding() {
             let (commands, recreate) = native_builder.patch(ready_viewport.builder.clone());
             assert!(!recreate);
             assert!(commands.contains(&ViewportCommand::Visible(true)));
-            let presented = paint(ready_viewport.viewport_ui_cb.as_ref().unwrap(), panel_size);
+            assert!(
+                app.events.try_recv().is_err(),
+                "revealed before panel resize"
+            );
+            let presented = paint_mapped_layer(&ctx, input(), ready_viewport);
+            for event in app.events.try_iter().collect::<Vec<_>>() {
+                app.handle_event(event, &ctx);
+            }
             let text_rows = |output: &egui::FullOutput| {
                 output
                     .shapes
@@ -3853,10 +3928,8 @@ fn passive_notice_maps_only_its_measured_panel_and_hides_without_expanding() {
                 [ViewportCommand::Visible(false)],
                 "hide without expanding the previous visible panel"
             );
-            paint(
-                repeated_viewport.viewport_ui_cb.as_ref().unwrap(),
-                panel_size,
-            );
+            let measured_again = frames.try_recv().unwrap();
+            assert_eq!(text_rows(&measured_again), text_rows(&measured));
             for event in app.events.try_iter().collect::<Vec<_>>() {
                 app.handle_event(event, &ctx);
             }
@@ -4659,6 +4732,21 @@ fn registered_shortcut_callback_completes_recording_without_a_key_event() {
     }), "confirmation must be painted, not only stored");
 }
 
+fn default_capture_key() -> egui::Event {
+    let primary = if egui::os::OperatingSystem::from_target_os().is_mac() {
+        egui::Modifiers::MAC_CMD
+    } else {
+        egui::Modifiers::CTRL
+    };
+    egui::Event::Key {
+        key: egui::Key::Num2,
+        physical_key: Some(egui::Key::Num2),
+        pressed: true,
+        repeat: false,
+        modifiers: primary | egui::Modifiers::SHIFT,
+    }
+}
+
 #[test]
 fn duplicate_global_and_ordinary_shortcut_input_confirms_without_capturing() {
     for global_first in [false, true] {
@@ -4674,20 +4762,8 @@ fn duplicate_global_and_ordinary_shortcut_input_confirms_without_capturing() {
         let id = app.session.launcher.preferences.binding.0.id();
         queue_shortcut(id, &app.sender, &ctx);
         queue_shortcut(id, &app.sender, &ctx);
-        let modifiers = egui::Modifiers::SHIFT
-            | if cfg!(target_os = "macos") {
-                egui::Modifiers::MAC_CMD
-            } else {
-                egui::Modifiers::CTRL
-            };
         let input = egui::RawInput {
-            events: vec![egui::Event::Key {
-                key: egui::Key::Num2,
-                physical_key: Some(egui::Key::Num2),
-                pressed: true,
-                repeat: false,
-                modifiers,
-            }],
+            events: vec![default_capture_key()],
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
@@ -4780,23 +4856,7 @@ fn recording_the_current_shortcut_succeeds_without_writing_settings() {
     let directory = tempfile::tempdir().expect("settings write tripwire");
     app.config_path = Some(directory.path().to_owned());
     app.session.launcher.recording.start();
-    let modifiers = egui::Modifiers::SHIFT
-        | if cfg!(target_os = "macos") {
-            egui::Modifiers::MAC_CMD
-        } else {
-            egui::Modifiers::CTRL
-        };
-    let _ = home_frame(
-        &mut app,
-        &ctx,
-        vec![egui::Event::Key {
-            key: egui::Key::Num2,
-            physical_key: Some(egui::Key::Num2),
-            pressed: true,
-            repeat: false,
-            modifiers,
-        }],
-    );
+    let _ = home_frame(&mut app, &ctx, vec![default_capture_key()]);
     assert!(!app.session.launcher.recording.active());
     assert_eq!(app.session.launcher.preferences, original);
     assert_eq!(

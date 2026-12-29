@@ -38,7 +38,7 @@ jobs:
           rustup target add wasm32-unknown-unknown
           wasm_bindgen_version=$(cargo xtask wasm-bindgen-version)
           if [[ "$(wasm-bindgen --version 2>/dev/null || true)" != "wasm-bindgen $wasm_bindgen_version" ]]; then
-            cargo install wasm-bindgen-cli --version "$wasm_bindgen_version" --locked
+            cargo install wasm-bindgen-cli --version "=$wasm_bindgen_version" --bin wasm-bindgen --locked
           fi
       - name: 校验并解压 Virtual Desktop 发行包
         shell: bash
@@ -56,6 +56,16 @@ jobs:
           test "$("$cli" --version)" = "i2app $version"
           echo "VIRTUAL_DESKTOP_CLI=$cli" >> "$GITHUB_ENV"
           echo "VIRTUAL_DESKTOP_MANIFEST=$manifest" >> "$GITHUB_ENV"
+      # alpha.5 的 CLI 随包提供 Rust 1.99.0。线程标准库从 Cargo 锁定的 SDK 源码构建。
+      - name: 用锁定的 SDK 构建匹配当前编译器的线程标准库
+        shell: bash
+        run: |
+          kits="$RUNNER_TEMP/sysroots"
+          desktop_source="$(dirname "$VIRTUAL_DESKTOP_MANIFEST")/../.."
+          bash "$desktop_source/scripts/build-virtual-desktop.sh" sysroot "$kits"
+          sysroot="$kits/$(rustc -vV | awk '/^commit-hash:/ {print $2}')-threads"
+          "$VIRTUAL_DESKTOP_CLI" cargo-config --sysroot "$sysroot"
+          echo "VIRTUAL_DESKTOP_SYSROOT=$sysroot" >> "$GITHUB_ENV"
       - name: 构建公开桌面和独立应用，合并发行包许可
         shell: bash
         run: |
@@ -64,6 +74,10 @@ jobs:
           for notice in LICENSE THIRD-PARTY-NOTICES.txt RUST-COPYRIGHT RUST-LICENSE-APACHE RUST-LICENSE-MIT; do
             printf '\n---- Virtual Desktop · %s ----\n' "$notice"
             cat "$RUNNER_TEMP/virtual-desktop/$notice"
+          done >> .build/site/links/THIRD_PARTY_NOTICES.txt
+          for notice in COPYRIGHT LICENSE-APACHE LICENSE-MIT; do
+            printf '\n---- Wasm Rust · %s ----\n' "$notice"
+            cat "$VIRTUAL_DESKTOP_SYSROOT/$notice"
           done >> .build/site/links/THIRD_PARTY_NOTICES.txt
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -112,7 +126,7 @@ jobs:
           build=(cargo build --locked --release --manifest-path "$VIRTUAL_DESKTOP_MANIFEST" --target-dir "$out")
           "${build[@]}" --features cli --bin i2app
           "${build[@]}" -p virtual-desktop-notes --target wasm32-unknown-unknown \
-            --config "$("$VIRTUAL_DESKTOP_CLI" cargo-config)"
+            --config "$("$VIRTUAL_DESKTOP_CLI" cargo-config --sysroot "$VIRTUAL_DESKTOP_SYSROOT")"
           cli="$out/release/i2app"
           "$cli" pack "$out/wasm32-unknown-unknown/release/virtual-desktop-notes.wasm" \
             --app-id org.idea2crate.notes --name Notes --app-version 0.1.0 -o "$out/release/apps/notes.i2app"

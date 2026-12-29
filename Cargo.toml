@@ -2,7 +2,7 @@
 name = "snip2pin"
 version = "1.0.0-alpha.2"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.101.0"
 description = "A tiny cross-platform screenshot pinning app"
 repository = "https://github.com/Idea2Crate/Snip2Pin"
 license = "MIT"
@@ -14,18 +14,17 @@ default-members = ["."]
 resolver = "3"
 
 [workspace.dependencies]
-idea2crate-virtual-desktop = { git = "https://github.com/Idea2Crate/Idea2Crate", rev = "1a0d5cf0e9139ce7d2d99d138b245acaabd0ad4b", version = "=1.0.0-alpha.5", features = ["launcher"] }
+idea2crate-virtual-desktop = { git = "https://github.com/Idea2Crate/Idea2Crate", rev = "4c4d6d8956cc8ba44087510d939ddb01e8df9cff", version = "=1.0.0-alpha.5", features = ["launcher"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+serde = { version = "1.0.230", features = ["derive"] }
+tempfile = "3.27.0"
+toml = "1.2.3"
 
 [features]
 # Separate identity for local macOS installs; never enabled by release packaging.
 local-dev = []
 
-# Windows deferred-viewport paint fairness: https://github.com/emilk/egui/pull/8650.
-# Keep direct and transitive egui types on the same immutable upstream source.
 [patch.crates-io]
-eframe = { git = "https://github.com/emilk/egui", rev = "5cab9d0818da12a3fca6f7b2e6adbeabda33461f" }
-egui = { git = "https://github.com/emilk/egui", rev = "5cab9d0818da12a3fca6f7b2e6adbeabda33461f" }
-egui-winit = { git = "https://github.com/emilk/egui", rev = "5cab9d0818da12a3fca6f7b2e6adbeabda33461f" }
 # TODO(winit): egui 正式支持 winit 0.31 后，用上游版本复验 Windows 原地点击。
 # 通过后移除 winit 和 dpi 两项覆盖，见 docs/implementation.md。
 winit = { git = "https://github.com/Idea2Crate/winit", rev = "596a50d7f74ae4fa104aa3513a7f710bf5aa00e1" }
@@ -35,25 +34,24 @@ winit = { git = "https://github.com/Idea2Crate/winit", rev = "596a50d7f74ae4fa10
 dpi = "=0.1.2"
 
 [dependencies]
-eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
-# Keep the bundled emoji fallback that was included by default before egui 0.37.
-egui = { version = "0.37.0", default-features = false, features = ["bytemuck", "monochrome_emoji_fonts"] }
-global-hotkey = "0.9.0"
-image = { version = "0.25", default-features = false, features = ["png"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
+egui = { version = "0.38.1", default-features = false, features = ["bytemuck", "monochrome_emoji_fonts"] }
+global-hotkey = "0.11.0"
+image.workspace = true
 rusto-core = { version = "0.4.1", default-features = false }
 rusto-nn = { version = "0.4.1", default-features = false, features = ["std"] }
-serde = { version = "1.0", features = ["derive"] }
-toml = "1.1"
+serde.workspace = true
 sys-locale = { version = "0.3.2", features = ["js"] }
-unicode-segmentation = "1.13"
+unicode-segmentation = "1.14.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-arboard = "3.6.1"
-raw-window-handle = "0.6"
-xcap = { version = "0.9.8", default-features = false }
-directories = "6.0"
-tempfile = "3.27"
-tray-icon = { version = "0.26.1", default-features = false, features = ["ksni"] }
+arboard = "3.7.0"
+directories = "6.0.0"
+raw-window-handle = "0.6.2"
+tempfile.workspace = true
+toml.workspace = true
+tray-icon = { version = "0.29.0", default-features = false, features = ["ksni"] }
+xcap = { version = "0.11.0", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 idea2crate-virtual-desktop.workspace = true
@@ -65,28 +63,28 @@ idea2crate-virtual-desktop.workspace = true
 winit = { version = "0.30.13", default-features = false }
 objc2-core-graphics = "0.3.2"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFNumber", "CFString", "CFCGTypes"] }
-objc2 = "0.6"
-block2 = "0.6"
+objc2 = "0.6.5"
+block2 = "0.6.2"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSView", "NSWindow", "NSResponder", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "NSScreen", "NSAppearance", "NSWorkspace", "NSRunningApplication", "NSCursor", "NSEvent", "NSNib", "NSMenu", "NSMenuItem", "NSAlert", "NSButton", "block2"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSGeometry", "NSUserDefaults", "NSData", "NSBundle", "NSURL", "NSAppleEventManager", "NSAppleEventDescriptor", "NSNotification", "NSOperation", "block2", "objc2-core-services"] }
-plist = "1.8"
+plist = "1.11.0"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dev-dependencies]
-egui-winit = { version = "0.37.0", default-features = false }
+egui-winit = { version = "0.38.1", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = { version = "0.30.13", default-features = false, features = ["x11"] }
-rustix = { version = "1.1.6", features = ["event"] }
+rustix = { version = "1.1.7", features = ["event"] }
 x11rb = { version = "0.14.0", features = ["damage", "res"] }
-zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+zbus = { version = "6.9.0", default-features = false, features = ["default-rt", "proxy"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-registry = "0.100"
-windows-result = "0.100"
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm"] }
+windows-registry = "0.101.0"
+windows-result = "0.101.0"
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm"] }
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.101.0", features = ["Win32_System_LibraryLoader"] }
 
 [build-dependencies]
 winresource = "0.1.34"

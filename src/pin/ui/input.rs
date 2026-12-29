@@ -112,7 +112,7 @@ pub(super) fn adjust(
     continuation: bool,
     emit: &dyn Fn(Action),
 ) {
-    let bounds = ui.max_rect();
+    let bounds = ui.input(egui::InputState::content_rect);
     let owner = ui
         .ctx()
         .data(|data| data.get_temp::<Owner>(super::session::owner_key()));

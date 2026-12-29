@@ -952,6 +952,6 @@ fn escape_cancels_editing_and_never_closes_the_pin() {
         !actions
             .borrow()
             .iter()
-            .any(|action| matches!(action, Action::ClosePin(_)))
+            .any(|action| matches!(action, Action::ClosePin(_) | Action::Escape(_)))
     );
 }

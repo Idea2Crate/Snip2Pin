@@ -55,6 +55,8 @@ impl Snip2Pin {
 
     pub(super) fn show_pins(&self, ctx: &egui::Context) {
         let fallback_menu = self.uses_test_fixtures() || integration::NATIVE_MENU.is_none();
+        let local_capture = (!self.global_capture_registered() && !self.phase.blocks_input())
+            .then_some(self.session.launcher.preferences.binding);
         self.session.launcher.recording.sync_input(ctx);
         for (&id, pin) in self.session.pins.iter() {
             let read_frame = pin.frame_reader(ctx, id);
@@ -110,8 +112,15 @@ impl Snip2Pin {
                     let _ = events.send(event);
                     ctx.request_repaint_of(ViewportId::ROOT);
                 };
-                if !blocked && ui::shortcut::take_unlock_request(&ctx) {
-                    dispatch(PinAction::UnlockAll);
+                if !blocked {
+                    if ui::shortcut::take_unlock_request(&ctx) {
+                        dispatch(PinAction::UnlockAll);
+                    } else if frame.interaction.focused
+                        && let Some(binding) = local_capture
+                        && ui::shortcut::take_capture_request(&ctx, binding)
+                    {
+                        queue_shortcut(binding.0.id(), &events, &ctx);
+                    }
                 }
                 frame.show(ui, &dispatch, |command| {
                     if blocked {

@@ -28,8 +28,15 @@ pub(crate) trait CaptureHost {
     fn cancel_desktop_capture(&mut self, ctx: &Context);
 
     fn capture_command(&mut self, ctx: &Context) {
+        self.capture_after(ctx, || {});
+    }
+
+    fn capture_after(&mut self, ctx: &Context, before_start: impl FnOnce()) {
         match self.capture_intent(ctx) {
-            CaptureIntent::Start => self.begin_desktop_capture(ctx),
+            CaptureIntent::Start => {
+                before_start();
+                self.begin_desktop_capture(ctx);
+            }
             CaptureIntent::Cancel => self.cancel_desktop_capture(ctx),
             CaptureIntent::Ignore => {}
         }

@@ -36,7 +36,7 @@ fn a_new_grouped_layer_waits_for_native_registration_before_taking_input() {
     ctx.set_embed_viewports(false);
     let id = egui::ViewportId::from_hash_of("new monitor");
     let mut output = ctx.run_ui(Default::default(), |ui| {
-        super::show(ui.ctx(), id, Default::default(), true, |_, _| {
+        super::show(ui.ctx(), id, Default::default(), true, false, |_, _| {
             panic!("unregistered viewports cannot be painted synchronously")
         });
     });

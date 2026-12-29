@@ -98,6 +98,8 @@ pub enum Action {
         /// A pin window can paste into its own editor only.
         source_pin: Option<u64>,
     },
+    /// The host may still be preparing a capture while the pin has focus.
+    Escape(u64),
     ClosePin(u64),
     ClosePins,
     MenuPin(u64, Pos2),
@@ -170,14 +172,18 @@ pub fn show(
     events: &dyn Fn(Action),
     mut host: impl FnMut(ViewportCommand),
 ) {
-    let bounds = ui.max_rect();
+    // A pin fills its viewport. Layout rounding to 1/32 pt can trigger
+    // downsampling even at native size on a fractional-scale display.
+    let bounds = ui.input(egui::InputState::content_rect);
     let focused = interaction.focused;
     let editor = super::editor::get(ui.ctx(), id)
         .filter(|session| session.lock().is_ok_and(|session| session.is_active()));
     let editing = editor.is_some();
     let transformable = can_transform(interaction.locked, editing);
-    let close = !interaction.locked && close_requested(ui, focused);
-    let enabled = (editing || !close) && pin_input_enabled(ui);
+    let close = ui.input(|input| input.viewport().close_requested());
+    let accepts_input = pin_input_enabled(ui);
+    let escape = accepts_input && focused && !editing && ui.input(escape_pressed);
+    let enabled = accepts_input && !close && !escape;
     let response = ui.interact(
         bounds,
         ui.scope_id().with(("pin-image", id)),
@@ -285,8 +291,10 @@ pub fn show(
         {
             events(Action::UnlockHint(id));
         }
-        if close && (!editing || ui.input(|input| input.viewport().close_requested())) {
+        if close && ui.is_enabled() && !interaction.locked {
             events(Action::ClosePin(id));
+        } else if escape {
+            events(Action::Escape(id));
         }
         if menu.is_some() || pressed_on_image {
             ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
@@ -303,7 +311,7 @@ pub fn show(
         );
         text_selection::paint(ui, id, bounds, interaction.orientation);
     }
-    if interaction.locked && ui.input(|input| input.viewport().close_requested()) {
+    if interaction.locked && close {
         host(ViewportCommand::CancelClose);
     }
     if focused {
@@ -319,25 +327,18 @@ pub fn show(
     }
 }
 
-fn close_requested(ui: &egui::Ui, focused: bool) -> bool {
-    ui.is_enabled()
-        && (ui.input(|input| input.viewport().close_requested())
-            || (focused
-                && !ui.ctx().text_edit_focused()
-                && !egui::Popup::is_any_open(ui.ctx())
-                && ui.input(|input| {
-                    input.events.iter().any(|event| {
-                        matches!(
-                            event,
-                            egui::Event::Key {
-                                key: egui::Key::Escape,
-                                pressed: true,
-                                repeat: false,
-                                ..
-                            }
-                        )
-                    })
-                })))
+fn escape_pressed(input: &egui::InputState) -> bool {
+    input.events.iter().any(|event| {
+        matches!(
+            event,
+            egui::Event::Key {
+                key: egui::Key::Escape,
+                pressed: true,
+                repeat: false,
+                ..
+            }
+        )
+    })
 }
 
 pub(super) fn resize_direction(bounds: Rect, point: Pos2, inset: f32) -> Option<ResizeDirection> {

@@ -43,11 +43,26 @@ pub fn selection_with_step(
     pixels: [u32; 2],
     pixel_step: [u32; 2],
 ) -> Option<PixelRect> {
+    selection_on_grid(start, end, viewport, pixels, pixel_step, 0.0)
+}
+
+pub(crate) fn selection_on_grid(
+    start: [f64; 2],
+    end: [f64; 2],
+    viewport: [f64; 2],
+    pixels: [u32; 2],
+    pixel_step: [u32; 2],
+    relative_error: f64,
+) -> Option<PixelRect> {
     if pixel_step.contains(&0) {
         return None;
     }
+    // Correct egui's f32 round-off at a grid line without collapsing a thin drag.
     map_selection(start, end, viewport, pixels, |axis, first, last| {
         let step = f64::from(pixel_step[axis]);
+        let limit = (last - first) / 4.0;
+        let first = first + (first * relative_error).min(limit);
+        let last = last - (last * relative_error).min(limit);
         ((first / step).floor() * step, (last / step).ceil() * step)
     })
 }

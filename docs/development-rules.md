@@ -18,6 +18,11 @@
 - 控制依赖规模，优先使用已发布的 crate。必要的 Git 依赖只能来自明确允许的仓库，并锁定完整提交。更新走 PR，运行 `cargo deny --workspace --locked check`。不自动合并，不全局忽略公告或许可证。个别例外须限定范围，记录公告编号、影响分析和具体复查日期。
 - 项目和贡献均采用 MIT。应用包携带 `LICENSE`，保留字体、安装器运行时及其他第三方许可。先解析锁定的上游源码，再用固定版本的 cargo-about 离线收集应用的常规桌面依赖声明。上游澄清与人工核对的补充材料绑定来源版本和校验值。署名缺失须停止打包，不猜测权利人或用通用许可文本冒充上游声明。
 
+### 更新窗口和托盘依赖
+
+- 应用和锁定的 Virtual Desktop SDK 共用 egui/eframe 0.38.1。升级时同步核对 egui-winit、SDK 和启动宏，用 `cargo tree --locked --target wasm32-unknown-unknown -i egui` 确认只有一份 egui，再复验 [Windows 窗口行为](implementation.md)和浏览器集成。
+- Linux 直接使用 zbus 6.9.0。AccessKit、AT-SPI 和 tray-icon 的 ksni 后端仍依赖 zbus 5.19.1。升级后用 `cargo tree --locked --target x86_64-unknown-linux-gnu -i zbus@5.19.1` 核对来源，保留无障碍与托盘功能。
+
 ## 代码与回归验证
 
 - 遵循[实现与结构](implementation.md)及[文本编辑约定](../AGENTS.md#开发和评审)。代码、注释、指南和长期维护规则保持一致。避免在生产路径使用 `unwrap`、隐藏的后台工作和阻塞界面的调用。默认禁止 `unsafe`，必须调用的系统接口只在最小范围放行，写明前置条件和内存所有权。

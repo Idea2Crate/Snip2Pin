@@ -19,7 +19,7 @@ runs:
         test -s "$ubuntu"
         apt=(sudo apt-get -o Dir::Etc::sourcelist="$ubuntu" -o Dir::Etc::sourceparts=-)
         "${apt[@]}" update --error-on=any
-        "${apt[@]}" install -y pkg-config libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libxkbcommon-dev libfontconfig1-dev dpkg-dev
+        "${apt[@]}" install -y pkg-config libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libxkbcommon-dev libfontconfig1-dev dpkg-dev
     - name: 安装固定版本的 NSIS 编译器
       if: runner.os == 'Windows' && inputs.desktop == 'true'
       shell: pwsh

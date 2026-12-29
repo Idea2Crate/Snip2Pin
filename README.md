@@ -1,5 +1,7 @@
 # Snip2Pin
 
+[![CI](https://img.shields.io/github/actions/workflow/status/Idea2Crate/Snip2Pin/ci.yml?branch=main&label=CI)](https://github.com/Idea2Crate/Snip2Pin/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/Idea2Crate/Snip2Pin)](LICENSE) [![Rust 1.101.0+](https://img.shields.io/badge/Rust-1.101.0%2B-b7410e?logo=rust)](Cargo.toml) [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-2563eb)](#安装)
+
 [English](README.en.md) · [在线演示](https://idea2crate.github.io/Snip2Pin/) · [稳定版](https://github.com/Idea2Crate/Snip2Pin/releases/latest) · [全部版本](https://github.com/Idea2Crate/Snip2Pin/releases)
 
 **框选截图，松手就能在原处置顶。** Snip2Pin 同时把截图复制到剪贴板。支持 macOS、Windows 和 Linux。
@@ -105,7 +107,7 @@ macOS 首次截图时，按提示点击「打开授权设置」，允许 Snip2Pi
 
 - 窗口截图与预览一致，只截当前显示器内的可见画面，包括遮挡物。未识别到窗口时默认选中整屏，仍可拖动框选。在窗口内框选极小区域时，先长按再拖动。
 - 图形驱动需要支持 OpenGL 2.0 或更高版本。部分虚拟机或远程桌面的基础显示驱动可能不满足要求。
-- 在 **Linux** 上，建议使用 X11 会话以支持全局快捷键、原位置顶和跨窗口提示。Wayland 会话需要 XWayland 来识别显示器，请从应用内截图。能否截图、置顶和定位取决于桌面环境。托盘需要桌面支持 StatusNotifier。
+- 在 **Linux** 上，建议使用 X11 会话以支持全局快捷键、原位置顶和跨窗口提示。Wayland 会话优先使用 XWayland，主页或贴图获得焦点后可按应用内快捷键截图。能否截图、置顶和定位取决于桌面环境。托盘需要桌面支持 StatusNotifier。
 - Wayland 会话中的提示在窗口内换行，极小贴图上可能显示不全。XWayland 有时收不到鼠标移出事件，提示会在指针停止移动约 5 秒后收起。
 - Linux 发行包基于 Ubuntu 24.04 / glibc 2.39，不保证旧版发行版兼容。中文界面需要系统中文字体。.deb 推荐安装文泉驿微米黑，已有 Noto CJK 也可使用。tar.gz／Arch 用户可安装 `wqy-microhei` 对应的发行版字体包。
 - macOS 的 Dock 图标即时更新。Finder／启动台图标在本地更新安装时应用保存的选择。
@@ -113,8 +115,6 @@ macOS 首次截图时，按提示点击「打开授权设置」，允许 Snip2Pi
 </details>
 
 ## 开发
-
-[![CI](https://img.shields.io/github/actions/workflow/status/Idea2Crate/Snip2Pin/ci.yml?branch=main&label=CI)](https://github.com/Idea2Crate/Snip2Pin/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/Idea2Crate/Snip2Pin)](LICENSE) [![Rust 1.95+](https://img.shields.io/badge/Rust-1.95%2B-b7410e?logo=rust)](Cargo.toml) [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-2563eb)](#安装)
 
 原生窗口使用 Rust 和 egui/eframe，不依赖 WebView。安装 [Rust](https://rustup.rs/)、[Git LFS](https://git-lfs.com/) 及[平台构建依赖](CONTRIBUTING.md#本地构建)后，可从源码启动。工具链由 `rust-toolchain.toml` 固定。
 

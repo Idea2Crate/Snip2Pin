@@ -1143,13 +1143,18 @@ try {
     'a high-DPI capture pins at the selection in screen points');
   await click(resizing, withValue(en.LocatePin, 2));
   await changing.keyboard.down('ArrowRight');
-  await settle(changing);
-  await changing.keyboard.up('ArrowRight');
   // One key press moves the pin one physical pixel at 2x.
   await waitForPinBounds(changing, 2, [900.5, 500, 1100.5, 650]);
-  await changing.keyboard.down('ArrowLeft');
+  // The pin misses key-up outside the canvas. A fresh press must still work.
+  await changing.evaluate(() => document.activeElement.blur());
   await settle(changing);
-  await changing.keyboard.up('ArrowLeft');
+  await changing.keyboard.up('ArrowRight');
+  await changing.locator('canvas').focus();
+  await changing.keyboard.press('ArrowRight');
+  await waitForPinBounds(changing, 2, [901, 500, 1101, 650]);
+  await changing.keyboard.press('ArrowLeft');
+  await waitForPinBounds(changing, 2, [900.5, 500, 1100.5, 650]);
+  await changing.keyboard.press('ArrowLeft');
   await waitForPinBounds(changing, 2, highDpiPin);
 
   // Keep both wheel events within the gesture timeout even on a busy runner.

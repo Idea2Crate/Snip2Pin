@@ -2,7 +2,7 @@ use std::cell::RefCell;
 
 use super::*;
 use crate::pin::TextRecognition;
-use egui::{Event, FullOutput, Modifiers, PointerButton, Vec2};
+use egui::{Event, FullOutput, Modifiers, PointerButton, Vec2, emath::GuiRounding};
 
 mod editing;
 mod gestures;
@@ -213,7 +213,7 @@ fn image(ui: &mut egui::Ui, id: u64, texture: &TextureHandle, events: &dyn Fn(Ac
 }
 
 #[test]
-fn escape_closes_only_the_focused_pin_when_input_is_enabled() {
+fn escape_is_routed_only_to_the_focused_pin_when_input_is_enabled() {
     for enabled in [false, true] {
         for focused in [false, true] {
             let ctx = egui::Context::default();
@@ -248,7 +248,7 @@ fn escape_closes_only_the_focused_pin_when_input_is_enabled() {
             assert_eq!(
                 actions.into_inner(),
                 if enabled && focused {
-                    vec![Action::ClosePin(7)]
+                    vec![Action::Escape(7)]
                 } else {
                     vec![]
                 }
@@ -482,7 +482,9 @@ fn image_mesh(output: &FullOutput, texture: &TextureHandle) -> Rect {
         .find_map(|shape| match &shape.shape {
             egui::Shape::Mesh(mesh) if mesh.texture_id == texture.id() => {
                 let bounds = mesh.calc_bounds();
-                assert!(shape.clip_rect.contains_rect(bounds));
+                // The renderer snaps the scissor to pixels, but samples the mesh as drawn.
+                let clip = shape.clip_rect.round_to_pixels(output.pixels_per_point);
+                assert!(clip.contains_rect(bounds));
                 Some(bounds)
             }
             _ => None,
@@ -508,6 +510,18 @@ fn image_follows_observed_bounds_even_after_discarded_passes() {
         assert_eq!(output.platform_output.num_completed_passes, 2);
         assert_eq!(image_mesh(&output, &texture), bounds);
         assert!(actions.is_empty());
+    }
+}
+
+#[test]
+fn pin_texture_covers_exact_pixels_at_fractional_scale() {
+    for scale in [1.25, 1.5, 1.75] {
+        let ctx = egui::Context::default();
+        ctx.options_mut(|options| options.zoom_factor = scale);
+        let texture = texture(&ctx);
+        let bounds = Rect::from_min_size(Pos2::ZERO, egui::vec2(329.0, 76.0) / scale);
+        let (output, _) = paint_image(&ctx, &texture, bounds, vec![], 0.0, true);
+        assert_eq!(image_mesh(&output, &texture), bounds, "scale {scale}");
     }
 }
 
@@ -594,7 +608,7 @@ fn image_double_clicks_do_not_close_but_escape_does() {
             1.0,
             true,
         );
-        assert_eq!(actions, [Action::ClosePin(7)]);
+        assert_eq!(actions, [Action::Escape(7)]);
     }
 }
 

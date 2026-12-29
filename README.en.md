@@ -1,5 +1,7 @@
 # Snip2Pin
 
+[![CI](https://img.shields.io/github/actions/workflow/status/Idea2Crate/Snip2Pin/ci.yml?branch=main&label=CI)](https://github.com/Idea2Crate/Snip2Pin/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/Idea2Crate/Snip2Pin)](LICENSE) [![Rust 1.101.0+](https://img.shields.io/badge/Rust-1.101.0%2B-b7410e?logo=rust)](Cargo.toml) [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-2563eb)](#install)
+
 [简体中文](README.md) · [Demo](https://idea2crate.github.io/Snip2Pin/) · [Stable](https://github.com/Idea2Crate/Snip2Pin/releases/latest) · [Releases](https://github.com/Idea2Crate/Snip2Pin/releases)
 
 **Drag to capture. Release to pin.** Snip2Pin keeps the image where you captured it and copies it to the clipboard on macOS, Windows and Linux.
@@ -105,7 +107,7 @@ Images stay in memory. There is no upload or capture history. The OS manages the
 
 - Window capture matches the visible preview, including overlaps, and is clipped to the current monitor. Unrecognized areas select the whole display. Dragging still selects a region. Hold before dragging a tiny region inside a window.
 - A graphics driver supporting OpenGL 2.0 or newer is required. Basic display drivers in some virtual machines or remote desktop sessions may not provide it.
-- On **Linux**, use an X11 session for global shortcuts, pinning in place and hints that extend beyond the window. On Wayland, Snip2Pin needs XWayland to detect displays. Start captures from the app. Screenshot access, pinning and placement depend on the desktop environment. The tray requires a StatusNotifier host.
+- On **Linux**, use X11 for global shortcuts, pinning in place and hints that extend beyond the window. On Wayland, Snip2Pin prefers XWayland. The capture shortcut works when the home window or a pin has focus. Screenshot access, pinning and placement depend on the desktop environment. The tray requires a StatusNotifier host.
 - On Wayland, hints wrap inside the window and may be clipped on very small pins. XWayland can miss pointer exits, so hints there close after about five seconds without movement.
 - Linux packages target Ubuntu 24.04 / glibc 2.39. Older distributions are not guaranteed. Chinese UI needs a system CJK font. The .deb recommends WenQuanYi Micro Hei. Existing Noto CJK works too. For tar.gz / Arch, install the distribution's Micro Hei font package if needed.
 - On macOS, Dock icons update immediately. Local update installs apply the saved icon to Finder and Launchpad.
@@ -113,8 +115,6 @@ Images stay in memory. There is no upload or capture history. The OS manages the
 </details>
 
 ## Development
-
-[![CI](https://img.shields.io/github/actions/workflow/status/Idea2Crate/Snip2Pin/ci.yml?branch=main&label=CI)](https://github.com/Idea2Crate/Snip2Pin/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/Idea2Crate/Snip2Pin)](LICENSE) [![Rust 1.95+](https://img.shields.io/badge/Rust-1.95%2B-b7410e?logo=rust)](Cargo.toml) [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-2563eb)](#install)
 
 The native app uses Rust and egui/eframe. Install [Rust](https://rustup.rs/), [Git LFS](https://git-lfs.com/) and the [platform dependencies](CONTRIBUTING.md#本地构建). The repository pins its toolchain in `rust-toolchain.toml`.
 
