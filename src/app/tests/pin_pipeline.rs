@@ -415,6 +415,7 @@ fn recording_prevents_pin_callback_keys_from_dispatching_window_commands() {
             2.0,
             key_tap(egui::Key::ArrowRight)
                 .into_iter()
+                .chain([default_capture_key()])
                 .chain(key_tap(egui::Key::Equals))
                 .chain(key_tap(egui::Key::Escape))
                 .collect(),
@@ -518,6 +519,7 @@ fn popup_owns_keys_scroll_and_the_outside_click_on_another_pin() {
     for target in [1, 2] {
         let mut events: Vec<_> = key_tap(egui::Key::ArrowRight)
             .into_iter()
+            .chain([default_capture_key()])
             .chain(key_tap(egui::Key::Equals))
             .chain(key_tap(egui::Key::Num0))
             .collect();
@@ -681,6 +683,56 @@ fn focus_loss_dismisses_a_popup_only_with_authoritative_external_focus() {
         assert_eq!(app.pin_menu.is_some(), current_focus != Some(false));
         assert!(app.session.pins.contains_key(&1));
     }
+}
+
+#[test]
+fn focused_pin_can_start_local_capture_while_home_is_hidden() {
+    for focused in [false, true] {
+        let ctx = egui::Context::default();
+        ctx.set_embed_viewports(false);
+        let mut app = tiny_pin_app(&ctx);
+        app.home_visible = false;
+        let rect = app.session.pins[&1].window.initial;
+        let mut keys = input(1, rect, 1.0, vec![default_capture_key()]);
+        keys.viewports.get_mut(&pin_id(1)).unwrap().focused = Some(focused);
+        paint_pin(&app, &ctx, keys);
+        consume(&mut app, &ctx, Default::default());
+        assert_eq!(app.phase.active(), focused);
+        assert!(app.session.pins.contains_key(&1));
+    }
+}
+
+#[test]
+fn escape_on_the_focused_pin_cancels_recapture_without_closing_it() {
+    let ctx = egui::Context::default();
+    ctx.set_embed_viewports(false);
+    let mut app = tiny_pin_app(&ctx);
+    let callback = pin_callback(&app, &ctx, pin_id(1));
+    let rect = app.session.pins[&1].window.initial;
+    let escape = |app: &mut Snip2Pin| {
+        let keys = input(1, rect, 1.0, key_tap(egui::Key::Escape).into());
+        let mut output = ctx.run_ui(keys, |ui| callback(ui));
+        output.textures_delta.clear();
+        consume(app, &ctx, Default::default());
+    };
+
+    for (locked, ready) in [(false, false), (false, true), (true, false), (true, true)] {
+        if app.session.pins[&1].locked() != locked {
+            app.toggle_pin_lock(1, &ctx);
+        }
+        let request = app.start_capture_request();
+        if ready {
+            app.accept_capture(request, Ok(vec![fixtures::snapshot()]), None, &ctx);
+        }
+        escape(&mut app);
+        assert!(app.session.pins.contains_key(&1));
+        assert!(matches!(app.phase, Phase::Idle));
+    }
+    escape(&mut app);
+    assert!(app.session.pins[&1].locked());
+    app.toggle_pin_lock(1, &ctx);
+    escape(&mut app);
+    assert!(app.session.pins.is_empty());
 }
 
 #[test]

@@ -1,5 +1,6 @@
 use eframe::egui::{
     self, Color32, ColorImage, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle,
+    emath::GuiRounding,
 };
 use snip2pin::{
     capture::{CaptureSurface, WindowBounds},
@@ -121,9 +122,15 @@ impl Selection {
     }
 }
 
+// egui rounds layout to 1/32 of a point. The frozen image and selection
+// must share the actual pixel edges even at fractional display scales.
+fn image_bounds(ui: &egui::Ui) -> Rect {
+    ui.max_rect().round_to_pixels(ui.pixels_per_point())
+}
+
 /// Paint the complete first capture frame without consuming input or focus.
 pub fn prepare(ui: &mut egui::Ui, selection: &Selection, active: bool) {
-    let bounds = ui.max_rect();
+    let bounds = image_bounds(ui);
     paint_background(ui, selection, bounds);
     if active {
         super::screen_hint::show(
@@ -215,7 +222,7 @@ fn show_selection(
     active: bool,
     cancel: Option<Rect>,
 ) -> Option<Action> {
-    let bounds = ui.max_rect();
+    let bounds = image_bounds(ui);
     let frame = ui.input(|input| {
         PointerFrame::read(
             &input.events,
@@ -994,6 +1001,33 @@ mod tests {
                     },
                 );
                 output.textures_delta.clear();
+            }
+        }
+    }
+
+    #[test]
+    fn fractional_dpi_preserves_pixel_edges_in_both_drag_directions() {
+        for scale in [1.25, 1.5, 1.75] {
+            let ctx = egui::Context::default();
+            let bounds = Rect::from_min_size(Pos2::ZERO, egui::vec2(1024.0, 640.0) / scale);
+            let mut selection = generated_selection(&ctx, [1024, 640], [1, 1], vec![]);
+            ctx.set_zoom_factor(scale);
+            let mut frame = |events| selection_frame(&ctx, &mut selection, bounds, events).0;
+            let a = egui::pos2(364.0, 188.0) / scale;
+            let b = egui::pos2(641.0, 266.0) / scale;
+            let fractional = egui::pos2(640.75, 265.25) / scale;
+            for (start, end) in [(a, b), (b, a), (a, fractional)] {
+                frame(vec![egui::Event::PointerMoved(start)]);
+                frame(vec![primary_button(start, true)]);
+                let released = vec![egui::Event::PointerMoved(end), primary_button(end, false)];
+                let Some(Action::Select(region)) = frame(released) else {
+                    panic!("selection not delivered at {scale}x")
+                };
+                assert_eq!(
+                    (region.x, region.y, region.width, region.height),
+                    (364, 188, 277, 78),
+                    "scale {scale}"
+                );
             }
         }
     }

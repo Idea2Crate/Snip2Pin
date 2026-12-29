@@ -20,22 +20,25 @@ pub(super) fn show(
     viewport: ViewportId,
     builder: egui::ViewportBuilder,
     multi_display_capture: bool,
+    measuring: bool,
     paint: impl Fn(&mut egui::Ui, egui::ViewportClass) + Send + Sync + 'static,
 ) {
-    if !multi_display_capture || !GROUP_MULTI_DISPLAY_CAPTURE {
-        return ctx.show_viewport_deferred(viewport, builder, paint);
-    }
-    // The immediate renderer needs an initialized native window. Let eframe
-    // create it in the event loop before the first grouped paint takes input.
-    if ctx.input(|i| i.raw.viewports.contains_key(&viewport)) {
+    let grouped = multi_display_capture && GROUP_MULTI_DISPLAY_CAPTURE;
+    // A hidden HWND can miss its redraw. Measure it with the root, then let
+    // eframe apply the new bounds and visibility before the next paint.
+    let waking = measuring && IDLE_VISIBILITY == Some(false);
+    if (grouped || waking) && ctx.input(|i| i.raw.viewports.contains_key(&viewport)) {
         ctx.show_viewport_immediate(viewport, builder, paint);
-    } else {
+    } else if grouped {
+        // Register new windows before the first grouped paint takes input.
         ctx.show_viewport_deferred(
             viewport,
             builder.with_visible(false).with_mouse_passthrough(true),
             paint,
         );
         Snip2Pin::request_layer_update(ctx);
+    } else {
+        ctx.show_viewport_deferred(viewport, builder, paint);
     }
 }
 

@@ -27,9 +27,13 @@ pub fn wasm_bindgen_version() -> Result<String> {
 
 fn build_web(desktop_cli: &OsStr, source_paths: &BuildPaths) -> Result<PathBuf> {
     ocr::verify(&Path::new("assets").join(ocr::DIRECTORY))?;
-    let config = output(Command::new(desktop_cli).arg("cargo-config"))?;
+    let mut config = Command::new(desktop_cli);
+    config.arg("cargo-config");
+    if let Some(directory) = std::env::var_os("VIRTUAL_DESKTOP_SYSROOT") {
+        config.arg("--sysroot").arg(directory);
+    }
     let mut cargo = application_build(WASM_TARGET, WEB_PROFILE);
-    cargo.args(["--config", &config]);
+    cargo.arg("--config").arg(output(&mut config)?);
     source_paths.configure(&mut cargo);
     execute(&mut cargo)?;
     binary_path(WASM_TARGET, WEB_PROFILE)

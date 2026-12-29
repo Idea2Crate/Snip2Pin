@@ -1,5 +1,5 @@
 //! Native clipboard access and a test-only in-memory clipboard.
-use egui::{ColorImage, Context};
+use egui::{Color32, ColorImage, Context};
 #[cfg(test)]
 use idea2crate_virtual_desktop::BrowserSession;
 use snip2pin::i18n::{Message, Text};
@@ -63,19 +63,8 @@ impl Clipboard {
             #[cfg(test)]
             Self::ImageWriter(write) => return write(&image),
         };
-        let bytes: Vec<u8> = image
-            .pixels()
-            .iter()
-            .flat_map(|pixel| pixel.to_srgba_unmultiplied())
-            .collect();
         native_clipboard(native)
-            .and_then(|clipboard| {
-                clipboard.set_image(arboard::ImageData {
-                    width: image.width(),
-                    height: image.height(),
-                    bytes: Cow::Owned(bytes),
-                })
-            })
+            .and_then(|clipboard| clipboard.set_image(clipboard_image(&image)))
             .map_err(|error| Text::ClipboardError.with(error))
     }
 
@@ -95,6 +84,26 @@ impl Clipboard {
     }
 }
 
+fn clipboard_image(image: &ColorImage) -> arboard::ImageData<'_> {
+    // Only translucent pixels need conversion from egui's premultiplied RGBA.
+    let bytes = if image.pixels().iter().all(Color32::is_opaque) {
+        Cow::Borrowed(image.as_raw())
+    } else {
+        Cow::Owned(
+            image
+                .pixels()
+                .iter()
+                .flat_map(Color32::to_srgba_unmultiplied)
+                .collect(),
+        )
+    };
+    arboard::ImageData {
+        width: image.width(),
+        height: image.height(),
+        bytes,
+    }
+}
+
 fn native_clipboard(
     native: &mut Option<arboard::Clipboard>,
 ) -> Result<&mut arboard::Clipboard, arboard::Error> {
@@ -102,4 +111,15 @@ fn native_clipboard(
         *native = Some(arboard::Clipboard::new()?);
     }
     Ok(native.as_mut().expect("initialized clipboard"))
+}
+
+#[test]
+fn clipboard_borrows_opaque_pixels_and_preserves_straight_alpha() {
+    let mut image = ColorImage::filled([2, 1], Color32::from_rgb(1, 2, 3));
+    assert!(matches!(clipboard_image(&image).bytes, Cow::Borrowed(_)));
+    image[(1, 0)] = Color32::from_rgba_premultiplied(128, 0, 0, 128);
+    assert_eq!(
+        clipboard_image(&image).bytes.as_ref(),
+        &[1, 2, 3, 255, 255, 0, 0, 128]
+    );
 }

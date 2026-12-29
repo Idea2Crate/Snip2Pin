@@ -10,7 +10,7 @@ use std::sync::Arc;
 #[path = "tooltip/repaint.rs"]
 mod repaint;
 #[cfg(target_os = "linux")]
-pub(crate) use repaint::wait_for_dismissal;
+pub(crate) use repaint::{wait_for_dismissal, watch_tray_close};
 
 #[cfg(target_os = "linux")]
 pub(crate) fn configure(ctx: &Context, areas: impl FnOnce() -> Arc<[Rect]>) {
@@ -91,7 +91,7 @@ fn dismiss(ctx: &Context) -> bool {
     });
     #[cfg(target_os = "linux")]
     if !owners.is_empty() {
-        ctx.plugin::<repaint::Repaint>().lock().watch();
+        ctx.with_plugin(repaint::Repaint::watch);
     }
     for &owner in &owners {
         ctx.send_viewport_cmd_to(hint_id(owner), ViewportCommand::Visible(false));

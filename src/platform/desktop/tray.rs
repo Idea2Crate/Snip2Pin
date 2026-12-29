@@ -1,6 +1,6 @@
 use snip2pin::i18n::{Locale, Message, Text};
 use snip2pin::pin::MenuCommand;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tray_icon::{
     TrayIcon, TrayIconBuilder,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
@@ -32,6 +32,21 @@ pub struct MenuState {
     pub capturing: bool,
 }
 
+impl MenuState {
+    pub(super) fn capture_label(self) -> &'static str {
+        self.locale.text(if self.capturing {
+            Text::CancelCapture
+        } else {
+            Text::Capture
+        })
+    }
+}
+
+// muda treats a single ampersand as a mnemonic, including in "Capture & pin".
+fn menu_label(text: &str) -> String {
+    text.replace('&', "&&")
+}
+
 pub struct Tray {
     _icon: TrayIcon,
     capture: MenuItem,
@@ -41,20 +56,29 @@ pub struct Tray {
     unlock_pins: MenuItem,
     quit: MenuItem,
     state: Option<MenuState>,
-    callback: CallbackSlot,
     #[cfg(target_os = "windows")]
     menu: Menu,
 }
 
-type Callback = Arc<dyn Fn(Action) + Send + Sync>;
-type CallbackSlot = Arc<Mutex<Option<Callback>>>;
-
-fn emit(callback: &CallbackSlot, action: Action) {
-    // Release the lock before invoking application code, including reentrant teardown.
-    let callback = callback.lock().ok().and_then(|callback| callback.clone());
-    if let Some(callback) = callback {
-        callback(action);
+// Pin menus use the same handler even if the tray icon cannot be created.
+fn install_events(callback: impl Fn(Action) + Send + Sync + 'static) -> impl Fn() {
+    let callback = Arc::new(callback);
+    // Only the Windows icon listener lives for the lifetime of the process.
+    let requests = Arc::downgrade(&callback);
+    MenuEvent::set_event_handler(Some(Arc::new(move |event| {
+        if let Some(action) = action(event.id.as_ref()) {
+            callback(action);
+        }
+    })));
+    move || {
+        if let Some(callback) = requests.upgrade() {
+            callback(Action::ShowMenu);
+        }
     }
+}
+
+pub(super) fn disconnect() {
+    MenuEvent::set_event_handler(None);
 }
 
 impl Tray {
@@ -62,22 +86,16 @@ impl Tray {
         locale: Locale,
         callback: impl Fn(Action) + Send + Sync + 'static,
     ) -> Result<Self, Message> {
-        let callback: CallbackSlot = Arc::new(Mutex::new(Some(Arc::new(callback))));
-        let menu_callback = callback.clone();
-        // Pin menus share this route even when the desktop has no tray host.
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-            if let Some(action) = action(event.id.as_ref()) {
-                emit(&menu_callback, action);
-            }
-        }));
+        let request_menu = install_events(callback);
         let menu = Menu::new();
-        let home = MenuItem::with_id("home", locale.text(Text::Home), true, None);
-        let help = MenuItem::with_id("help", locale.text(Text::Help), true, None);
-        let capture = MenuItem::with_id("capture", locale.text(Text::Capture), true, None);
-        let close_pins = MenuItem::with_id("close-pins", locale.text(Text::ClosePins), false, None);
-        let unlock_pins =
-            MenuItem::with_id("unlock-pins", locale.text(Text::UnlockPins), false, None);
-        let quit = MenuItem::with_id("quit", locale.text(Text::Quit), true, None);
+        let item =
+            |id, text, enabled| MenuItem::with_id(id, menu_label(locale.text(text)), enabled, None);
+        let home = item("home", Text::Home, true);
+        let help = item("help", Text::Help, true);
+        let capture = item("capture", Text::Capture, true);
+        let close_pins = item("close-pins", Text::ClosePins, false);
+        let unlock_pins = item("unlock-pins", Text::UnlockPins, false);
+        let quit = item("quit", Text::Quit, true);
         menu.append_items(&[
             &home,
             &capture,
@@ -91,8 +109,7 @@ impl Tray {
         let builder = TrayIconBuilder::new()
             .with_menu(Box::new(menu.clone()))
             .with_tooltip(snip2pin::APP_NAME);
-        let requests = callback.clone();
-        let builder = backend::configure(builder, move || emit(&requests, Action::ShowMenu))?;
+        let builder = backend::configure(builder, request_menu)?;
         let icon = builder.build().map_err(|error| error.to_string())?;
         Ok(Self {
             _icon: icon,
@@ -103,16 +120,9 @@ impl Tray {
             unlock_pins,
             quit,
             state: None,
-            callback,
             #[cfg(target_os = "windows")]
             menu,
         })
-    }
-
-    /// Capture is returned only after its native popup has been cancelled and unwound.
-    #[cfg(target_os = "windows")]
-    pub fn show_menu(&self) -> Result<bool, Message> {
-        backend::show_menu(&self._icon, &self.menu, self.capture.id())
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -122,24 +132,33 @@ impl Tray {
     }
 
     pub fn update(&mut self, state: MenuState) {
-        if self.state == Some(state) {
+        let previous = self.state.replace(state);
+        if previous == Some(state) {
             return;
         }
-        self.capture.set_enabled(state.capture_enabled);
-        self.home.set_text(state.locale.text(Text::Home));
-        self.help.set_text(state.locale.text(Text::Help));
-        self.close_pins.set_text(state.locale.text(Text::ClosePins));
-        self.quit.set_text(state.locale.text(Text::Quit));
-        self.capture.set_text(state.locale.text(if state.capturing {
-            Text::CancelCapture
-        } else {
-            Text::Capture
-        }));
-        self.close_pins.set_enabled(state.has_unlocked_pins);
-        self.unlock_pins
-            .set_text(state.locale.text(Text::UnlockPins));
-        self.unlock_pins.set_enabled(state.has_locked_pins);
-        self.state = Some(state);
+        if previous.is_none_or(|old| old.locale != state.locale) {
+            for (item, text) in [
+                (&self.home, Text::Home),
+                (&self.help, Text::Help),
+                (&self.close_pins, Text::ClosePins),
+                (&self.unlock_pins, Text::UnlockPins),
+                (&self.quit, Text::Quit),
+            ] {
+                item.set_text(menu_label(state.locale.text(text)));
+            }
+        }
+        if previous.is_none_or(|old| old.capture_label() != state.capture_label()) {
+            self.capture.set_text(menu_label(state.capture_label()));
+        }
+        if previous.is_none_or(|old| old.capture_enabled != state.capture_enabled) {
+            self.capture.set_enabled(state.capture_enabled);
+        }
+        if previous.is_none_or(|old| old.has_unlocked_pins != state.has_unlocked_pins) {
+            self.close_pins.set_enabled(state.has_unlocked_pins);
+        }
+        if previous.is_none_or(|old| old.has_locked_pins != state.has_locked_pins) {
+            self.unlock_pins.set_enabled(state.has_locked_pins);
+        }
     }
 }
 
@@ -148,16 +167,6 @@ fn tray_icon(pixels: image::RgbaImage) -> Result<tray_icon::Icon, Message> {
     let (width, height) = pixels.dimensions();
     tray_icon::Icon::from_rgba(pixels.into_raw(), width, height)
         .map_err(|error| error.to_string().into())
-}
-
-impl Drop for Tray {
-    fn drop(&mut self) {
-        // Both libraries keep their handler in an immutable OnceCell. Revoke the
-        // shared application callback instead of pretending set(None) removes it.
-        if let Ok(mut callback) = self.callback.lock() {
-            callback.take();
-        }
-    }
 }
 
 fn action(id: &str) -> Option<Action> {
@@ -187,21 +196,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn callback_can_revoke_both_routes_without_holding_the_dispatch_lock() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        let slot: CallbackSlot = Arc::new(Mutex::new(None));
-        let calls = Arc::new(AtomicUsize::new(0));
-        let revoke = slot.clone();
-        let counted = calls.clone();
-        *slot.lock().expect("callback slot") = Some(Arc::new(move |_| {
-            counted.fetch_add(1, Ordering::Relaxed);
-            revoke.lock().expect("dispatch releases lock").take();
-        }));
-        emit(&slot, action("capture").expect("menu event route"));
-        emit(&slot, Action::Home);
-        assert_eq!(calls.load(Ordering::Relaxed), 1);
-        assert!(slot.lock().expect("revoked slot").is_none());
+    fn menu_dispatch_survives_missing_icon_and_releases_windows_listener_on_exit() {
+        let (send, receive) = std::sync::mpsc::channel();
+        let request = install_events(move |action| send.send(action).unwrap());
+        let handler = MenuEvent::set_event_handler(None).unwrap();
+        handler(MenuEvent {
+            id: "pin-copy:7".into(),
+        });
+        MenuEvent::set_event_handler(Some(handler));
+        request();
+        disconnect();
+        request();
+        assert_eq!(receive.try_recv().unwrap(), action("pin-copy:7").unwrap());
+        assert_eq!(receive.try_recv().unwrap(), Action::ShowMenu);
+        assert_eq!(
+            receive.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Disconnected)
+        );
     }
+
     #[test]
     fn menu_dispatches_only_known_application_commands() {
         for (id, expected) in [

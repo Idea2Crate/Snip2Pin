@@ -258,7 +258,7 @@ pub(crate) trait PinHost: EditorHost {
             }
             Action::UnlockHint(id) => self.unlock_hint(id, ctx),
             Action::UnlockAll => self.unlock_pins(ctx),
-            Action::ClosePin(id) => self.close_pin(id, ctx),
+            Action::ClosePin(id) | Action::Escape(id) => self.close_pin(id, ctx),
             Action::ClosePins => self.close_pins(ctx),
             Action::ToggleLock(id) => self.toggle_pin_lock(id, ctx),
             Action::TransferImage { id, cut } => {

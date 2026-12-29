@@ -236,7 +236,8 @@ impl Snip2Pin {
             }
         });
         match result {
-            Ok(snapshots) if !snapshots.is_empty() => {
+            Ok(mut snapshots) if !snapshots.is_empty() => {
+                Native::sync_displays(ctx, snapshots.iter_mut().map(|s| &mut s.display));
                 let generation = self.applied_display_generation;
                 let displays = snapshots
                     .iter()

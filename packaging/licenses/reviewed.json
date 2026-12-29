@@ -1,65 +1,65 @@
 [
   {
     "name": "accesskit",
-    "version": "0.25.1",
-    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
-    "manifest_sha256": "4622b7e8e02906e376ac9f4eb5d954237d35477ed760476cc0f97188a56da1a5",
+    "version": "0.25.2",
+    "commit": "f3026222559c7f5f46d8f25cb7404de68eb149f0",
+    "manifest_sha256": "817d785419c84b99c1b8a09f015aa9420bdd22d2fcb03fd4c1c55cbc1c2203c9",
     "statement": "packaging/licenses/accesskit-LICENSE-MIT.txt",
     "statement_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
   },
   {
     "name": "accesskit_atspi_common",
-    "version": "0.21.0",
-    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
-    "manifest_sha256": "4d0e6c1210b9ea02da6336faae56cea21395a6cffc1917405a7a0d4a520c292e",
+    "version": "0.21.2",
+    "commit": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8",
+    "manifest_sha256": "7306fb728ce9b547c6de81582e999a5146b9fd7e29bd52fd4874287a29e77680",
     "statement": "packaging/licenses/accesskit-LICENSE-MIT.txt",
     "statement_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
   },
   {
     "name": "accesskit_consumer",
-    "version": "0.39.1",
-    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
-    "manifest_sha256": "732661aae7adf7a550986df2a1c39796b0cc00a9ba47d0912909836c3d2ead27",
+    "version": "0.39.3",
+    "commit": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8",
+    "manifest_sha256": "3ae086e9270548cc6e71b3203bce6d25e2ff5584eea533ab93744e7236c3fb39",
     "statement": "packaging/licenses/accesskit-LICENSE-MIT.txt",
     "statement_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
   },
   {
     "name": "accesskit_macos",
-    "version": "0.27.1",
-    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
-    "manifest_sha256": "6b7055b3a6c35490c7684bc7b1269bd12e776c44be73d1ee4a8f984509838c07",
+    "version": "0.27.3",
+    "commit": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8",
+    "manifest_sha256": "d8b57e25a53caf7a1d2fd0195ad56af8cecac47210612d1afec8fe8a5d449378",
     "statement": "packaging/licenses/accesskit-LICENSE-MIT.txt",
     "statement_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
   },
   {
     "name": "accesskit_unix",
-    "version": "0.24.0",
-    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
-    "manifest_sha256": "97d14f224a50ea34c7053f7a188e10786d7edf441f6bd4bd559749731ec90093",
+    "version": "0.24.2",
+    "commit": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8",
+    "manifest_sha256": "35f7d1d09b33ae063a008195f189de7df5d7656389bccfc5f48e17dce8babc28",
     "statement": "packaging/licenses/accesskit-LICENSE-MIT.txt",
     "statement_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
   },
   {
     "name": "accesskit_windows",
-    "version": "0.35.1",
-    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
-    "manifest_sha256": "c054f68241f033daf9bd5086d44ce310d672d94a234c23c5ae2566a8796059f4",
+    "version": "0.35.3",
+    "commit": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8",
+    "manifest_sha256": "ea7e33c84d2e0ce27ab70cfef8f6580a0372214dd17ff26e6710fc228371c167",
     "statement": "packaging/licenses/accesskit-LICENSE-MIT.txt",
     "statement_sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
   },
   {
     "name": "accesskit_winit",
-    "version": "0.34.1",
-    "commit": "ce8164ba92995cfa86005b6259115e08c8244253",
-    "manifest_sha256": "6515fd8400fb3b895dc86222bb49258973e0374108a0432eff82eb0f1a0a557f",
+    "version": "0.34.3",
+    "commit": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8",
+    "manifest_sha256": "856082dc3e6c8e8e93029c776f31d278d83383e396efa313d88bdfd93307441b",
     "statement": "packaging/licenses/accesskit-LICENSE-APACHE.txt",
     "statement_sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
   },
   {
     "name": "clipboard-win",
-    "version": "5.4.3",
-    "commit": "ed27008ae5d1f10cfbb266de039f0fb35fd05a56",
-    "manifest_sha256": "ef88587744dfd8b37d2ec1e7112b70ccb7d3a3504e18264dfb2384b8fce10ce0",
+    "version": "5.5.1",
+    "commit": "f5c82a7986ab40b61fc11969cdc10a243e73c175",
+    "manifest_sha256": "58e6bf26bf0a4d4bdb2f292f4fc9c27f0122af83c975d28da2ed3c64331172fa",
     "statement": "packaging/licenses/clipboard-win-LICENSE.txt",
     "statement_sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
   },
@@ -72,36 +72,68 @@
     "statement_sha256": "d09216dc1ea5f273997667935a8d6514d80f00b89fb6954ecc3a43e0a6e360de"
   },
   {
+    "name": "ecolor",
+    "version": "0.38.1",
+    "commit": "4c9460b644b27168d16fdadf646f4390aab2250f",
+    "manifest_sha256": "e4c279829acad91efaa1a370aadb794f940d41873a7a2324cb92d7da55198634",
+    "statement": "packaging/licenses/egui-LICENSE-MIT.txt",
+    "statement_sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
+  },
+  {
+    "name": "eframe",
+    "version": "0.38.1",
+    "commit": "4c9460b644b27168d16fdadf646f4390aab2250f",
+    "manifest_sha256": "f61bc9aac091eac8d0eb7db02293df8d1fb43829eb69517e4889d8f7d305f820",
+    "statement": "packaging/licenses/egui-LICENSE-MIT.txt",
+    "statement_sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
+  },
+  {
+    "name": "egui",
+    "version": "0.38.1",
+    "commit": "4c9460b644b27168d16fdadf646f4390aab2250f",
+    "manifest_sha256": "4d49e50fe6d003ca854e38302b50a30f4e7febb4189397e766f06e882cac1eb5",
+    "statement": "packaging/licenses/egui-LICENSE-MIT.txt",
+    "statement_sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
+  },
+  {
+    "name": "egui-winit",
+    "version": "0.38.1",
+    "commit": "4c9460b644b27168d16fdadf646f4390aab2250f",
+    "manifest_sha256": "7870d96ac4edf977ef751ddf5794c503a7db2c2a7bf9f7db44818250a9a87b74",
+    "statement": "packaging/licenses/egui-LICENSE-MIT.txt",
+    "statement_sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
+  },
+  {
+    "name": "egui_glow",
+    "version": "0.38.1",
+    "commit": "4c9460b644b27168d16fdadf646f4390aab2250f",
+    "manifest_sha256": "ed72ef7bf86bbc8868bed04cd00ed05c65b91daac48624adb56438442db0a2ca",
+    "statement": "packaging/licenses/egui-LICENSE-MIT.txt",
+    "statement_sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
+  },
+  {
+    "name": "emath",
+    "version": "0.38.1",
+    "commit": "4c9460b644b27168d16fdadf646f4390aab2250f",
+    "manifest_sha256": "9bfaeafb7faaa51f6a77ebe2cf10069144fcdcb125aee081e61c0dc9d93273c4",
+    "statement": "packaging/licenses/egui-LICENSE-MIT.txt",
+    "statement_sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
+  },
+  {
+    "name": "epaint",
+    "version": "0.38.1",
+    "commit": "4c9460b644b27168d16fdadf646f4390aab2250f",
+    "manifest_sha256": "3180e3b377ae6877c345fedd0d145f862e1458cc8e4b5d6fe7b877ce810ec0f9",
+    "statement": "packaging/licenses/egui-LICENSE-MIT.txt",
+    "statement_sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
+  },
+  {
     "name": "flatbuffers",
     "version": "24.12.23",
     "commit": "a2cd1ea3b6d3fee220106b5fed3f7ce8da9eb757",
     "manifest_sha256": "4b39383a93d559a43b214384550d4a007a576e67ed8a29fd3452ee25ad54d3a3",
     "statement": "packaging/licenses/Apache-2.0.txt",
     "statement_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-  },
-  {
-    "name": "gbm-sys",
-    "version": "0.4.0",
-    "commit": "2b4047f8e5ab4d050d4ed88f5ee2515069478fac",
-    "manifest_sha256": "3aa6a3e99f1219c5a6e1dea574a3ffdeb64e13e34e2cc83c80b0d24554c27dbf",
-    "statement": "packaging/licenses/gbm-sys-LICENSE.txt",
-    "statement_sha256": "56ab09c42eb251646c1c00ba32f5db0e51e297cd379eccc5a1cb7808f2de4ce7"
-  },
-  {
-    "name": "gl",
-    "version": "0.14.0",
-    "commit": "ea503e8d5fb6d73c6030e6191ce738cd3bf3433e",
-    "manifest_sha256": "9f2254308643bd7f0c5587ec887fae3d724b06217adba34ece1c831185a1fe64",
-    "statement": "packaging/licenses/Apache-2.0.txt",
-    "statement_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-  },
-  {
-    "name": "libwayshot-xcap",
-    "version": "0.3.3",
-    "commit": "4351de93758fa02e3c01b712aabbb8fdb8d7ef19",
-    "manifest_sha256": "b4c9006505ffcc73ffb7a578b73eb7c747bf424a86aeebafccde3a71dbc5035b",
-    "statement": "packaging/licenses/libwayshot-xcap-LICENSE.txt",
-    "statement_sha256": "49fc501991df7eda36e9613409a03d9a596fc6cd7cb00a4c0fffa21af9e9ed0a"
   },
   {
     "name": "objc-sys",
@@ -198,60 +230,6 @@
     "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
   },
   {
-    "name": "drm-fourcc",
-    "version": "2.2.0",
-    "commit": "7b9f80060ffd4b35cd236437e65a17fb517d163c",
-    "manifest_sha256": "34f07ca023625382197f9956d9894c1bcabbfa4c118424dd5a4b59efd68da3af"
-  },
-  {
-    "name": "ecolor",
-    "version": "0.37.0",
-    "commit": "7c0b40402271e8d40cda69f87cf3c2617c2e4382",
-    "manifest_sha256": "b1cac5e838c5f53f918ab8361d3b1c4f97f8ef6aaf929a07d91e5a7b3e413841",
-    "statement": "packaging/licenses/egui-0.37-LICENSE-MIT.txt",
-    "statement_sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-  },
-  {
-    "name": "egui",
-    "version": "0.37.0",
-    "commit": "7c0b40402271e8d40cda69f87cf3c2617c2e4382",
-    "manifest_sha256": "04147827bf0cac30c4f516fedae90e9fdce9b000a2760f305514f76fb68ba9fd",
-    "statement": "packaging/licenses/egui-0.37-LICENSE-MIT.txt",
-    "statement_sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-  },
-  {
-    "name": "egui-winit",
-    "version": "0.37.0",
-    "commit": "7c0b40402271e8d40cda69f87cf3c2617c2e4382",
-    "manifest_sha256": "4b2b033fd1fa6c163698b363e7ee2df3ae0d5234a0a17c98053a95a8b77271d0",
-    "statement": "packaging/licenses/egui-0.37-LICENSE-MIT.txt",
-    "statement_sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-  },
-  {
-    "name": "egui_glow",
-    "version": "0.37.0",
-    "commit": "7c0b40402271e8d40cda69f87cf3c2617c2e4382",
-    "manifest_sha256": "6ae3379c820a001bb0404ef3b655eeb2eaa85187f8deda3660057fba72d4f001",
-    "statement": "packaging/licenses/egui-0.37-LICENSE-MIT.txt",
-    "statement_sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-  },
-  {
-    "name": "emath",
-    "version": "0.37.0",
-    "commit": "7c0b40402271e8d40cda69f87cf3c2617c2e4382",
-    "manifest_sha256": "42bf6854f98649f93cc99c411cbe9be2547dbb08e450debe18abaa8d6a677e06",
-    "statement": "packaging/licenses/egui-0.37-LICENSE-MIT.txt",
-    "statement_sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-  },
-  {
-    "name": "epaint",
-    "version": "0.37.0",
-    "commit": "7c0b40402271e8d40cda69f87cf3c2617c2e4382",
-    "manifest_sha256": "8c6fdca7a7d0e981dd023ff08a900d9e76d15d452f485fae16648bd7c5e11cea",
-    "statement": "packaging/licenses/egui-0.37-LICENSE-MIT.txt",
-    "statement_sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-  },
-  {
     "name": "objc2",
     "version": "0.5.3",
     "commit": "5237cbf081d04ef75a1f6a207b4018e7c1ae7438",
@@ -280,22 +258,6 @@
     "version": "0.3.2",
     "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
     "manifest_sha256": "11a761a52774ed9738fb854ba3eecb48fa360b6ce43dddc00c338346853717b5",
-    "statement": "packaging/licenses/objc2-LICENSE.md",
-    "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
-  },
-  {
-    "name": "objc2-core-audio",
-    "version": "0.3.2",
-    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
-    "manifest_sha256": "62763a0b5d7e8d78402f464c83c2d31e69138b00ec1e19361f6359d500a4274c",
-    "statement": "packaging/licenses/objc2-LICENSE.md",
-    "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
-  },
-  {
-    "name": "objc2-core-audio-types",
-    "version": "0.3.2",
-    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
-    "manifest_sha256": "f26066fe0a9932213e31793ec1b72578746e3ceb07dd667be2595daaf84760e1",
     "statement": "packaging/licenses/objc2-LICENSE.md",
     "statement_sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
   },

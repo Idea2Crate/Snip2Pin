@@ -21,6 +21,14 @@ pub trait HomeWindowBackend {
 
     fn configure(_options: &mut eframe::NativeOptions, _background: bool) {}
 
+    fn bind_monitors(_: &eframe::CreationContext<'_>) {}
+
+    fn sync_displays<'a>(
+        _: &egui::Context,
+        _: impl IntoIterator<Item = &'a mut snip2pin::capture::Display>,
+    ) {
+    }
+
     fn defer_icon_update(_: &egui::Context, _: &snip2pin::settings::Preferences) -> bool {
         false
     }

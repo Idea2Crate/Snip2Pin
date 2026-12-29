@@ -236,7 +236,7 @@ pub(crate) fn paint(
     if !session.is_active() {
         return false;
     }
-    let bounds = ui.max_rect();
+    let bounds = ui.input(egui::InputState::content_rect);
     let first = ui.ctx().current_pass_index() == 0;
     let interrupted = !enabled
         || !ui.is_enabled()

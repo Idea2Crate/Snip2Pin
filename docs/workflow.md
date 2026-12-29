@@ -111,7 +111,7 @@ bash packaging/macos/build.sh
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version "$(cargo xtask wasm-bindgen-version)" --locked
+cargo install wasm-bindgen-cli --version "=$(cargo xtask wasm-bindgen-version)" --bin wasm-bindgen --locked
 ```
 
 [在线演示](https://idea2crate.github.io/Snip2Pin/)和下方传入应用包的 `i2app run` 都会自动打开 Snip2Pin。按[试用步骤](../README.md#在浏览器里试一遍)完成一次跨应用截图和文字粘贴。
@@ -146,7 +146,21 @@ GitHub Pages 在许可声明中附上宿主和内置应用的声明，只部署 
 
 ### 用 Virtual Desktop CLI 启动演示
 
-从 [Virtual Desktop 发布页](https://github.com/Idea2Crate/Idea2Crate/releases) 选择与锁定依赖匹配的版本，校验 SHA-256 后保留完整解压目录。把 `bin` 加入 `PATH`，或将 `VIRTUAL_DESKTOP_CLI` 设为 `i2app` 的绝对路径。从源码联调时，在对应提交按[快速入门](https://github.com/Idea2Crate/Idea2Crate/blob/main/crates/idea2crate-virtual-desktop/docs/quick-start.md)构建 CLI 和匹配 Rust 版本的线程标准库。
+演示使用 [Virtual Desktop alpha.5](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.5) 的 CLI 和内置应用。校验 SHA-256 后保留完整解压目录。把 `bin` 加入 `PATH`，或将 `VIRTUAL_DESKTOP_CLI` 设为 `i2app` 的绝对路径。从源码联调时，在 SDK 对应提交按[快速入门](https://github.com/Idea2Crate/Idea2Crate/blob/main/crates/idea2crate-virtual-desktop/docs/quick-start.md)构建 CLI。
+
+应用使用 [Cargo 锁定的 SDK](../Cargo.toml)，与 SDK 共用 egui/eframe 0.38.1。alpha.5 的线程标准库对应 Rust 1.99.0，当前[开发工具链](../rust-toolchain.toml)为 Rust 1.101.0。[Pages 工作流](../.github/workflows/pages.yml)从同一份 SDK 源码构建匹配的线程标准库。在 Snip2Pin 根目录用 Python 3.11 或更高版本执行以下命令。
+
+```sh
+desktop_source=$(cargo metadata --locked --format-version 1 --filter-platform wasm32-unknown-unknown |
+  python3 -c 'import json, pathlib, sys
+sdk, = (p for p in json.load(sys.stdin)["packages"] if p["name"] == "idea2crate-virtual-desktop")
+print(pathlib.Path(sdk["manifest_path"]).parents[2])')
+sysroots="$(mktemp -d)"
+bash "$desktop_source/scripts/build-virtual-desktop.sh" sysroot "$sysroots"
+export VIRTUAL_DESKTOP_SYSROOT="$sysroots/$(rustc -vV | awk '/^commit-hash:/ {print $2}')-threads"
+```
+
+三个预览入口都将该目录传给 `i2app cargo-config --sysroot`，由 CLI 校验编译器提交和线程模式。随包标准库匹配时，取消设置 `VIRTUAL_DESKTOP_SYSROOT` 即可。
 
 在 Snip2Pin 根目录执行下列命令。`preview-package` 构建优化后的 WASM，
 在同一 Cargo 产物目录生成 `snip2pin.i2app`，包内含 OCR 模型、图标和许可证。
@@ -250,8 +264,8 @@ VIRTUAL_DESKTOP_URL=http://127.0.0.1:8766/ npm run test:desktops --prefix tests/
 | x86_64-unknown-linux-gnu | tar.gz、`.deb` | 动态库依赖、版本、Debian 元数据、命令执行权限及两种格式的有效载荷一致性 |
 
 macOS 最低部署目标为 13.0；最低系统仍须真实机器验收。Linux 构建基线为 Ubuntu
-24.04（glibc 2.39），不承诺可在更旧系统直接运行。当前 Linux 截图后端通过 X11 枚举显示器。
-Wayland 会话需要 XWayland，使用应用内快捷键，截图、置顶与定位还取决于桌面环境。
+24.04（glibc 2.39），不承诺可在更旧系统直接运行。Wayland 会话中，xcap 优先从合成器获取显示器信息，无法获取时回退到 XRandR。
+窗口优先使用 XWayland。请使用应用内快捷键，截图、置顶与定位还取决于桌面环境。
 `.deb` 在同一 Ubuntu 24.04 runner 上由 `dpkg-shlibdeps` 推导 ELF
 依赖，并声明运行时加载的桌面库。不同 Debian 版本的兼容性需分别验收。
 
@@ -315,7 +329,7 @@ Linux 取 tar.gz。
 | Windows x64 | 9,758,720 | 10,121,919 | 12 MiB | 14 MiB + 模型 |
 | Linux x64 | 17,278,936 | 17,679,487 | 20 MiB | 22 MiB + 模型 |
 
-随包 OCR 模型共 3,208,688 字节。Windows 和 Linux 的上限单列该项。macOS 保持表中上限，发行包与 Dev 版使用 Cargo 的 `compact` 配置，按体积优化并启用完整链接时优化。压缩包大小在候选构建时另行测量。
+随包 OCR 模型共 3,208,688 字节。Windows 和 Linux 的上限单列该项。macOS 和 Linux 发行包、macOS Dev 版使用 Cargo 的 `compact` 配置，按体积优化并启用完整链接时优化。Windows 发行包沿用 `release` 配置。压缩包大小在候选构建时另行测量。
 
 新增依赖、内嵌资源或预算调整须说明体积变化和理由，不使用
 UPX 等压缩壳掩盖体积，也不牺牲启动速度、可访问性或必要的平台支持。
@@ -532,9 +546,9 @@ cargo test --release --locked -p snip2pin --bin snip2pin ocr_recognizes_selectab
 - 使用合成中英文截图，验证普通贴图按 Option／Alt 拖选、锁定贴图直接拖选、翻转缩放后仍能命中文字及复制整段。Windows 和 Linux 在断网的干净环境中验证首次识别。
 - Retina 奇数像素边界、反向框选、不同界面缩放：拖动预览、松手裁剪和初始原生内容区应使用相同边界。记录原生后端的坐标精度及尚未验证的平台差异，不能用隐藏窗口结果宣称合成器视觉验收通过。
 - Windows 先截图，再保持程序运行，分别调高和调低系统缩放。每次切换后检查首次和重复框选。对照带刻度的底图，确认预览没有平移或拉伸，贴图和剪贴板与原选区逐像素吻合。也要能按 Esc 取消并原地再次单击。
-- Linux 在 X11 和 XWayland 分别用快捷键和菜单粘贴贴图。无需再点击，检查新图获得焦点、主页高亮新图且无报错。按 Esc 应只关闭新图。再从主页定位旧图，检查焦点和叠放顺序。
+- Linux 在 X11 和 XWayland 分别用快捷键和菜单粘贴贴图。无需再点击，检查新图获得焦点、主页高亮新图且无报错。按 Esc 应只关闭新图。再从主页定位旧图，检查焦点和叠放顺序。用非整数缩放重复复制粘贴，核对原图和贴图尺寸不变。
 - macOS 菜单栏/Dock 不被普通贴图遮挡，图标更新符合已说明的安装行为。
-- 托盘、全局快捷键、取消、关闭全部贴图和退出；自启默认关闭。
+- 检查托盘、全局快捷键、取消、关闭全部贴图和退出。自启默认关闭。在 X11 上从托盘开始截图，框选菜单原来的位置，核对预览和贴图都没有菜单残影。
 - Windows 托盘按任务栏所在显示器的 DPI 读取系统小图标尺寸，从 EXE 的多尺寸 ICO
   加载。分别在 100%、125%、150%、200% 缩放启动，检查浅色／深色任务栏及展开区
   与相邻图标的可见占比和清晰度；另验收运行时更改缩放及 Explorer 重启后的图标。

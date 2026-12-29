@@ -324,11 +324,7 @@ impl Snip2Pin {
             self.session.launcher.recording.set_feedback(warning);
         } else {
             self.session.launcher.recording.saved(
-                if self
-                    .shortcut
-                    .as_ref()
-                    .is_some_and(Shortcut::capture_registered)
-                {
+                if self.global_capture_registered() {
                     Text::ShortcutSaved
                 } else {
                     Text::ShortcutSavedLocal

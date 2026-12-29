@@ -257,7 +257,7 @@ impl Snip2Pin {
             }
             let hint_panel = presentation.and_then(|p| p.ready.get(&display_id).copied());
             let pending = presentation
-                .filter(|p| p.needs_frame(display_id))
+                .filter(|p| hint_area.is_some() && p.needs_frame(display_id))
                 .map(|p| p.raised.clone());
             let display_bounds = display.logical_bounds();
             let bounds = layer_window::bounds(active, display_bounds, hint_panel);
@@ -291,6 +291,7 @@ impl Snip2Pin {
                 viewport_id,
                 builder.with_mouse_passthrough(!active || preparing_capture),
                 active && self.layers.len() > 1,
+                pending.is_some() && hint_panel.is_none(),
                 move |ui, _| {
                     if retire_stale_layer(ui.ctx(), display_generation, &current_display_generation)
                     {

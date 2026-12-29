@@ -87,6 +87,8 @@ pub(crate) fn dismiss_active() -> bool {
 }
 
 // AppKit and Common Controls remove the tooltip on the UI thread.
+pub(crate) fn watch_tray_close(_: &Context) {}
+
 pub(crate) fn wait_for_dismissal(_: &Context, _: &std::sync::atomic::AtomicBool) {}
 
 fn show(response: &Response, text: String) {

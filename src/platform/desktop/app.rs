@@ -347,12 +347,14 @@ impl Snip2Pin {
         false
     }
 
-    fn read_displays(_isolated: bool) -> Result<Vec<Display>, Message> {
+    fn read_displays(ctx: &egui::Context, _isolated: bool) -> Result<Vec<Display>, Message> {
         #[cfg(test)]
         if _isolated {
             return Ok(vec![fixtures::display()]);
         }
-        capture::displays()
+        let mut displays = capture::displays()?;
+        Native::sync_displays(ctx, &mut displays);
+        Ok(displays)
     }
 
     fn read_work_areas(displays: &[Display], _isolated: bool) -> Vec<egui::Rect> {
@@ -406,7 +408,8 @@ impl Snip2Pin {
                 None
             }
         };
-        let displays = capture::displays();
+        Native::bind_monitors(cc);
+        let displays = Self::read_displays(&cc.egui_ctx, false);
         if let Err(error) = &displays {
             message = Some(error.clone());
         }
@@ -480,14 +483,22 @@ impl Snip2Pin {
 }
 
 impl Snip2Pin {
+    fn global_capture_registered(&self) -> bool {
+        self.shortcut
+            .as_ref()
+            .is_some_and(Shortcut::capture_registered)
+    }
+
     fn handle_event(&mut self, event: Event, ctx: &egui::Context) {
         match event {
+            // A pin may still own keyboard focus while the capture layers are opening.
+            Event::Pin(PinAction::Escape(_), _) if self.phase.active() => self.cancel_capture(ctx),
             Event::Pin(action, observation) => {
                 self.handle_pin_action(action, observation, ctx);
             }
             Event::DisplaysChanged => {
                 let isolated = self.uses_test_fixtures();
-                self.refresh_displays(ctx, || Self::read_displays(isolated));
+                self.refresh_displays(ctx, || Self::read_displays(ctx, isolated));
             }
             Event::Layer(token, report) => self.layer_report(&token, report, ctx),
             Event::Shortcut { id, owner } => {
@@ -586,7 +597,7 @@ impl Snip2Pin {
         use tray::Action;
         match action {
             Action::Home => self.show_home(ctx),
-            Action::Capture => self.capture_command(ctx),
+            Action::Capture => self.capture_after(ctx, || platform::tooltip::watch_tray_close(ctx)),
             Action::Help => ctx.open_url(egui::OpenUrl::new_tab(
                 self.session.launcher.locale().help_url(),
             )),
@@ -630,6 +641,10 @@ impl Snip2Pin {
 }
 
 impl eframe::App for Snip2Pin {
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        tray::disconnect();
+    }
+
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0; 4]
     }
@@ -735,10 +750,7 @@ impl eframe::App for Snip2Pin {
                     launcher::Model {
                         pins: &pins,
                         message: self.session.message.as_ref(),
-                        global_shortcut: self
-                            .shortcut
-                            .as_ref()
-                            .is_some_and(Shortcut::capture_registered),
+                        global_shortcut: self.global_capture_registered(),
                         capture,
                         startup: self.startup.as_ref().map(|_| self.startup_enabled),
                         permission_required: self.permission == ScreenPermission::Required,
