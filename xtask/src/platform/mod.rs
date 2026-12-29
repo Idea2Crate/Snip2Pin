@@ -1,10 +1,12 @@
 //! Target profiles and additional checks for the platform that runs xtask.
 
-/// Keep the Mac bundle and its offline OCR models within the release budget.
+/// Use the same profile for the Cargo build and its output directory.
 pub(crate) fn cargo_profile<'a>(target: &str, profile: &'a str) -> &'a str {
-    match profile {
-        "release" if target.ends_with("-apple-darwin") => "compact",
-        _ => profile,
+    let compact = target.ends_with("-apple-darwin") || target.ends_with("-linux-gnu");
+    if profile == "release" && compact {
+        "compact"
+    } else {
+        profile
     }
 }
 

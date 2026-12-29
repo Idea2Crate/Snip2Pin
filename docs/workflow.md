@@ -329,7 +329,7 @@ Linux 取 tar.gz。
 | Windows x64 | 9,758,720 | 10,121,919 | 12 MiB | 14 MiB + 模型 |
 | Linux x64 | 17,278,936 | 17,679,487 | 20 MiB | 22 MiB + 模型 |
 
-随包 OCR 模型共 3,208,688 字节。Windows 和 Linux 的上限单列该项。macOS 保持表中上限，发行包与 Dev 版使用 Cargo 的 `compact` 配置，按体积优化并启用完整链接时优化。压缩包大小在候选构建时另行测量。
+随包 OCR 模型共 3,208,688 字节。Windows 和 Linux 的上限单列该项。macOS 和 Linux 发行包、macOS Dev 版使用 Cargo 的 `compact` 配置，按体积优化并启用完整链接时优化。Windows 发行包沿用 `release` 配置。压缩包大小在候选构建时另行测量。
 
 新增依赖、内嵌资源或预算调整须说明体积变化和理由，不使用
 UPX 等压缩壳掩盖体积，也不牺牲启动速度、可访问性或必要的平台支持。
