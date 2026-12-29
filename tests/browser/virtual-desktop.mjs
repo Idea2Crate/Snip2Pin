@@ -996,6 +996,8 @@ try {
 
   const mobile = await browser.newPage({viewport: {width: 390, height: 780},
     locale: 'en-US', colorScheme: 'light', isMobile: true, hasTouch: true});
+  const releasePage = 'https://github.com/Idea2Crate/Snip2Pin/releases';
+  await mobile.context().route(releasePage, route => route.fulfill({body: 'Release page'}));
   const phone = {...await openDemo(mobile, index), touch: true};
   const canvasBox = await mobile.locator('canvas').boundingBox();
   await startCapture(phone, en.Capture);
@@ -1060,8 +1062,6 @@ try {
   assert.ok(!(await mobile.screenshot({clip: mobileInk})).equals(unannotated), 'the saved pin contains the touch annotation');
   console.log('PASS: narrow touch editing exposes every tool and saves a styled shape');
 
-  const releasePage = 'https://github.com/Idea2Crate/Snip2Pin/releases';
-  await mobile.context().route(releasePage, route => route.fulfill({body: 'Release page'}));
   const [popup] = await Promise.all([mobile.waitForEvent('popup'), downloadFromDemo.tap()]);
   await popup.waitForURL(releasePage);
   await popup.close();
