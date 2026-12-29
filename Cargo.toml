@@ -14,7 +14,7 @@ default-members = ["."]
 resolver = "3"
 
 [workspace.dependencies]
-idea2crate-virtual-desktop = { git = "https://github.com/Idea2Crate/Idea2Crate", rev = "4c4d6d8956cc8ba44087510d939ddb01e8df9cff", version = "=1.0.0-alpha.5", features = ["launcher"] }
+idea2crate-virtual-desktop = { git = "https://github.com/Idea2Crate/Idea2Crate", rev = "9f2e0aadb4486bba779f9149191038a2390f96a9", version = "=1.0.0-alpha.5", features = ["launcher"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 serde = { version = "1.0.230", features = ["derive"] }
 tempfile = "3.27.0"
