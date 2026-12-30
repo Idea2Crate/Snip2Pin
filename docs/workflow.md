@@ -126,7 +126,7 @@ cargo install wasm-bindgen-cli --version "=$(cargo xtask wasm-bindgen-version)" 
 
 `cargo xtask preview-site` 加载 `i2app cargo-config` 生成的 Cargo 配置，用 `web` 优化配置编译
 `snip2pin.wasm`，将模型、图标和许可打入应用包，再用 `i2app export-site --desktop --no-system-clipboard`
-导出完整桌面。使用[发行版 CLI](#用-virtual-desktop-cli-启动演示) 并保留旁边的 `apps/`，可用 `VIRTUAL_DESKTOP_CLI` 指定路径。
+导出完整桌面。首次运行前，先[准备 CLI 和线程标准库](#用-virtual-desktop-cli-启动演示)。
 GitHub Pages 在许可声明中附上宿主和内置应用的声明，只部署 `.build/site/`。演示默认使用页内剪贴板。
 新站点生成并通过源码路径检查后才替换旧产物。构建中断后的下次构建会先恢复可用的旧站点。
 公开演示与原生 release 均会重映射编译器记录的工作区及 Cargo 依赖路径，避免在产物中保留本机路径。
@@ -146,9 +146,20 @@ GitHub Pages 在许可声明中附上宿主和内置应用的声明，只部署 
 
 ### 用 Virtual Desktop CLI 启动演示
 
-演示使用 [Virtual Desktop alpha.5](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.5) 的 CLI 和内置应用。校验 SHA-256 后保留完整解压目录。把 `bin` 加入 `PATH`，或将 `VIRTUAL_DESKTOP_CLI` 设为 `i2app` 的绝对路径。从源码联调时，在 SDK 对应提交按[快速入门](https://github.com/Idea2Crate/Idea2Crate/blob/main/crates/idea2crate-virtual-desktop/docs/quick-start.md)构建 CLI。
+只想试用时，直接打开[在线桌面](https://idea2crate.github.io/Snip2Pin/)。本地构建先准备 [WASM 工具和模型](#github-pages-交互演示)，再下载 [Virtual Desktop alpha.5](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.5)。核对 SHA-256 后保留完整解压目录，把 `bin` 加入 `PATH`，或将 `VIRTUAL_DESKTOP_CLI` 设为 `i2app` 的绝对路径。
 
-应用使用 [Cargo 锁定的 SDK](../Cargo.toml)，与 SDK 共用 egui/eframe 0.38.1。alpha.5 的线程标准库对应 Rust 1.99.0，当前[开发工具链](../rust-toolchain.toml)为 Rust 1.101.0。[Pages 工作流](../.github/workflows/pages.yml)从同一份 SDK 源码构建匹配的线程标准库。在 Snip2Pin 根目录用 Python 3.11 或更高版本执行以下命令。
+在 Snip2Pin 根目录检查随包标准库。[兼容性表](https://idea2crate.github.io/Idea2Crate/#rust)列出每版 CLI 对应的 Rust 版本，`cargo-config` 会进一步核对编译器的完整提交和线程模式。
+
+```sh
+"${VIRTUAL_DESKTOP_CLI:-i2app}" --version
+rustc -vV
+"${VIRTUAL_DESKTOP_CLI:-i2app}" cargo-config
+```
+
+- 如果打印了**配置文件路径**，执行 `unset VIRTUAL_DESKTOP_SYSROOT` 清除旧设置，直接[构建并启动](#构建并启动)。
+- 如果提示**没有匹配的标准库**，保留 CLI 和内置应用，按下面的步骤构建线程标准库。
+
+alpha.5 随包提供 Rust 1.99.0 的标准库，当前[项目工具链](../rust-toolchain.toml)使用 Rust 1.101.0。以下命令与 [Pages 工作流](../.github/workflows/pages.yml)一样，从 [Cargo 锁定的 SDK](../Cargo.toml) 构建匹配的标准库，需要 Python 3.11 或更高版本。
 
 ```sh
 desktop_source=$(cargo metadata --locked --format-version 1 --filter-platform wasm32-unknown-unknown |
@@ -158,18 +169,18 @@ print(pathlib.Path(sdk["manifest_path"]).parents[2])')
 sysroots="$(mktemp -d)"
 bash "$desktop_source/scripts/build-virtual-desktop.sh" sysroot "$sysroots"
 export VIRTUAL_DESKTOP_SYSROOT="$sysroots/$(rustc -vV | awk '/^commit-hash:/ {print $2}')-threads"
+"${VIRTUAL_DESKTOP_CLI:-i2app}" cargo-config --sysroot "$VIRTUAL_DESKTOP_SYSROOT"
 ```
 
-三个预览入口都将该目录传给 `i2app cargo-config --sysroot`，由 CLI 校验编译器提交和线程模式。随包标准库匹配时，取消设置 `VIRTUAL_DESKTOP_SYSROOT` 即可。
+确认最后一条命令打印了配置文件路径，再在同一终端运行 `preview-package` 或 `preview-site`（含 `--standalone`）。从源码联调 CLI 时，请在 SDK 对应的提交按[快速入门](https://github.com/Idea2Crate/Idea2Crate/blob/main/crates/idea2crate-virtual-desktop/docs/quick-start.md)构建。
 
-在 Snip2Pin 根目录执行下列命令。`preview-package` 构建优化后的 WASM，
-在同一 Cargo 产物目录生成 `snip2pin.i2app`，包内含 OCR 模型、图标和许可证。
+#### 构建并启动
+
+在 Snip2Pin 根目录执行以下命令。`preview-package` 生成的 `snip2pin.i2app` 包含优化后的 WASM、OCR 模型、图标和许可证。
 
 ```sh
-desktop_cli=${VIRTUAL_DESKTOP_CLI:-i2app}
-"$desktop_cli" --version
-VIRTUAL_DESKTOP_CLI="$desktop_cli" cargo xtask preview-package
-"$desktop_cli" run target/wasm32-unknown-unknown/web/snip2pin.i2app -p 0 --no-system-clipboard
+cargo xtask preview-package
+"${VIRTUAL_DESKTOP_CLI:-i2app}" run target/wasm32-unknown-unknown/web/snip2pin.i2app -p 0 --no-system-clipboard
 ```
 
 打开终端打印的地址。从 Dock 启动记事本，输入几行文字，再切回 Snip2Pin 框选文字。OCR 直接使用包内模型。
@@ -211,7 +222,7 @@ VIRTUAL_DESKTOP_URL=http://127.0.0.1:8766/ npm test --prefix tests/browser
 `apps/` 中的 Notes，也可把 Notes 包作为参数传给 `run`。
 
 ```sh
-"$desktop_cli" run --no-system-clipboard --bind 127.0.0.1 -p 8767
+"${VIRTUAL_DESKTOP_CLI:-i2app}" run --no-system-clipboard --bind 127.0.0.1 -p 8767
 ```
 
 在另一个终端运行多应用回归。脚本会等待授权、截取 Notes 和壁纸、复制识别文字，

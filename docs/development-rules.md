@@ -21,7 +21,7 @@
 ### 更新窗口和托盘依赖
 
 - 应用和锁定的 Virtual Desktop SDK 共用 egui/eframe 0.38.1。升级时同步核对 egui-winit、SDK 和启动宏，用 `cargo tree --locked --target wasm32-unknown-unknown -i egui` 确认只有一份 egui，再复验 [Windows 窗口行为](implementation.md)和浏览器集成。
-- Linux 直接使用 zbus 6.9.0。AccessKit、AT-SPI 和 tray-icon 的 ksni 后端仍依赖 zbus 5.19.1。升级后用 `cargo tree --locked --target x86_64-unknown-linux-gnu -i zbus@5.19.1` 核对来源，保留无障碍与托盘功能。
+- Linux 用 zbus 6 检查托盘宿主，AccessKit、AT-SPI 和 tray-icon 的 ksni 后端仍依赖 zbus 5。升级时用 `cargo tree --locked --target x86_64-unknown-linux-gnu -i zbus@5 -i zbus@6` 核对两条依赖链，并保留无障碍与托盘功能。
 
 ## 代码与回归验证
 

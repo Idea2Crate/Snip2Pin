@@ -76,10 +76,10 @@ fn subscribe(popup: Popup) -> Result<Option<JoinHandle<()>>, Box<dyn std::error:
         return Ok(None);
     }
     connection.damage_query_version(1, 1)?.reply()?;
-    // A shell-owned menu has no client window. It may have closed before
-    // its action arrived, so don't stall capture if there is no more damage.
-    let (clients, timeout) = match popup {
-        Popup::Tray => (None, Duration::from_millis(150)),
+    // The shell can send the menu action well before it paints the desktop.
+    // Unlike our tooltip, the menu need not have an X11 client window.
+    let clients = match popup {
+        Popup::Tray => None,
         Popup::Tooltip => {
             let clients = existing_atom(&connection, b"_NET_CLIENT_LIST")?;
             if clients == 0 {
@@ -87,7 +87,7 @@ fn subscribe(popup: Popup) -> Result<Option<JoinHandle<()>>, Box<dyn std::error:
             }
             let mask = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
             connection.change_window_attributes(root, &mask)?.check()?;
-            (Some(clients), Duration::from_secs(3))
+            Some(clients)
         }
     };
     let id = connection.generate_id()?;
@@ -95,7 +95,7 @@ fn subscribe(popup: Popup) -> Result<Option<JoinHandle<()>>, Box<dyn std::error:
     let initial = subscription.sequence_number() as u16;
     subscription.check()?;
     // Bound the wait for compositors that do not report root damage.
-    let deadline = Instant::now() + timeout;
+    let deadline = Instant::now() + Duration::from_secs(3);
     let events = std::iter::from_fn(move || {
         loop {
             let remaining = deadline.checked_duration_since(Instant::now())?;

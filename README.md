@@ -126,7 +126,7 @@ git lfs pull
 cargo run --locked
 ```
 
-提交前运行 `cargo xtask check`。参见[贡献指南](CONTRIBUTING.md)、[运行演示](docs/workflow.md#github-pages-交互演示)、[开发与发版流程](docs/workflow.md)或[反馈问题](https://github.com/Idea2Crate/Snip2Pin/issues/new/choose)。
+提交前运行 `cargo xtask check`。参见[贡献指南](CONTRIBUTING.md)、[本地构建和运行网页演示](docs/workflow.md#用-virtual-desktop-cli-启动演示)、[开发与发版流程](docs/workflow.md)或[反馈问题](https://github.com/Idea2Crate/Snip2Pin/issues/new/choose)。
 
 ## 许可证
 
